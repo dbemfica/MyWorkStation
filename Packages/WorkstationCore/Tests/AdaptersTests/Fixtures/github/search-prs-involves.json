@@ -1,0 +1,2 @@
+[{"number":12,"title":"Corrige login","repository":{"name":"app","nameWithOwner":"exemplo/app"},"author":{"login":"colega"},"isDraft":false,"state":"open","updatedAt":"2026-12-02T10:00:00Z","url":"https://github.com/exemplo/app/pull/12"},
+ {"number":3,"title":"Rascunho","repository":{"name":"docs","nameWithOwner":"exemplo/docs"},"author":{"login":"pessoa-teste"},"isDraft":true,"state":"open","updatedAt":"2026-12-01T10:00:00Z","url":"https://github.com/exemplo/docs/pull/3"}]

@@ -1,0 +1,9 @@
+{"data":[
+ {"id":"gpt-5.5","model":"gpt-5.5","upgrade":null,"upgradeInfo":null,"availabilityNux":null,"displayName":"GPT-5.5","description":"Modelo principal","modelSpecialty":null,"hidden":false,
+  "supportedReasoningEfforts":[{"reasoningEffort":"low","description":""},{"reasoningEffort":"medium","description":""},{"reasoningEffort":"high","description":""}],
+  "defaultReasoningEffort":"medium","inputModalities":["text"],"supportsPersonality":false,"multiAgentVersion":null,"additionalSpeedTiers":[],
+  "serviceTiers":[{"id":"default","name":"Padrão","description":""},{"id":"fast","name":"Rápida","description":""}],"defaultServiceTier":"default","availableAccessPrograms":null,"isDefault":true},
+ {"id":"oculto","model":"oculto","upgrade":null,"upgradeInfo":null,"availabilityNux":null,"displayName":"Oculto","description":"","modelSpecialty":null,"hidden":true,
+  "supportedReasoningEfforts":[],"defaultReasoningEffort":"medium","inputModalities":["text"],"supportsPersonality":false,"multiAgentVersion":null,"additionalSpeedTiers":[],
+  "serviceTiers":[],"defaultServiceTier":null,"availableAccessPrograms":null,"isDefault":false}
+],"nextCursor":"c2"}

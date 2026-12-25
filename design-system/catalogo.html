@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Workstation — catálogo</title>
+  <link rel="stylesheet" href="generated/tokens.css">
+  <style>
+    :root { color-scheme: dark; font: var(--mws-font-body-size)/var(--mws-font-body-line-height) var(--mws-font-family); background: var(--mws-color-canvas); color: var(--mws-color-text); }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header, main { max-width: 1200px; margin: auto; padding: var(--mws-size-space-6, 24px); }
+    header { display: flex; justify-content: space-between; gap: var(--mws-size-space-4, 16px); flex-wrap: wrap; border-bottom: 1px solid var(--mws-color-border, #6f6f7c); }
+    h1 { margin: 0; font-size: var(--mws-font-window-title-size, 32px); }
+    h2 { font-size: var(--mws-font-section-title-size, 20px); }
+    h3 { font-size: var(--mws-font-body-size, 14px); }
+    p, .muted { color: var(--mws-color-text-secondary, #9a9aa5); }
+    a { color: var(--mws-color-accent, #8de5bf); }
+    nav, .row { display: flex; gap: var(--mws-size-space-3, 12px); align-items: center; flex-wrap: wrap; }
+    section { padding: var(--mws-size-space-8, 32px) 0; border-bottom: 1px solid var(--mws-color-separator, #2b2b34); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--mws-size-space-3, 12px); }
+    .card, .panel { background: var(--mws-color-surface, #202027); border: 1px solid var(--mws-color-border, #6f6f7c); border-radius: var(--mws-size-radius-surface, 12px); padding: var(--mws-size-space-4, 16px); }
+    .swatch { height: 48px; border: 1px solid var(--mws-color-border, #6f6f7c); border-radius: var(--mws-size-radius-control, 8px); margin-bottom: var(--mws-size-space-2, 8px); }
+    .token { font: 12px ui-monospace, monospace; overflow-wrap: anywhere; }
+    .muted { font-size: var(--mws-font-caption-size, 11px); }
+    button, input, textarea { font: inherit; }
+    button { cursor: pointer; min-height: var(--mws-size-control-height); color: var(--mws-color-text, #dedee3); background: var(--mws-color-hover, #2a2a33); border: 1px solid var(--mws-color-border, #6f6f7c); border-radius: var(--mws-size-radius-control, 8px); padding: 6px 12px; }
+    button:hover { background: var(--mws-color-separator, #2b2b34); }
+    button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible { outline: var(--mws-size-focus-width) solid var(--mws-color-focus); outline-offset: var(--mws-size-focus-offset); }
+    button:disabled { cursor: default; opacity: .55; }
+    .primary { background: var(--mws-color-accent); color: var(--mws-color-on-accent); border-color: var(--mws-color-accent); font-weight: var(--mws-font-label-weight); }
+    .primary:hover:not(:disabled) { background: var(--mws-color-accent-hover); }
+    .chip { border-radius: 999px; }
+    .rail { background: var(--mws-color-rail, #15151c); width: var(--mws-size-rail-width, 52px); padding: 8px; display: grid; gap: 8px; }
+    .rail button { width: var(--mws-size-rail-target); height: var(--mws-size-rail-target); padding: 0; display: grid; place-items: center; border-color: transparent; background: transparent; }
+    .rail svg, .dictate-icon { width: var(--mws-size-icon-default); height: var(--mws-size-icon-default); }
+    .sessions { width: var(--mws-size-session-sidebar-width); background: var(--mws-color-sidebar); padding: var(--mws-size-space-2); border-radius: var(--mws-size-radius-surface); }
+    .sessions h3 { padding: 0 var(--mws-size-space-2); }
+    .session { display: flex; align-items: center; gap: var(--mws-size-space-2); width: 100%; min-height: var(--mws-size-session-row-height); border-color: transparent; background: transparent; text-align: left; }
+    .session small { display: block; margin-top: 3px; }
+    .dot { flex: 0 0 var(--mws-size-status-dot); width: var(--mws-size-status-dot); height: var(--mws-size-status-dot); border-radius: 50%; background: var(--mws-color-success); }
+    .selected, .rail button[aria-pressed="true"], .session[aria-pressed="true"] { background: var(--mws-color-selection); }
+    .rail button[aria-pressed="true"], .session[aria-pressed="true"] { border-left: var(--mws-size-focus-width) solid var(--mws-color-focus); }
+    .rail button:hover:not([aria-pressed="true"]), .session:hover:not([aria-pressed="true"]) { background: var(--mws-color-hover); }
+    .demo { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+    .panel { max-width: var(--mws-size-picker-width); margin-top: var(--mws-size-space-2); }
+    [hidden] { display: none !important; }
+    input, textarea, select { width: 100%; background: var(--mws-color-canvas, #111116); color: var(--mws-color-text, #dedee3); border: 1px solid var(--mws-color-border, #6f6f7c); border-radius: var(--mws-size-radius-control, 8px); padding: 10px; }
+    textarea { min-height: var(--mws-size-composer-text-min-height); max-height: var(--mws-size-composer-text-max-height); resize: vertical; }
+    .composer { border-radius: var(--mws-size-radius-composer); }
+    .composer.recording { border-color: var(--mws-color-recording); }
+    .composer.recording #dictate { background: var(--mws-color-recording); color: var(--mws-color-on-recording); }
+    .composer label, .search-label { display: block; margin-bottom: var(--mws-size-space-2); }
+    .picker-grid { display: grid; grid-template-columns: minmax(95px, .8fr) minmax(0, 1.4fr) minmax(90px, .7fr); gap: var(--mws-size-space-2); margin-top: var(--mws-size-space-2); }
+    .picker-grid > div { min-width: 0; }
+    .picker-grid > div + div { padding-left: var(--mws-size-space-2); border-left: var(--mws-size-border-width) solid var(--mws-color-separator); }
+    .picker-grid h3 { margin: 0 0 var(--mws-size-space-2); }
+    .picker-option { display: block; width: 100%; margin-bottom: 4px; text-align: left; overflow-wrap: anywhere; }
+    .picker-footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mws-size-space-2); margin-top: var(--mws-size-space-3); }
+    .model-row { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; }
+    .model-row button:first-child { flex: 1; text-align: left; }
+    .status { border-left: 3px solid var(--mws-color-accent, #8de5bf); padding: 8px 12px; background: var(--mws-color-hover, #2a2a33); }
+    .error { border-color: var(--mws-color-error, #f08080); }
+    .warning { border-color: var(--mws-color-warning, #e8b96a); }
+    .samples { margin: var(--mws-size-space-4) 0 0; padding: 0; list-style: none; display: grid; gap: var(--mws-size-space-2); }
+    .samples li { display: flex; align-items: center; gap: var(--mws-size-space-2); }
+    .samples i { height: 6px; width: var(--sample-width); border-radius: 2px; background: var(--mws-color-accent); }
+    .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; color: var(--mws-color-warning); background: var(--mws-color-warning-surface); }
+    .badge.success { color: var(--mws-color-success); background: var(--mws-color-success-surface); }
+    .mention { border-left: var(--mws-size-focus-width) solid var(--mws-color-source-teams); padding-left: var(--mws-size-space-3); }
+    dialog, #toast { background: var(--mws-color-surface, #202027); color: var(--mws-color-text, #dedee3); border: 1px solid var(--mws-color-border, #6f6f7c); border-radius: var(--mws-size-radius-surface, 12px); padding: 16px; }
+    dialog::backdrop { background: rgb(0 0 0 / 65%); }
+    #toast { position: fixed; bottom: 20px; right: 20px; max-width: 320px; }
+    @media (max-width: 510px) {
+      .picker-grid { grid-template-columns: minmax(0, 1fr) minmax(80px, .66fr); }
+      .picker-grid > div:first-child { grid-column: 1 / -1; }
+      .picker-grid > div:nth-child(2) { border-left: 0; padding-left: 0; }
+      #picker-providers { display: flex; flex-wrap: wrap; gap: 4px; }
+      #picker-providers button { width: auto; }
+    }
+  </style>
+</head>
+<body>
+<header>
+  <div><h1>My Workstation</h1><span class="muted">Catálogo de componentes</span></div>
+  <nav aria-label="Documentação"><a href="README.md">README</a><a href="componentes.md">Componentes</a><a href="../my-workstation.html">Protótipo</a></nav>
+</header>
+<main>
+  <section><h2>Fundamentos</h2><h3>Paleta</h3><div class="grid" id="palette"></div>
+    <h3>Tipografia e espaçamento</h3><div class="grid">
+      <div class="card"><strong style="font-size:var(--mws-font-window-title-size)">Revisar login</strong><p>Texto de apoio e conteúdo de leitura.</p><span class="muted">Legenda · 11 px na prévia</span></div>
+      <div class="card"><strong>Escala de espaçamento</strong><ul class="samples" aria-label="Amostras de espaçamento">
+        <li><i style="--sample-width:var(--mws-size-space-1)" aria-hidden="true"></i>4</li>
+        <li><i style="--sample-width:var(--mws-size-space-2)" aria-hidden="true"></i>8</li>
+        <li><i style="--sample-width:var(--mws-size-space-3)" aria-hidden="true"></i>12</li>
+        <li><i style="--sample-width:var(--mws-size-space-4)" aria-hidden="true"></i>16</li>
+        <li><i style="--sample-width:var(--mws-size-space-5)" aria-hidden="true"></i>20</li>
+        <li><i style="--sample-width:var(--mws-size-space-6)" aria-hidden="true"></i>24</li>
+        <li><i style="--sample-width:var(--mws-size-space-8)" aria-hidden="true"></i>32</li>
+        <li><i style="--sample-width:var(--mws-size-space-10)" aria-hidden="true"></i>40</li>
+      </ul></div>
+    </div>
+  </section>
+  <section><h2>Navegação e sessões</h2><div class="demo">
+    <nav class="rail" id="rail" aria-label="Barra de destinos"></nav>
+    <div class="sessions" id="sessions">
+      <h3>Sessões de agentes</h3>
+      <button type="button" class="session" aria-pressed="true" data-session="Revisar login">
+        <span class="dot" aria-hidden="true"></span><span><strong>Revisar login</strong><small class="muted">Codex · Portal · Disponível</small></span>
+      </button>
+      <button type="button" class="session" aria-pressed="false" data-session="Revisar PR #83">
+        <span class="dot" aria-hidden="true"></span><span><strong>Revisar PR #83</strong><small class="muted">Claude Code · Cliente externo · Disponível</small></span>
+      </button>
+    </div>
+    <p class="status" id="navigation-example" role="status">Agentes · Revisar login</p>
+  </div></section>
+  <section><h2>Controles e estados</h2><div class="row"><button class="primary" data-toast="Ação concluída">Ação principal</button><button data-toast="Ação secundária selecionada">Secundário</button><button class="chip" aria-pressed="false" id="filter">Filtro</button><button id="openDialog">Abrir diálogo</button></div>
+    <div class="grid" style="margin-top:16px"><div class="status">Conectado</div><div class="status warning">Aguardando conexão</div><div class="status error">Não foi possível carregar.</div><div class="status" style="border-color:var(--mws-color-source-teams, #a69cff)">Fonte: Teams</div></div>
+  </section>
+  <section><h2>Seletor de agente e modelo</h2><p>Busque um modelo e ajuste as opções oferecidas por ele.</p>
+    <button id="pickerButton" aria-expanded="false" aria-controls="picker" aria-haspopup="dialog"><span id="chosen">GPT-6.1 Terra · Médio</span> ▾</button>
+    <div class="panel" id="picker" role="dialog" aria-label="Selecionar agente e modelo" hidden>
+      <label class="search-label" for="search">Buscar modelos</label>
+      <input id="search" type="search" placeholder="Nome do modelo, agente ou provedor…">
+      <div class="picker-grid">
+        <div><h3>Agentes</h3><div id="picker-providers"></div></div>
+        <div><h3>Modelos</h3><div id="models"></div></div>
+        <div><h3>Raciocínio</h3><div id="reasoning"></div></div>
+      </div>
+      <div class="picker-footer" id="speed"></div>
+      <p class="muted">Setas navegam nos resultados. Enter seleciona. Esc fecha.</p>
+    </div>
+  </section>
+  <section><h2>Compositor</h2><div class="card composer" id="composer">
+    <label for="message">Mensagem para o agente</label>
+    <textarea id="message" placeholder="Escreva ou dite uma tarefa…"></textarea>
+    <div class="row"><button id="dictate" aria-pressed="false">Ditar</button><button class="primary" id="send" disabled>Enviar</button><button id="simulateError">Simular erro no próximo envio</button></div>
+    <p id="feedback" role="status">⌘ / Ctrl + Enter para enviar. Exemplo com texto e envio simulados.</p>
+  </div></section>
+  <section><h2>Padrões para integrações</h2><div class="grid">
+    <article class="card">
+      <p class="muted">Azure Boards · Portal</p>
+      <h3>#482 · Revisar fluxo de login</h3>
+      <p>Responsável · Alex</p>
+      <span class="badge">Em andamento</span>
+    </article>
+    <article class="card">
+      <p class="mention">Teams · Marina mencionou você</p>
+      <h3>Engenharia</h3>
+      <p>@Alex, consegue revisar o fluxo de login?</p>
+    </article>
+    <article class="card">
+      <p class="muted">Pipelines · portal-web</p>
+      <h3>Produção · #128</h3>
+      <p>main · Hoje, 08:46</p>
+      <span class="badge success">Concluída</span>
+    </article>
+  </div></section>
+</main>
+<dialog id="dialog" aria-labelledby="dialog-title"><h2 id="dialog-title">Concluir item #482?</h2><p>O exemplo move a revisão de login para Concluído.</p><div class="row"><button id="cancel" autofocus>Cancelar</button><button class="primary" id="confirm">Concluir item</button></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script>
+  const palette = [
+    ['canvas', 'Fundo principal'], ['rail', 'Barra de destinos'], ['sidebar', 'Barra lateral'],
+    ['surface', 'Superfície'], ['hover', 'Interação'], ['separator', 'Separador'],
+    ['border', 'Borda'], ['text', 'Texto'], ['text-secondary', 'Texto secundário'],
+    ['accent', 'Ação principal'], ['on-accent', 'Texto sobre destaque'], ['selection', 'Seleção'],
+    ['recording', 'Gravação'], ['on-recording', 'Texto sobre gravação'], ['warning', 'Aviso'],
+    ['error', 'Erro'], ['source-teams', 'Fonte Teams'],
+    ['work-item-task', 'Task no Azure Boards'], ['work-item-bug', 'Bug no Azure Boards'],
+    ['work-item-story', 'User Story no Azure Boards'], ['work-item-feature', 'Feature no Azure Boards'],
+    ['work-item-epic', 'Epic no Azure Boards']
+  ];
+  const style = getComputedStyle(document.documentElement);
+  for (const [name, role] of palette) {
+    const token = `--mws-color-${name}`;
+    const card = document.createElement('div');
+    card.className = 'card';
+    const swatch = document.createElement('div');
+    swatch.className = 'swatch';
+    swatch.style.background = `var(${token})`;
+    const label = document.createElement('div');
+    label.className = 'token';
+    label.textContent = token;
+    const description = document.createElement('div');
+    description.className = 'muted';
+    description.textContent = `${role} · ${style.getPropertyValue(token).trim() || 'token indisponível'}`;
+    card.append(swatch, label, description);
+    document.querySelector('#palette').append(card);
+  }
+  const toast = document.querySelector('#toast');
+  const toastDuration = Number.parseInt(style.getPropertyValue('--mws-motion-toast-standard'), 10) || 3600;
+  let timer;
+  function notify(text) {
+    toast.textContent = text;
+    toast.hidden = false;
+    clearTimeout(timer);
+    timer = setTimeout(() => { toast.hidden = true; }, toastDuration);
+  }
+
+  const railIcons = {
+    Agentes: '<path d="M12 2c1 6 4 9 10 10-6 1-9 4-10 10-1-6-4-9-10-10 6-1 9-4 10-10Z"/>',
+    Entrada: '<path d="m3 13 3-8h12l3 8v6H3Zm0 0h5l2 3h4l2-3h5"/>',
+    'Azure Boards': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m6-16v16"/>',
+    Teams: '<circle cx="8" cy="7" r="3"/><path d="M2 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2ZM15 5a3 3 0 0 1 0 6m3 3a4 4 0 0 1 4 4v2h-5"/>',
+    'Azure Repos': '<circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 7.5v9m0-4c8 0 12 0 12-5"/>',
+    Pipelines: '<path d="m6 4 14 8-14 8Z"/>',
+    GitHub: '<path d="M9 20c-4 .8-4-2-6-2m12 4v-3a3 3 0 0 0-.8-2.3C17 16.4 21 15.4 21 9c0-2-.7-3.5-2-5 .2-1 .1-2.2-.3-3C17 1 15 2 14.5 2.5a12 12 0 0 0-5 0C9 2 7 1 5.3 1 5 2 4.8 3 5 4a7 7 0 0 0-2 5c0 6.4 4 7.4 6.8 7.7A3 3 0 0 0 9 19v3"/>'
+  };
+  const navigation = document.querySelector('#navigation-example');
+  const sessions = [...document.querySelectorAll('[data-session]')];
+  const rail = document.querySelector('#rail');
+  let destination = 'Agentes';
+  let session = 'Revisar login';
+  function refreshNavigation() {
+    [...rail.children].forEach(button => button.setAttribute('aria-pressed', String(button.title === destination)));
+    sessions.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.session === session)));
+    navigation.textContent = destination === 'Agentes' ? destination + ' · ' + session : destination;
+  }
+  for (const [label, path] of Object.entries(railIcons)) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>';
+    button.addEventListener('click', () => { destination = label; refreshNavigation(); });
+    rail.append(button);
+  }
+  for (const button of sessions) {
+    button.addEventListener('click', () => {
+      session = button.dataset.session;
+      destination = 'Agentes';
+      refreshNavigation();
+    });
+  }
+  refreshNavigation();
+
+  document.querySelectorAll('[data-toast]').forEach(button => { button.onclick = () => notify(button.dataset.toast); });
+  document.querySelector('#filter').onclick = function () {
+    const active = this.getAttribute('aria-pressed') !== 'true';
+    this.setAttribute('aria-pressed', String(active));
+    this.classList.toggle('selected', active);
+  };
+  const dialog = document.querySelector('#dialog');
+  document.querySelector('#openDialog').onclick = () => dialog.showModal();
+  document.querySelector('#cancel').onclick = () => dialog.close();
+  document.querySelector('#confirm').onclick = () => { dialog.close(); notify('Ação confirmada'); };
+
+  const picker = document.querySelector('#picker');
+  const pickerButton = document.querySelector('#pickerButton');
+  const search = document.querySelector('#search');
+  const models = document.querySelector('#models');
+  const providers = document.querySelector('#picker-providers');
+  const reasoning = document.querySelector('#reasoning');
+  const speed = document.querySelector('#speed');
+  const catalog = [
+    { name: 'GPT-6.1 Terra', agent: 'Codex', vendor: 'OpenAI', efforts: ['Baixo', 'Médio', 'Alto', 'Muito alto'], fast: true },
+    { name: 'GPT-5.5', agent: 'Codex', vendor: 'OpenAI', efforts: ['Baixo', 'Médio', 'Alto', 'Muito alto'], fast: true },
+    { name: 'Claude Opus 4.7', agent: 'Claude Code', vendor: 'Anthropic', efforts: ['Baixo', 'Médio', 'Alto', 'Máximo'], fast: true },
+    { name: 'Claude Haiku 4.5', agent: 'Claude Code', vendor: 'Anthropic', efforts: [], fast: false }
+  ];
+  const favorites = new Set();
+  const chosen = document.querySelector('#chosen');
+  let selected = catalog[0];
+  let provider = selected.agent;
+  let effort = 'Médio';
+  let activeSpeed = 'Padrão';
+
+  const normalize = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+  function choice(label, pressed, action, className = 'picker-option') {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = className;
+    button.textContent = label;
+    button.setAttribute('aria-pressed', String(pressed));
+    if (pressed) button.classList.add('selected');
+    button.addEventListener('click', action);
+    return button;
+  }
+
+  function chooseModel(entry) {
+    if (entry !== selected) {
+      selected = entry;
+      effort = entry.efforts.includes('Médio') ? 'Médio' : entry.efforts[0];
+      activeSpeed = 'Padrão';
+    }
+    chosen.textContent = [entry.name, effort].filter(Boolean).join(' · ');
+    closePicker();
+  }
+
+  function renderPicker() {
+    providers.replaceChildren();
+    for (const name of ['Favoritos', 'Codex', 'Claude Code']) {
+      providers.append(choice(name, provider === name, () => {
+        provider = name;
+        search.value = '';
+        renderPicker();
+        search.focus();
+      }));
+    }
+    const query = normalize(search.value.trim());
+    const results = catalog.filter(entry => query
+      ? query.split(/\s+/).every(word => normalize([entry.name, entry.agent, entry.vendor].join(' ')).includes(word))
+      : provider === 'Favoritos' ? favorites.has(entry.name) : entry.agent === provider);
+    models.replaceChildren();
+    if (!results.length) models.textContent = query ? 'Nenhum modelo encontrado.' : 'Nenhum favorito.';
+    for (const entry of results) {
+      const row = document.createElement('div');
+      row.className = 'model-row';
+      const select = choice(entry.name, entry === selected, () => chooseModel(entry));
+      select.dataset.model = entry.name;
+      const starred = favorites.has(entry.name);
+      const favorite = choice(starred ? '★' : '☆', starred, () => {
+        if (starred) favorites.delete(entry.name);
+        else favorites.add(entry.name);
+        renderPicker();
+        const next = [...models.querySelectorAll('[data-favorite]')].find(button => button.dataset.favorite === entry.name);
+        (next || search).focus();
+      }, 'favorite');
+      favorite.dataset.favorite = entry.name;
+      favorite.setAttribute('aria-label', (starred ? 'Remover dos favoritos ' : 'Favoritar ') + entry.name);
+      row.append(select, favorite);
+      models.append(row);
+    }
+    reasoning.replaceChildren();
+    speed.replaceChildren();
+    if (!results.includes(selected)) {
+      reasoning.textContent = 'Selecione um modelo para ver as opções.';
+      return;
+    }
+    if (!selected.efforts.length) reasoning.textContent = 'Raciocínio padrão do modelo.';
+    for (const level of selected.efforts) {
+      reasoning.append(choice(level, level === effort, () => {
+        effort = level;
+        chosen.textContent = selected.name + ' · ' + effort;
+        renderPicker();
+        reasoning.querySelector('[aria-pressed="true"]').focus();
+      }));
+    }
+    if (selected.fast) {
+      speed.append('Velocidade');
+      for (const value of ['Padrão', 'Rápido']) {
+        speed.append(choice(value, activeSpeed === value, () => {
+          activeSpeed = value;
+          renderPicker();
+          speed.querySelector('[aria-pressed="true"]').focus();
+        }, 'chip'));
+      }
+    }
+  }
+
+  function closePicker(restore = true) {
+    picker.hidden = true;
+    pickerButton.setAttribute('aria-expanded', 'false');
+    if (restore) pickerButton.focus();
+  }
+  function togglePicker() {
+    if (!picker.hidden) { closePicker(); return; }
+    provider = selected.agent;
+    search.value = '';
+    renderPicker();
+    picker.hidden = false;
+    pickerButton.setAttribute('aria-expanded', 'true');
+    search.focus();
+  }
+  search.addEventListener('input', renderPicker);
+  pickerButton.addEventListener('click', togglePicker);
+  picker.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { event.preventDefault(); closePicker(); return; }
+    const options = [...models.querySelectorAll('[data-model]')];
+    if (!options.length) return;
+    if (event.key === 'Enter' && event.target === search) {
+      event.preventDefault();
+      options[0].click();
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const index = options.indexOf(event.target);
+      if (event.target !== search && index < 0) return;
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const next = index < 0 ? (step === 1 ? 0 : options.length - 1) : (index + step + options.length) % options.length;
+      options[next].focus();
+    }
+  });
+  document.addEventListener('click', event => {
+    const path = event.composedPath();
+    if (!picker.hidden && !path.includes(picker) && !path.includes(pickerButton)) closePicker(false);
+  });
+
+  const feedback = document.querySelector('#feedback');
+  const message = document.querySelector('#message');
+  const composer = document.querySelector('#composer');
+  const dictate = document.querySelector('#dictate');
+  const send = document.querySelector('#send');
+  const simulateError = document.querySelector('#simulateError');
+  let recording = false;
+  let sending = false;
+  let failNext = false;
+
+  function refreshSend() {
+    send.disabled = sending || recording || !message.value.trim();
+  }
+  dictate.addEventListener('click', () => {
+    recording = !recording;
+    composer.classList.toggle('recording', recording);
+    dictate.setAttribute('aria-pressed', String(recording));
+    dictate.textContent = recording ? 'Parar ditado' : 'Ditar';
+    if (recording) feedback.textContent = 'Ouvindo… (simulação)';
+    else {
+      const sample = 'Veja o que falta para concluir o item #482.';
+      message.value = [message.value, sample].filter(Boolean).join('\n');
+      feedback.textContent = 'Revise o texto antes de enviar.';
+      message.focus();
+    }
+    refreshSend();
+  });
+  simulateError.addEventListener('click', () => {
+    failNext = !failNext;
+    simulateError.setAttribute('aria-pressed', String(failNext));
+    feedback.textContent = failNext ? 'A próxima tentativa simula uma falha.' : 'Simulação de falha desativada.';
+  });
+  send.addEventListener('click', () => {
+    if (send.disabled) return;
+    sending = true;
+    message.readOnly = true;
+    dictate.disabled = true;
+    simulateError.disabled = true;
+    refreshSend();
+    feedback.textContent = 'Enviando… (simulação)';
+    setTimeout(() => {
+      sending = false;
+      message.readOnly = false;
+      dictate.disabled = false;
+      simulateError.disabled = false;
+      if (failNext) {
+        failNext = false;
+        simulateError.setAttribute('aria-pressed', 'false');
+        feedback.textContent = 'Não foi possível enviar. O rascunho foi preservado. Tente novamente.';
+      } else {
+        message.value = '';
+        feedback.textContent = 'Mensagem enviada no exemplo.';
+      }
+      refreshSend();
+      message.focus();
+    }, 500);
+  });
+  message.addEventListener('input', refreshSend);
+  message.addEventListener('keydown', event => {
+    if (!event.isComposing && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      send.click();
+    }
+  });
+  document.addEventListener('keydown', event => {
+    if (!dialog.open && (event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'm') {
+      event.preventDefault();
+      togglePicker();
+    }
+  });
+</script>
+</body>
+</html>

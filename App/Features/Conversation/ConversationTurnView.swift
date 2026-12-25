@@ -1,0 +1,254 @@
+import SwiftUI
+import Domain
+import Application
+
+/// Arquivos lidos dos diffs que o agente informou nas ações. Separa de novo só quando algum diff muda.
+@MainActor
+final class ActivityFiles {
+    private var outputs: [String] = []
+    private var files: [PatchFile] = []
+    /// Separações feitas de fato; usado pelos testes.
+    private(set) var splits = 0
+
+    func files(in items: [ActivityItem]) -> [PatchFile] {
+        let outputs = items.filter { $0.kind == .fileChange }.map(\.output)
+        guard outputs != self.outputs else { return files }
+        self.outputs = outputs
+        splits += 1
+        var byPath: [String: PatchFile] = [:]
+        for output in outputs {
+            for file in PatchFile.split(output) { byPath[file.path] = file }
+        }
+        files = byPath.values.sorted { $0.path < $1.path }
+        return files
+    }
+}
+
+struct ConversationTurnView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(LateContent.self) private var late: LateContent?
+    let turn: ConversationTurn
+    let timeline: SessionTimeline
+    let projection: SessionProjection
+    @State private var documents: [GeneratedFile] = []
+
+    var body: some View {
+        let _ = BodyCounter.hit("ConversationTurnView")
+        VStack(alignment: .leading, spacing: Size.conversationGap) {
+            header
+            ForEach(turn.segments) { segment in
+                if let message = segment.message { LiveMessageView(id: message.id, timeline: timeline, projection: projection) }
+                if !model.preferences.hideToolCalls, segment.hasActivity {
+                    TurnSegmentActivityView(segment: segment, timeline: timeline, projection: projection)
+                }
+            }
+            ForEach(turn.generatedImages) { GeneratedImageView(item: $0, session: projection.id) }
+            if !documents.isEmpty { GeneratedFilesView(files: documents) }
+            // O turno que segue em outros blocos mostra o total depois do último deles.
+            if !turn.continues { TurnFilesView(turn: turn, projection: projection) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: documents) { late?.turnFilesArrived() }
+        .task(id: model.generatedFilesKey(turn, in: projection.id)) {
+            guard let key = model.generatedFilesKey(turn, in: projection.id) else { return }
+            let found = await model.generatedFiles(turn, key: key)
+            if !Task.isCancelled, documents != found { documents = found }
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: Size.space2) {
+            Group {
+                if let id = turn.providerID, let asset = ModelProviderIcon.asset(for: id) {
+                    ModelProviderIcon(asset: asset, usesDesktopMark: true)
+                } else {
+                    Image(systemName: "sparkle")
+                }
+            }
+            .frame(width: 18, height: 18)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(turn.providerID.map(model.agentShortName) ?? "Agente")
+
+            Text(statusLabel).type(Typo.metadata).foregroundStyle(turn.status.tone.foreground)
+            if turn.status == .working {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    if let time = turn.duration(at: context.date) {
+                        durationLabel("\(DurationFormat.text(time)) decorridos")
+                    }
+                }
+            } else if let time = turn.duration(at: .now) {
+                durationLabel(DurationFormat.text(time))
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func durationLabel(_ text: String) -> some View {
+        Text(text).type(Typo.caption).foregroundStyle(Palette.textSecondary).monospacedDigit()
+    }
+
+    private var statusLabel: String {
+        switch turn.status {
+        case .working: "Trabalhando"
+        case .completed: "Concluído"
+        case .failed: "Falhou"
+        case .interrupted: "Interrompido"
+        }
+    }
+}
+
+/// Imagem gerada pelo agente, visível na conversa sem abrir as ações do turno.
+struct GeneratedImageView: View {
+    @Environment(AppModel.self) private var model
+    let item: ActivityItem
+    let session: SessionID
+
+    private func copy() { model.copyGeneratedImage(item, in: session) }
+    private func open() { model.openGeneratedImage(item, in: session) }
+
+    var body: some View {
+        if let data = item.previewImage, let size = ThumbnailStore.shared.size(of: data) {
+            PreviewImage(data: data, size: size, box: CGSize(width: min(480, size.width), height: min(480, size.height)))
+                .clipShape(RoundedRectangle(cornerRadius: Size.radiusSurface))
+                .accessibilityLabel(item.input.map { "Imagem gerada: \($0)" } ?? "Imagem gerada")
+                .imageActions(openLabel: item.input.map { "Abrir imagem: \($0)" } ?? "Abrir imagem", open: open,
+                              copyLabel: item.input.map { "Copiar imagem: \($0)" } ?? "Copiar imagem", copy: copy)
+        } else {
+            Text("Prévia da imagem indisponível.").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+        }
+    }
+}
+
+extension View {
+    /// Clicar na imagem a abre ampliada. Os botões ficam sempre visíveis, ao lado do canto superior para não cobri-la.
+    func imageActions(openLabel: String, open: @escaping () -> Void, copyLabel: String, copy: @escaping () -> Void) -> some View {
+        HStack(alignment: .top, spacing: Size.space1) {
+            opensImage(open)
+            VStack(spacing: 0) {
+                IconButton(symbol: "document.on.document", label: copyLabel, action: copy)
+                IconButton(symbol: Self.openImageSymbol, label: openLabel, action: open)
+            }
+        }
+        .contextMenu {
+            Button("Abrir imagem", action: open)
+            Button("Copiar imagem", action: copy)
+        }
+    }
+
+    /// Só o clique: teclado e leitor de tela usam o botão "Abrir imagem".
+    func opensImage(_ open: @escaping () -> Void) -> some View {
+        contentShape(Rectangle()).onTapGesture(perform: open).clickableCursor()
+    }
+
+    static var openImageSymbol: String { "arrow.up.left.and.arrow.down.right" }
+}
+
+/// Documentos gerados no turno, cada um com o botão de copiar para colar no compositor.
+struct GeneratedFilesView: View {
+    let files: [GeneratedFile]
+
+    var body: some View {
+        WrappingRow(spacing: Size.space2) {
+            ForEach(files) { GeneratedFileCard(file: $0) }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Arquivos gerados, \(files.count)")
+        .accessibilityIdentifier("generated-files")
+    }
+}
+
+private struct GeneratedFileCard: View {
+    private static let preview = CGSize(width: 36, height: 36)
+    @Environment(AppModel.self) private var model
+    let file: GeneratedFile
+
+    private var symbol: String {
+        switch file.fileExtension {
+        case "csv", "tsv", "xls", "xlsx", "xlsm", "numbers", "ods": "tablecells"
+        case "ppt", "pptx", "key", "odp": "rectangle.on.rectangle"
+        case "mp3", "wav", "m4a", "aac", "flac", "ogg", "aiff": "waveform"
+        case "mp4", "mov", "m4v", "webm": "film"
+        case "zip": "doc.zipper"
+        case "tif", "tiff", "bmp", "svg": "photo"
+        default: file.isImage ? "photo" : "doc.richtext"
+        }
+    }
+
+    private func copy() { model.copyGeneratedFile(file) }
+    private func open() { model.openGeneratedFile(file) }
+
+    var body: some View {
+        HStack(spacing: Size.space2) {
+            if file.isImage { summary.opensImage(open) } else { summary }
+            if file.isImage { IconButton(symbol: Self.openImageSymbol, label: "Abrir imagem \(file.name)", action: open) }
+            IconButton(symbol: "document.on.document", label: "Copiar arquivo \(file.name)", action: copy)
+        }
+        .padding(Size.space2)
+        .frame(width: 260)
+        .background(RoundedRectangle(cornerRadius: Size.radiusSurface).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: Size.radiusSurface).strokeBorder(Palette.componentBorder))
+        .help(file.path)
+        .contextMenu {
+            if file.isImage { Button("Abrir imagem", action: open) }
+            Button("Copiar arquivo", action: copy)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var summary: some View {
+        HStack(spacing: Size.space2) {
+            icon
+                .frame(width: Self.preview.width, height: Self.preview.height)
+                .background(Palette.codeBackground)
+                .clipShape(RoundedRectangle(cornerRadius: Size.radiusControl))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(file.name).type(Typo.metadata).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.middle)
+                Text("\(file.fileExtension.uppercased()) · \(ByteCountFormatter.string(fromByteCount: Int64(file.byteCount), countStyle: .file))")
+                    .type(Typo.caption).foregroundStyle(Palette.textSecondary).lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder private var icon: some View {
+        if file.isImage {
+            ThumbnailView(source: .file(path: file.path, byteCount: file.byteCount), box: Self.preview, fills: true) { image in
+                if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() } else { glyph }
+            }
+        } else {
+            glyph
+        }
+    }
+
+    private var glyph: some View {
+        Image(systemName: symbol).font(.system(size: Size.iconDefault)).foregroundStyle(Palette.textSecondary)
+    }
+}
+
+/// Arquivo alterado no turno, com a contagem de linhas e o acesso ao diff.
+struct TurnFileRow: View {
+    @Environment(AppModel.self) private var model
+    let file: PatchFile
+    var onCopy: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: Size.space2) {
+            Image(systemName: "doc").foregroundStyle(Palette.textSecondary).accessibilityHidden(true)
+            Text(file.path).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 0)
+            Text("+\(file.additions)").foregroundStyle(Palette.success)
+            Text("−\(file.deletions)").foregroundStyle(Palette.error)
+            Button("Abrir diff") { model.workspaceSheet = .turnDiff(file) }
+                .buttonStyle(WSButtonStyle(variant: .link))
+                .accessibilityLabel("Abrir diff de \(file.path)")
+            if let onCopy, file.status != .deleted {
+                IconButton(symbol: "document.on.document", label: "Copiar arquivo \(file.path)", size: 24, action: onCopy)
+            }
+        }
+        .type(Typo.metadata)
+        .padding(.vertical, Size.space1)
+    }
+}

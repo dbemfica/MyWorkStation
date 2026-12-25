@@ -1,0 +1,1582 @@
+import Foundation
+import Observation
+import Domain
+
+/// Casos de uso das sessões de agente: criação, rascunho, contexto, seleção de modelo,
+/// envio, streaming, aprovações, cancelamento e subagentes.
+/// Cada execução fica vinculada à sessão e à seleção com que foi iniciada.
+@MainActor
+@Observable
+public final class SessionsController {
+    /// Sessões completas, a autoridade do que é salvo. Muda a cada tecla e a cada trecho: as telas leem
+    /// `sessionIDs`, `projection(_:)` e `infos`, que só mudam com o que cada uma mostra.
+    public private(set) var sessions: [AgentSession] = []
+    /// Sessões existentes, na ordem guardada.
+    public private(set) var sessionIDs: [SessionID] = []
+    @ObservationIgnored private var projections: [SessionID: SessionProjection] = [:]
+    /// Cresce quando a sessão alterada por último passa a ser outra: a ordem por data pode ter mudado.
+    public private(set) var orderRevision = 0
+    @ObservationIgnored private var lastTouched: SessionID?
+    @ObservationIgnored var searchIndex = SessionSearchIndex()
+    /// Cresce quando pode ter mudado o texto de alguma conversa; rascunho e saída de comando ficam de fora.
+    private var searchRevision = 0
+    @ObservationIgnored var knownUsageReport: (sources: [UsageReport.Source], calendar: Calendar, report: UsageReport)?
+    /// Relatórios de uso calculados de fato; usado pelos testes.
+    @ObservationIgnored var usageReportBuilds = 0
+    /// Preferência de esconder as ações na conversa.
+    public var hidesActivity = false {
+        didSet {
+            guard hidesActivity != oldValue else { return }
+            for projection in projections.values { projection.setHidesActivity(hidesActivity) }
+        }
+    }
+    public private(set) var projects: [LocalProject] = []
+    public var selectedSessionID: SessionID? {
+        didSet {
+            // Abrir ou deixar a sessão conta como visita; assim "Concluído" não aparece para o que se viu terminar.
+            markVisited(oldValue)
+            markVisited(selectedSessionID)
+        }
+    }
+    /// Catálogo de modelos realmente disponíveis, por provedor conectado.
+    public var catalog: [ModelDescriptor] = []
+    /// Provedores cujo catálogo falhou ou que não estão conectados, com explicação.
+    public var providerNotes: [ConnectorID: String] = [:]
+    public private(set) var favorites: [String] = []
+    /// Limites de uso da assinatura por provedor, com o horário da leitura.
+    public private(set) var usageLimits: [ConnectorID: (windows: [UsageLimitWindow], updatedAt: Date)] = [:]
+    public private(set) var accountTokens: [ConnectorID: [AccountTokenTotal]] = [:]
+    private var usageReadAttempts: Set<ConnectorID> = []
+    public var defaultProject = "Sem projeto"
+    /// Modo de permissão das sessões novas (Configurações).
+    public var defaultPermissionMode: PermissionMode = .supervised
+    /// O que Enviar faz com o agente trabalhando; ⌘ + Enter faz o oposto.
+    public var sendWhileRunning: SendWhileRunning = .queue
+
+    @ObservationIgnored private let runtimeResolver: @MainActor (ConnectorID) -> (any AgentRuntimePort)?
+    @ObservationIgnored private var runTasks: [SessionID: Task<Void, Never>] = [:] {
+        didSet { for (id, projection) in projections { projection.setRunning(runTasks[id] != nil) } }
+    }
+    @ObservationIgnored public var onChange: (() -> Void)?
+    /// Sessões que deixaram de existir (exclusão ou restauração de outro estado): hora de soltar painel, terminal e navegador.
+    @ObservationIgnored public var onRemoved: ((Set<SessionID>) -> Void)?
+    /// Comandos do usuário em andamento que saíram da conversa ao rebobinar: hora de encerrar os processos.
+    @ObservationIgnored public var onUserCommandsRemoved: (([String]) -> Void)?
+    /// Intervalo mínimo entre publicações do que chega em trechos (~30 por segundo).
+    @ObservationIgnored public var streamInterval: Duration = .milliseconds(33)
+    /// Ritmo da resposta em andamento na tela; a sessão guarda sempre o texto inteiro. Vale para conversas montadas depois.
+    @ObservationIgnored public var revealPacing = RevealPacing() {
+        didSet { for projection in projections.values { projection.revealPacing = revealPacing } }
+    }
+    /// Pontos de restauração dos arquivos antes e depois de cada turno (Git); `nil` desliga.
+    @ObservationIgnored public var checkpointPort: (any WorkspaceCheckpointPort)?
+    /// Chamado ao fim de cada turno concluído (ex.: gerar o título da sessão).
+    @ObservationIgnored public var onTurnCompleted: ((SessionID) -> Void)?
+    /// Avisos para o sistema (fim, falha, aprovação, retorno de adiamento).
+    @ObservationIgnored public var onNotice: ((SessionNotice) -> Void)?
+    /// Relógio usado para adiar e arquivar (simulado nos testes).
+    @ObservationIgnored public var now: @MainActor () -> Date = { Date() }
+
+    public init(runtimeResolver: @escaping @MainActor (ConnectorID) -> (any AgentRuntimePort)?) {
+        self.runtimeResolver = runtimeResolver
+    }
+
+    // MARK: Restauração
+
+    public func restore(sessions: [AgentSession], selected: SessionID?, favorites: [String],
+                        projects: [LocalProject] = []) {
+        self.projects = projects
+        let previous = Set(self.sessions.map(\.id))
+        let projectsByID = Dictionary(projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        self.sessions = sessions.map { session in
+            guard let projectID = session.projectID else { return session }
+            var session = session
+            if let project = projectsByID[projectID] {
+                session.project = project.name
+                session.workingDirectory = project.workingDirectory
+            } else {
+                session.projectID = nil
+            }
+            return session
+        }
+        syncList(refreshing: nil)
+        self.selectedSessionID = selected.flatMap { id in sessions.contains { $0.id == id } ? id : nil } ?? sessions.first?.id
+        self.favorites = favorites
+        let removed = previous.subtracting(self.sessions.map(\.id))
+        if !removed.isEmpty { onRemoved?(removed) }
+    }
+
+    // MARK: Consulta
+
+    public func session(_ id: SessionID) -> AgentSession? { sessions.first { $0.id == id } }
+    public var selectedSession: AgentSession? { selectedSessionID.flatMap(session) }
+
+    /// Projeção da sessão para as telas; `nil` quando a sessão não existe.
+    public func projection(_ id: SessionID) -> SessionProjection? {
+        // A leitura registra a tela para quando a sessão entrar ou sair da lista.
+        sessionIDs.contains(id) ? projections[id] : nil
+    }
+    public var selectedProjection: SessionProjection? { selectedSessionID.flatMap(projection) }
+
+    /// Sessão sem o conteúdo pesado (ver `SessionProjection.info`), para telas que mostram título, estado e ajustes.
+    public func info(_ id: SessionID) -> AgentSession? { projection(id)?.info }
+    public var selectedInfo: AgentSession? { selectedProjection?.info }
+    /// Todas as sessões, sem o conteúdo pesado, na ordem guardada.
+    public var infos: [AgentSession] { sessionIDs.compactMap { projections[$0]?.info } }
+
+    public func model(for selection: AgentSelection) -> ModelDescriptor? {
+        catalog.first { $0.id == selection.modelID && $0.providerID == selection.providerID }
+    }
+
+    public func isRuntimeAvailable(_ provider: ConnectorID) -> Bool { runtimeResolver(provider) != nil }
+    public func runtime(for provider: ConnectorID) -> (any AgentRuntimePort)? { runtimeResolver(provider) }
+    /// Há um turno em andamento nesta sessão.
+    public func isRunning(_ id: SessionID) -> Bool { runTasks[id] != nil }
+
+    public func canSend(_ id: SessionID) -> Bool {
+        guard let p = projection(id) else { return false }
+        return (p.hasDraft || !p.info.draftAttachments.isEmpty)
+            && !p.info.status.isActive && p.info.status != .paused && !p.isRunning
+    }
+
+    // MARK: Projetos
+
+    @discardableResult
+    public func createProject(directory: URL, name: String? = nil) -> LocalProject {
+        let project = LocalProject(directory: directory, name: name)
+        projects.append(project)
+        changed()
+        return project
+    }
+
+    public func renameProject(_ id: ProjectID, name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let index = projects.firstIndex(where: { $0.id == id }),
+              projects[index].name != name else { return }
+        projects[index].name = name
+        for index in sessions.indices where sessions[index].projectID == id {
+            sessions[index].project = name
+            projections[sessions[index].id]?.syncInfo(sessions[index])
+        }
+        changed()
+    }
+
+    // MARK: Anexos e pasta
+
+    /// Acrescenta um anexo ao compositor; devolve o motivo quando recusa.
+    @discardableResult
+    public func addAttachment(_ id: SessionID, _ attachment: Attachment) -> AttachmentRejection? {
+        guard let s = session(id) else { return .tooMany }
+        if attachment.kind == .image, !runtimeCapabilities(s.selection.providerID).imageAttachments { return .imagesUnsupported }
+        if let rejection = AttachmentPolicy.rejection(adding: attachment, to: s.draftAttachments) { return rejection }
+        mutate(id) { $0.draftAttachments.append(attachment) }
+        return nil
+    }
+
+    public func removeAttachment(_ id: SessionID, _ attachmentID: UUID) {
+        mutate(id) { $0.draftAttachments.removeAll { $0.id == attachmentID } }
+    }
+
+    public func setWorktree(_ id: SessionID, _ worktree: SessionWorktree?) {
+        mutate(id) { $0.worktree = worktree }
+    }
+
+    public func setLinkedPullRequest(_ id: SessionID, _ linked: LinkedPullRequest?) {
+        mutate(id) { $0.linkedPullRequest = linked }
+        applyCompletionRule(id)
+    }
+
+    public func setLinkedIssue(_ id: SessionID, _ linked: LinkedIssue?) {
+        mutate(id) { $0.linkedIssue = linked }
+    }
+
+    public func appendSystemMessage(_ id: SessionID, _ text: String) {
+        mutate(id) { $0.messages.append(Message(role: .system, text: text)) }
+    }
+
+    // MARK: Edição
+
+    @discardableResult
+    public func createSession(in projectID: ProjectID) -> SessionID? {
+        guard let project = projects.first(where: { $0.id == projectID }) else { return nil }
+        return insertSession(project: project.name, workingDirectory: project.workingDirectory, projectID: projectID)
+    }
+
+    @discardableResult
+    public func createSession(project: String? = nil, workingDirectory: String? = nil) -> SessionID {
+        insertSession(project: project ?? defaultProject, workingDirectory: workingDirectory, projectID: nil)
+    }
+
+    private func insertSession(project: String, workingDirectory: String?, projectID: ProjectID?) -> SessionID {
+        let selection = defaultSelection()
+        var session = AgentSession(title: "Nova sessão", project: project,
+                                   workingDirectory: workingDirectory, selection: selection, projectID: projectID)
+        session.permissionMode = defaultPermissionMode
+        sessions.insert(session, at: 0)
+        syncList(refreshing: [])
+        selectedSessionID = session.id
+        changed()
+        return session.id
+    }
+
+    private func markVisited(_ id: SessionID?) {
+        guard let id, let i = sessions.firstIndex(where: { $0.id == id }) else { return }
+        sessions[i].lastVisitedAt = Date()
+        projections[id]?.syncInfo(sessions[i])
+    }
+
+    public func deleteSession(_ id: SessionID) {
+        runTasks[id]?.cancel()
+        runTasks[id] = nil
+        endStream(id)
+        if let session = session(id) { closeAgents(of: session) }
+        sessions.removeAll { $0.id == id }
+        syncList(refreshing: [])
+        if selectedSessionID == id { selectedSessionID = sessions.first?.id }
+        onRemoved?([id])
+        changed()
+    }
+
+    /// A sessão pode ter trocado de agente: avisa cada um que ela usou, para nenhum processo ficar aberto.
+    private func closeAgents(of session: AgentSession) {
+        let providers = Set([session.selection.providerID] + session.messages.compactMap { $0.selection?.providerID })
+        for runtime in providers.compactMap(runtimeResolver) {
+            Task { await runtime.closeSession(sessionID: session.id) }
+        }
+    }
+
+    public func rename(_ id: SessionID, title: String) {
+        mutate(id) { $0.title = title.isEmpty ? "Nova sessão" : title }
+    }
+
+    public func setProject(_ id: SessionID, project: String, workingDirectory: String?) {
+        guard session(id)?.projectID == nil else { return }
+        mutate(id) {
+            $0.project = project
+            $0.workingDirectory = workingDirectory
+        }
+    }
+
+    public func updateDraft(_ id: SessionID, _ text: String) {
+        mutate(id, .info) { s in
+            s.draft = text
+            if !text.isEmpty { s.promptSuggestion = nil }
+        }
+        if let entry = historyCursor[id], historyEntries(id).indices.contains(entry), historyEntries(id)[entry].text != text {
+            historyCursor[id] = nil
+        }
+    }
+
+    // MARK: Histórico de prompts (↑/↓)
+
+    @ObservationIgnored private var historyCursor: [SessionID: Int] = [:]
+
+    private func historyEntries(_ id: SessionID) -> [Message] {
+        session(id)?.messages.filter { $0.role == .user && !$0.text.isEmpty } ?? []
+    }
+
+    /// ↑ com o compositor vazio (ou mostrando um prompt anterior): volta um prompt, com o contexto dele.
+    @discardableResult
+    public func previousPrompt(_ id: SessionID) -> Bool {
+        guard let s = session(id) else { return false }
+        let entries = historyEntries(id)
+        let current = historyCursor[id]
+        guard current != nil || s.draft.isEmpty else { return false }
+        let next = (current ?? entries.count) - 1
+        guard entries.indices.contains(next) else { return false }
+        historyCursor[id] = next
+        mutate(id, .info) { s in
+            s.draft = entries[next].text
+            s.context = entries[next].contextSnapshot
+            s.promptSuggestion = nil
+        }
+        return true
+    }
+
+    /// ↓ depois de ↑: avança até voltar ao compositor vazio.
+    @discardableResult
+    public func nextPrompt(_ id: SessionID) -> Bool {
+        guard let current = historyCursor[id] else { return false }
+        let entries = historyEntries(id)
+        let next = current + 1
+        if entries.indices.contains(next) {
+            historyCursor[id] = next
+            mutate(id, .info) { s in
+                s.draft = entries[next].text
+                s.context = entries[next].contextSnapshot
+            }
+        } else {
+            historyCursor[id] = nil
+            mutate(id, .info) { s in
+                s.draft = ""
+                s.context = []
+            }
+        }
+        return true
+    }
+
+    // MARK: Editar, bifurcar e citar
+
+    /// Editar só com o agente parado e numa mensagem do usuário.
+    public func canEdit(_ id: SessionID, messageID: UUID) -> Bool {
+        guard runTasks[id] == nil, let s = session(id) else { return false }
+        return s.messages.contains { $0.id == messageID && $0.role == .user }
+    }
+
+    /// Nenhum turno em andamento: as mensagens do usuário podem ser editadas.
+    public func canEditMessages(_ id: SessionID) -> Bool { projection(id).map { !$0.isRunning } ?? false }
+
+    /// Rebobina a conversa até antes da mensagem e devolve o texto e o contexto dela ao compositor.
+    /// O agente volta ao ponto da resposta anterior (rewind do provedor); sem esse recurso, o próximo
+    /// turno abre uma sessão nova do provedor com um resumo do que ficou.
+    @discardableResult
+    public func editFromMessage(_ id: SessionID, messageID: UUID) -> Bool {
+        guard canEdit(id, messageID: messageID), let s = session(id) else { return false }
+        let caps = runtimeCapabilities(s.selection.providerID)
+        let checkpoint = s.checkpoint(before: messageID)
+        let sourceRef = s.providerSessionRef ?? s.forkSourceRef
+        mutate(id) { s in
+            guard let removed = s.rewind(toBefore: messageID) else { return }
+            s.draft = removed.text
+            s.context = removed.contextSnapshot
+            s.providerSessionRef = nil
+            s.forkSourceRef = nil
+            s.forkSourceRunID = nil
+            s.contextUsage = nil
+            s.promptSuggestion = nil
+            s.status = .available
+            s.pendingQuestions = []
+            if s.messages.isEmpty { return }
+            if caps.rewind, let checkpoint, let sourceRef {
+                s.forkSourceRef = sourceRef
+                s.forkSourceRunID = RunID(checkpoint)
+            } else {
+                s.pendingHandoff = true
+                s.messages.append(Message(role: .system, text: "Conversa rebobinada: o agente não volta a um ponto anterior, então o próximo turno leva um resumo do histórico acima."))
+            }
+        }
+        historyCursor[id] = nil
+        let kept = Set(session(id)?.activities.map(\.id) ?? [])
+        let dropped = s.activities.filter { $0.isUserCommand && $0.state == .running && !kept.contains($0.id) }.map(\.id)
+        if !dropped.isEmpty { onUserCommandsRemoved?(dropped) }
+        return true
+    }
+
+    /// "Fork a partir daqui": cópia da conversa até esta resposta.
+    @discardableResult
+    public func fork(_ id: SessionID, from messageID: UUID) -> Bool {
+        guard let s = session(id), let index = s.messages.firstIndex(where: { $0.id == messageID && $0.role == .agent }) else { return false }
+        return makeFork(id, through: index, providerFork: runtimeCapabilities(s.selection.providerID).fork)
+    }
+
+    /// Cita uma resposta (ou um trecho dela) como item de contexto, com comentário opcional.
+    public func quote(_ id: SessionID, messageID: UUID, excerpt: String? = nil, comment: String? = nil) {
+        guard let message = session(id)?.messages.first(where: { $0.id == messageID }) else { return }
+        let text = excerpt?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? message.text
+        addContext(id, .quote(text, comment: comment))
+    }
+
+    public func setComment(_ id: SessionID, itemID: UUID, _ comment: String) {
+        mutate(id) { s in
+            guard let i = s.context.firstIndex(where: { $0.id == itemID }) else { return }
+            s.context[i].comment = comment.isEmpty ? nil : comment
+        }
+    }
+
+    // MARK: Rascunhos guardados (⌘S)
+
+    public var stash = DraftStash()
+    @ObservationIgnored public var onStashChange: (() -> Void)?
+
+    /// Guarda o rascunho e o contexto e limpa o compositor.
+    @discardableResult
+    public func stashDraft(_ id: SessionID) -> Bool {
+        guard let s = session(id) else { return false }
+        let text = s.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty || !s.context.isEmpty else { return false }
+        stash.add(StashedDraft(text: s.draft, context: s.context, sessionTitle: s.title))
+        mutate(id) { s in
+            s.draft = ""
+            s.context = []
+        }
+        onStashChange?()
+        return true
+    }
+
+    /// Devolve um rascunho guardado ao compositor; o rascunho atual, se houver, é guardado antes.
+    @discardableResult
+    public func restoreStashed(_ id: SessionID, _ entryID: UUID) -> Bool {
+        guard session(id) != nil, stash.entries.contains(where: { $0.id == entryID }) else { return false }
+        if let s = session(id), !s.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { stashDraft(id) }
+        guard let entry = stash.take(entryID) else { return false }
+        mutate(id) { s in
+            s.draft = entry.text
+            s.context = entry.context
+        }
+        onStashChange?()
+        return true
+    }
+
+    public func removeStashed(_ entryID: UUID) {
+        stash.remove(entryID)
+        onStashChange?()
+    }
+
+    // MARK: Sugestão do próximo prompt
+
+    /// Preferência: pedir a sugestão aos agentes que a oferecem.
+    public var promptSuggestionsEnabled = true
+
+    @discardableResult
+    public func acceptPromptSuggestion(_ id: SessionID) -> Bool {
+        guard let s = session(id), let suggestion = s.promptSuggestion, s.draft.isEmpty else { return false }
+        mutate(id) { s in
+            // Só texto do usuário roda no terminal: com o espaço, uma sugestão que começa com `!` segue como mensagem.
+            s.draft = ShellDraft.mode(of: suggestion).isShell ? " " + suggestion : suggestion
+            s.promptSuggestion = nil
+        }
+        return true
+    }
+
+    /// Orçamento, em caracteres, do resumo levado ao trocar de agente ou rebobinar sem suporte.
+    public static let handoffBudget = 12_000
+
+    public func addContext(_ id: SessionID, _ item: ContextItem) {
+        mutate(id) { s in
+            if !s.context.contains(where: { $0.source == item.source && $0.externalID == item.externalID && $0.kind == item.kind && item.externalID != nil }) {
+                s.context.append(item)
+            }
+        }
+    }
+
+    public func removeContext(_ id: SessionID, _ itemID: UUID) {
+        mutate(id) { $0.context.removeAll { $0.id == itemID } }
+    }
+
+    /// Muda a seleção para o próximo envio. Execuções iniciadas conservam a configuração recebida.
+    @discardableResult
+    public func setSelection(_ id: SessionID, _ selection: AgentSelection) -> [AgentSelection.Adjustment] {
+        var adjustments: [AgentSelection.Adjustment] = []
+        mutate(id) { s in
+            let previousProvider = s.selection.providerID
+            if let model = model(for: selection) {
+                let result = selection.normalized(for: model)
+                s.selection = result.selection
+                adjustments = result.adjustments
+            } else {
+                s.selection = selection
+            }
+            // A referência de sessão é do provedor que a criou (ex.: thread do Codex); não a reaproveitar em outro.
+            if s.selection.providerID != previousProvider {
+                s.providerSessionRef = nil
+                s.forkSourceRef = nil
+                s.forkSourceRunID = nil
+                s.promptSuggestion = nil
+                if s.messages.contains(where: { $0.role != .system }) {
+                    s.pendingHandoff = true
+                    s.messages.append(Message(role: .system, text: "Agente trocado: o próximo turno leva um resumo do histórico para o novo agente."))
+                }
+            }
+        }
+        return adjustments
+    }
+
+    public func toggleFavorite(_ modelID: String) {
+        if let index = favorites.firstIndex(of: modelID) { favorites.remove(at: index) } else { favorites.append(modelID) }
+        changed()
+    }
+
+    public func pause(_ id: SessionID) { mutate(id) { if !$0.status.isActive { $0.status = .paused } } }
+    public func resume(_ id: SessionID) { mutate(id) { if $0.status == .paused { $0.status = .available } } }
+
+    public func clearError(_ id: SessionID) { mutate(id) { $0.lastError = nil } }
+
+    /// Recoloca no compositor o texto de uma mensagem que falhou.
+    public func retry(_ id: SessionID, messageID: UUID) {
+        mutate(id) { s in
+            guard let m = s.messages.first(where: { $0.id == messageID }), m.role == .user else { return }
+            if s.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { s.draft = m.text }
+            if s.draftAttachments.isEmpty { s.draftAttachments = m.attachmentList }
+            if s.status == .failed { s.status = .available }
+        }
+    }
+
+    // MARK: Envio
+
+    /// Inicia o envio do rascunho. Retorna `false` se o envio foi bloqueado
+    /// (vazio, já pendente, pausado ou agente indisponível).
+    @discardableResult
+    public func send(_ id: SessionID) -> Bool {
+        guard canSend(id), let s = session(id) else { return false }
+        let attachments = s.draftAttachments
+        let outcome = dispatch(id, text: s.draft.trimmingCharacters(in: .whitespacesAndNewlines), context: s.context,
+                               attachments: attachments)
+        if outcome == .turn, !attachments.isEmpty {
+            mutate(id) { s in s.draftAttachments.removeAll { item in attachments.contains { $0.id == item.id } } }
+        }
+        // O texto enviado é a resposta do que o último turno deixou em aberto; comandos não respondem.
+        if outcome == .turn, !s.pendingQuestions.isEmpty, SlashCommand.parse(s.draft) == nil {
+            mutate(id) { $0.pendingQuestions = [] }
+        }
+        return outcome != .rejected
+    }
+
+    /// Pode enviar agora ou, com o agente trabalhando, pôr na fila ou orientar o turno.
+    public func canSubmit(_ id: SessionID) -> Bool {
+        guard let p = projection(id) else { return false }
+        if !p.isRunning { return canSend(id) }
+        return (p.hasDraft || !p.info.draftAttachments.isEmpty) && p.info.status != .paused
+    }
+
+    /// O que Enviar fará agora: `nil` sem turno em andamento (envio normal).
+    public func pendingSubmitAction(_ id: SessionID, alternate: Bool = false) -> SendWhileRunning? {
+        guard let p = projection(id), p.isRunning else { return nil }
+        // Comandos esperam o fim do turno.
+        if p.draftIsCommand { return .queue }
+        let preferred = alternate ? sendWhileRunning.opposite : sendWhileRunning
+        return preferred == .steer && canSteer(id) ? .steer : .queue
+    }
+
+    /// Envia o rascunho. Com o agente trabalhando, põe na fila ou orienta o turno conforme a
+    /// preferência (`alternate` faz o oposto). Com aprovação pendente, recusa e manda o texto como orientação.
+    /// Com pergunta pendente, o texto é a resposta, se o agente o aceitar; senão, dispensa e orienta.
+    @discardableResult
+    public func submit(_ id: SessionID, alternate: Bool = false) -> Bool {
+        guard runTasks[id] != nil else { return send(id) }
+        guard canSubmit(id), let s = session(id) else { return false }
+        let message = QueuedMessage(text: s.draft.trimmingCharacters(in: .whitespacesAndNewlines), context: s.context,
+                                    attachments: s.draftAttachments)
+        mutate(id) {
+            $0.draft = ""
+            $0.draftAttachments = []
+        }
+        if SlashCommand.parse(message.text) != nil {
+            enqueue(id, message)
+            return true
+        }
+        let blocking = s.pendingQuestions.filter(\.isBlocking)
+        if !s.pendingApprovals.isEmpty || !blocking.isEmpty {
+            // Só o texto pode ser a resposta: anexos seguem como orientação.
+            if s.pendingApprovals.isEmpty, blocking.count == 1, message.attachmentList.isEmpty,
+               let runtime = runtimeFor(run: id), settle(id, blocking[0], .reply(message.text)) {
+                Task { await runtime.respond(to: blocking[0], response: .reply(message.text)) }
+                return true
+            }
+            let declined = s.pendingApprovals, dismissed = blocking
+            for question in dismissed { settle(id, question, .dismissed) }
+            mutate(id) { s in
+                s.pendingApprovals = []
+                s.resumeIfAnswered()
+            }
+            if canSteer(id) { steer(id, message, declining: declined, dismissing: dismissed) } else {
+                if let runtime = runtimeFor(run: id) {
+                    Task { await Self.refuse(declined, dismissed, runtime: runtime) }
+                }
+                enqueue(id, message)
+            }
+            return true
+        }
+        if !s.pendingQuestions.isEmpty {
+            // O agente seguiu sem esperar: a mensagem é a resposta e vai já, sem passar pela preferência da fila.
+            mutate(id) { $0.pendingQuestions = [] }
+            deliver(id, message)
+            return true
+        }
+        if pendingSubmitAction(id, alternate: alternate) == .steer { steer(id, message) } else { enqueue(id, message) }
+        return true
+    }
+
+    /// Volta a última mensagem da fila para o compositor (⌥ + ↑), se o rascunho estiver vazio.
+    @discardableResult
+    public func editLastQueued(_ id: SessionID) -> Bool {
+        guard let s = session(id), let last = s.queuedMessages.last,
+              s.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        mutate(id) { s in
+            s.queuedMessages.removeLast()
+            s.draft = last.text
+        }
+        return true
+    }
+
+    /// Envia agora a primeira da fila como orientação ao turno em andamento (⌃ + Enter).
+    @discardableResult
+    public func sendFirstQueuedNow(_ id: SessionID) -> Bool {
+        guard canSteer(id), let first = session(id)?.queuedMessages.first else { return false }
+        mutate(id) { $0.queuedMessages.removeFirst() }
+        steer(id, first)
+        return true
+    }
+
+    public func removeQueued(_ id: SessionID, _ messageID: UUID) {
+        mutate(id) { $0.queuedMessages.removeAll { $0.id == messageID } }
+    }
+
+    // MARK: Comandos
+
+    /// Pedido de interface feito por um comando (ex.: `/model`).
+    @ObservationIgnored public var onCommandUI: ((SessionID, CommandUIAction) -> Void)?
+
+    /// O comando aparece no menu `/` para este agente.
+    public func supports(_ command: AppCommand, provider: ConnectorID) -> Bool {
+        let caps = runtimeCapabilities(provider)
+        switch command {
+        case .compact: return caps.compact
+        case .goal: return caps.goal
+        case .plan: return caps.planMode
+        case .model, .clear, .context, .fork, .restart: return true
+        }
+    }
+
+    /// Itens do menu `/` para a sessão: comandos do app e os que o agente anunciou.
+    public func commandSuggestions(_ id: SessionID, query: String) -> [CommandSuggestion] {
+        guard let s = info(id) else { return [] }
+        return CommandCatalog.commands(query: query, providerCommands: s.runtimeInfo?.commands ?? [],
+                                       supports: { self.supports($0, provider: s.selection.providerID) })
+    }
+
+    public func canRestartAgentSession(_ id: SessionID) -> Bool {
+        guard let p = projection(id), !p.isRunning else { return false }
+        return runtimeResolver(p.info.selection.providerID) != nil
+    }
+
+    /// Reabre a sessão do agente no próximo turno (`--resume` / `thread/resume`) para carregar
+    /// skills, plugins e servidores MCP novos. Só com o agente parado.
+    @discardableResult
+    public func restartAgentSession(_ id: SessionID) -> Bool {
+        guard canRestartAgentSession(id), let s = session(id), let runtime = runtimeResolver(s.selection.providerID) else { return false }
+        let ref = s.providerSessionRef
+        Task { await runtime.restartSession(sessionID: id, providerSessionRef: ref) }
+        mutate(id) {
+            $0.messages.append(Message(role: .system, text: "Sessão do agente reiniciada: o próximo turno carrega skills, plugins e servidores MCP novos."))
+        }
+        return true
+    }
+
+    enum DispatchOutcome { case local, turn, rejected }
+
+    /// Mensagem comum vira turno; comando de barra roda no app ou com o recurso nativo do agente.
+    private func dispatch(_ id: SessionID, text: String, context: [ContextItem], attachments: [Attachment] = []) -> DispatchOutcome {
+        guard let command = SlashCommand.parse(text) else {
+            return startTurn(id, text: text, context: context, attachments: attachments) ? .turn : .rejected
+        }
+        guard let s = session(id) else { return .rejected }
+        let caps = runtimeCapabilities(s.selection.providerID)
+        func note(_ text: String) -> DispatchOutcome {
+            mutate(id) {
+                $0.draft = ""
+                $0.messages.append(Message(role: .system, text: text))
+            }
+            return .local
+        }
+        func turn(_ command: AgentCommand) -> DispatchOutcome {
+            startTurn(id, text: text, context: [], command: command) ? .turn : .rejected
+        }
+        switch command {
+        case .provider:
+            return startTurn(id, text: text, context: context, attachments: attachments) ? .turn : .rejected
+        case .model:
+            mutate(id) { $0.draft = "" }
+            onCommandUI?(id, .openModelPicker)
+            return .local
+        case .clear:
+            mutate(id) { s in
+                s.draft = ""
+                s.providerSessionRef = nil
+                s.forkSourceRef = nil
+                s.forkSourceRunID = nil
+                s.contextUsage = nil
+                s.plan = nil
+                s.planProposal = nil
+                s.goal = nil
+                s.pendingQuestions = []
+                s.messages.append(Message(role: .system, text: "Nova sessão", marker: .newProviderSession))
+            }
+            return .local
+        case .context:
+            if let usage = s.contextUsage, let text = TokenFormat.context(usage) { return note("Contexto: \(text).") }
+            return note("O agente ainda não informou o uso de contexto nesta sessão.")
+        case .fork:
+            return fork(id, providerFork: caps.fork)
+        case .restart:
+            mutate(id) { $0.draft = "" }
+            return restartAgentSession(id) ? .local : .rejected
+        case .compact:
+            guard caps.compact else { return note("Este agente não oferece compactação de contexto.") }
+            return turn(.compact)
+        case .plan(let plan):
+            return runPlan(id, plan, typed: text, context: context, attachments: attachments)
+        case .goal(let goal):
+            switch goal {
+            case .show:
+                if let g = s.goal { return note("Objetivo (\(g.status.label.lowercased())): \(g.objective)") }
+                return note("Nenhum objetivo definido. Use /goal seguido do critério para o agente continuar até cumpri-lo.")
+            case .set, .clear, .pause, .resume:
+                guard caps.goal else { return note("Este agente não oferece objetivos (/goal).") }
+                // O objetivo faz o agente trabalhar até cumprir.
+                if s.isPlanning, goal != .clear, goal != .pause {
+                    return note("Saia do planejamento com /plan off antes de usar um objetivo.")
+                }
+                if goal == .pause || goal == .resume {
+                    guard caps.goalPause else {
+                        return note("Este agente não permite pausar ou retomar o objetivo; use /goal clear para removê-lo.")
+                    }
+                    guard s.goal != nil else { return note("Nenhum objetivo definido.") }
+                }
+                let outcome = turn(.goal(goal))
+                if outcome == .turn {
+                    mutate(id) { s in
+                        switch goal {
+                        case .set(let objective): s.goal = SessionGoal(objective: objective, status: .active)
+                        case .clear: s.goal = nil
+                        case .pause: s.goal?.status = .paused
+                        case .resume: s.goal?.status = .active
+                        case .show: break
+                        }
+                    }
+                }
+                return outcome
+            }
+        }
+    }
+
+    // MARK: Planejamento
+
+    /// Liga ou desliga o modo de planejamento dos próximos turnos. Recusa ligar num agente sem o recurso.
+    @discardableResult
+    public func setPlanning(_ id: SessionID, _ on: Bool) -> Bool {
+        guard let s = info(id), !on || runtimeCapabilities(s.selection.providerID).planMode else { return false }
+        if s.isPlanning != on { mutate(id) { $0.isPlanning = on } }
+        return true
+    }
+
+    /// Sai do planejamento e manda o agente da sessão implementar o plano proposto, com a permissão que ela já tem.
+    @discardableResult
+    public func implementPlan(_ id: SessionID) -> Bool {
+        guard runTasks[id] == nil, let s = session(id), !s.status.isActive, s.status != .paused,
+              s.planProposal?.isPending == true, let plan = s.planText else { return false }
+        mutate(id) { $0.isPlanning = false }
+        guard startTurn(id, text: "Implemente o plano aprovado.", context: [], approvedPlan: plan) else {
+            mutate(id) { $0.isPlanning = s.isPlanning }
+            return false
+        }
+        return true
+    }
+
+    private func runPlan(_ id: SessionID, _ command: PlanCommand, typed: String, context: [ContextItem],
+                         attachments: [Attachment]) -> DispatchOutcome {
+        guard let s = session(id) else { return .rejected }
+        // Vindo da fila, o compositor pode já ter outro texto.
+        func clearDraft() {
+            mutate(id) { if $0.draft.trimmingCharacters(in: .whitespacesAndNewlines) == typed { $0.draft = "" } }
+        }
+        let turnsOn = switch command {
+        case .toggle: !s.isPlanning
+        case .off: false
+        case .request: true
+        }
+        guard setPlanning(id, turnsOn) else {
+            clearDraft()
+            appendSystemMessage(id, "Este agente não oferece o modo de planejamento.")
+            return .local
+        }
+        guard case .request(let text) = command else {
+            clearDraft()
+            appendSystemMessage(id, turnsOn ? "Modo de planejamento ligado: o agente propõe um plano antes de alterar o projeto."
+                                            : "Modo de planejamento desligado.")
+            return .local
+        }
+        guard startTurn(id, text: text, context: context, attachments: attachments) else {
+            mutate(id) { $0.isPlanning = s.isPlanning }
+            return .rejected
+        }
+        clearDraft()
+        return .turn
+    }
+
+    /// Cópia da conversa até a última resposta concluída, numa sessão nova selecionada.
+    private func fork(_ id: SessionID, providerFork: Bool) -> DispatchOutcome {
+        guard let s = session(id) else { return .rejected }
+        mutate(id) { $0.draft = "" }
+        guard let last = s.messages.lastIndex(where: { $0.role == .agent && $0.state == .completed }) else {
+            mutate(id) { $0.messages.append(Message(role: .system, text: "Ainda não há resposta concluída para copiar.")) }
+            return .local
+        }
+        return makeFork(id, through: last, providerFork: providerFork) ? .local : .rejected
+    }
+
+    private func makeFork(_ id: SessionID, through last: Int, providerFork: Bool) -> Bool {
+        guard let s = session(id), s.messages.indices.contains(last) else { return false }
+        var copy = AgentSession(title: "\(s.title) (cópia)", project: s.project, workingDirectory: s.workingDirectory,
+                                selection: s.selection, projectID: s.projectID)
+        copy.permissionMode = s.permissionMode
+        copy.isPlanning = s.isPlanning
+        copy.messages = Array(s.messages[...last])
+        let kept = Set(copy.messages.map(\.id))
+        copy.planProposal = s.planProposal?.keeping(kept)
+        copy.activities = s.activities.filter { item in item.state != .running && (item.afterMessageID.map(kept.contains) ?? true) }
+        let runs = Set(copy.messages.compactMap(\.runID)), owners = Set(copy.activities.compactMap(\.subagentID))
+        copy.subagents = s.subagents.filter { info in
+            !info.status.isActive && (owners.contains(info.id) || s.subagentRuns[info.id]?.runID.map(runs.contains) == true)
+        }
+        let copied = Set(copy.subagents.map(\.id))
+        copy.subagentRuns = s.subagentRuns.filter { copied.contains($0.key) }
+        copy.promptHistory = s.promptHistory
+        copy.runtimeInfo = s.runtimeInfo
+        let checkpoint = s.messages[last].providerCheckpoint
+        // Sem ponto de retorno, o provedor copia a sessão inteira, inclusive as respostas posteriores a esta.
+        let coversSession = checkpoint != nil || !s.messages[(last + 1)...].contains { $0.role == .agent && $0.state == .completed }
+        if providerFork, coversSession, let ref = s.providerSessionRef {
+            copy.forkSourceRef = ref
+            copy.forkSourceRunID = checkpoint.map(RunID.init)
+        } else {
+            copy.pendingHandoff = true
+            copy.messages.append(Message(role: .system, text: "O agente \(providerFork ? "não bifurca a sessão a partir deste ponto" : "não bifurca a sessão") e começa sem o histórico do provedor; o próximo turno leva um resumo do histórico copiado."))
+        }
+        sessions.insert(copy, at: 0)
+        syncList(refreshing: [])
+        selectedSessionID = copy.id
+        changed()
+        return true
+    }
+
+    // MARK: Permissões
+
+    public func setPermissionMode(_ id: SessionID, _ mode: PermissionMode) {
+        mutate(id) { $0.permissionMode = mode }
+    }
+
+    /// Próximo modo aceito pelo agente da sessão (⌘ + Shift + A).
+    @discardableResult
+    public func cyclePermissionMode(_ id: SessionID) -> PermissionMode? {
+        guard let s = session(id) else { return nil }
+        let modes = supportedPermissionModes(s.selection.providerID)
+        let next = modes[((modes.firstIndex(of: s.permissionMode) ?? -1) + 1) % modes.count]
+        setPermissionMode(id, next)
+        return next
+    }
+
+    /// Supervisionado e os modos que o agente declara, na ordem de `PermissionMode`.
+    public func supportedPermissionModes(_ provider: ConnectorID) -> [PermissionMode] {
+        let declared = runtimeCapabilities(provider).permissionModes
+        return PermissionMode.allCases.filter { $0 == .supervised || declared.contains($0) }
+    }
+
+    private func canSteer(_ id: SessionID) -> Bool {
+        guard let runtime = runtimeFor(run: id), runtime.runtimeCapabilities.steer else { return false }
+        return info(id)?.activeRunID != nil
+    }
+
+    /// Entrega ao turno em andamento, ou à fila se o agente não aceitar orientação.
+    private func deliver(_ id: SessionID, _ message: QueuedMessage) {
+        if canSteer(id) { steer(id, message) } else { enqueue(id, message) }
+    }
+
+    private func enqueue(_ id: SessionID, _ message: QueuedMessage, atFront: Bool = false) {
+        mutate(id) { s in
+            if atFront { s.queuedMessages.insert(message, at: 0) } else { s.queuedMessages.append(message) }
+        }
+    }
+
+    /// Mostra a orientação na conversa e a injeta no turno; se o runtime recusar, volta para a fila.
+    private func steer(_ id: SessionID, _ message: QueuedMessage, declining: [ApprovalRequest] = [],
+                       dismissing: [QuestionRequest] = []) {
+        // O texto que já chegou pertence à resposta acima da orientação.
+        publishStream(id)
+        guard let runtime = runtimeFor(run: id), let s = session(id), let runID = s.activeRunID else {
+            enqueue(id, message)
+            return
+        }
+        var userMessage = Message(role: .user, text: message.text, state: .sending, selection: s.selection,
+                                  contextSnapshot: message.context, runID: runID)
+        userMessage.runID = runID
+        var request = AgentTurnRequest(sessionID: id, providerSessionRef: s.providerSessionRef, text: message.text,
+                                       selection: s.selection, context: message.context, workingDirectory: s.workingDirectory,
+                                       permissionMode: s.permissionMode)
+        request.attachments = message.attachmentList
+        request.isPlanning = s.isPlanning
+        userMessage.attachmentList = message.attachmentList
+        mutate(id) { s in
+            // O texto do agente depois da orientação vai para uma mensagem nova, abaixo dela.
+            if let mid = streamingMessage[id], let i = s.messages.firstIndex(where: { $0.id == mid }), s.messages[i].state == .streaming {
+                s.messages[i].state = .completed
+            }
+            s.messages.append(userMessage)
+        }
+        streamingMessage[id] = nil
+        Task { [weak self] in
+            await Self.refuse(declining, dismissing, runtime: runtime)
+            do {
+                try await runtime.steer(runID: runID, request: request)
+                self?.mutate(id) { s in
+                    if let i = s.messages.firstIndex(where: { $0.id == userMessage.id }) { s.messages[i].state = .completed }
+                    s.promptHistory.append(message.text)
+                }
+            } catch {
+                self?.mutate(id) { s in
+                    s.messages.removeAll { $0.id == userMessage.id }
+                    s.messages.append(Message(role: .system, text: "Não foi possível orientar o turno em andamento; a mensagem ficou na fila."))
+                }
+                self?.enqueue(id, message, atFront: true)
+            }
+        }
+    }
+
+    private func startTurn(_ id: SessionID, text: String, context: [ContextItem], command: AgentCommand? = nil,
+                           attachments: [Attachment] = [], approvedPlan: String? = nil) -> Bool {
+        guard var s = session(id) else { return false }
+        guard let runtime = runtimeResolver(s.selection.providerID) else {
+            mutate(id) {
+                $0.lastError = NormalizedError(code: "agent-unavailable",
+                                               message: "O agente selecionado não está conectado.",
+                                               recovery: "Conecte o agente em Configurações ou escolha outro no seletor.")
+            }
+            return false
+        }
+        if attachments.contains(where: { $0.kind == .image }), !runtime.runtimeCapabilities.imageAttachments {
+            mutate(id) {
+                $0.lastError = NormalizedError(code: "images-unsupported", message: AttachmentRejection.imagesUnsupported.message)
+            }
+            return false
+        }
+        // Sem o recurso, o agente executaria o pedido: o turno não sai.
+        if s.isPlanning, command == nil, !runtime.runtimeCapabilities.planMode {
+            mutate(id) {
+                $0.lastError = NormalizedError(code: "plan-unsupported", message: "Este agente não oferece o modo de planejamento.",
+                                               recovery: "Use /plan off para sair do planejamento ou escolha outro agente.")
+            }
+            return false
+        }
+        let (mode, fellBack) = s.permissionMode.resolved(supported: runtime.runtimeCapabilities.permissionModes)
+        var userMessage = s.makeUserMessage(text: text)
+        userMessage.contextSnapshot = context
+        userMessage.attachmentList = attachments
+        userMessage.state = .sending
+        var providerText = text
+        if s.pendingHandoff, s.providerSessionRef == nil, command == nil {
+            let summary = HandoffSummary.make(from: s.messages, budget: Self.handoffBudget)
+            if !summary.isEmpty { providerText = summary + "\n\n---\n\n" + text }
+        }
+        if let approvedPlan {
+            providerText += "\n\n" + approvedPlan
+            s.planProposal?.implementationMessageID = userMessage.id
+        } else if !s.isPlanning, command == nil {
+            // A conversa seguiu sem o plano.
+            s.planProposal = nil
+        }
+        var request = AgentTurnRequest(sessionID: id, providerSessionRef: s.providerSessionRef, text: providerText,
+                                       selection: s.selection, context: context, workingDirectory: s.workingDirectory,
+                                       permissionMode: mode, command: command,
+                                       forkFromRef: s.providerSessionRef == nil ? s.forkSourceRef : nil,
+                                       forkThroughRunID: s.providerSessionRef == nil ? s.forkSourceRunID : nil)
+        request.attachments = attachments
+        request.isPlanning = s.isPlanning
+        request.promptSuggestions = promptSuggestionsEnabled && runtime.runtimeCapabilities.promptSuggestion
+        if request.promptSuggestions { suggestionRuns.insert(id) } else { suggestionRuns.remove(id) }
+        s.promptSuggestion = nil
+        historyCursor[id] = nil
+        if fellBack {
+            s.messages.append(Message(role: .system, text: "Este agente não oferece o modo \(s.permissionMode.label); este turno usa \(mode.label)."))
+        }
+        let startedAt = Date()
+        userMessage.turnTiming = TurnTiming(startedAt: startedAt)
+        s.messages.append(userMessage)
+        s.status = .running
+        s.runStartedAt = startedAt
+        s.lastError = nil
+        if s.messages.filter({ $0.role == .user }).count == 1, s.title == "Nova sessão" {
+            s.title = AgentSession.suggestedTitle(for: text)
+        }
+        replace(s)
+
+        let userMessageID = userMessage.id
+        let usedSelection = request.selection
+        runRuntimes[id] = runtime
+        streamingMessage[id] = nil
+        // Ponto de restauração antes do turno (só mensagens com pasta; comandos não mexem em arquivos).
+        let checkpointing = command == nil ? s.workingDirectory.flatMap { dir in checkpointPort.map { (dir, $0) } } : nil
+        let immediate = checkpointing == nil ? runtime.startTurn(request) : nil
+        runTasks[id] = Task { [weak self] in
+            var accepted = false
+            var recorded = false
+            if let (dir, port) = checkpointing,
+               let before = try? await port.checkpoint(at: dir, ref: AuxiliaryText.checkpointRef(id, message: userMessageID, after: false)) {
+                self?.mutate(id) { $0.recordCheckpoint(FileCheckpoint(messageID: userMessageID, directory: dir, before: before)) }
+                recorded = true
+            }
+            let stream = immediate ?? runtime.startTurn(request)
+            do {
+                for try await event in stream {
+                    guard let self else { return }
+                    if self.receiveChunk(event, session: id, userMessageID: userMessageID, selection: usedSelection) { continue }
+                    self.publishStream(id)
+                    var agentMessageID = self.streamingMessage[id]
+                    self.handle(event, session: id, userMessageID: userMessageID, selection: usedSelection,
+                                accepted: &accepted, agentMessageID: &agentMessageID)
+                    self.streamingMessage[id] = agentMessageID
+                    // Cancelamento pedido antes de o runtime aceitar o turno.
+                    if case .accepted(let runID, _) = event, self.pendingCancel.remove(id) != nil {
+                        await runtime.cancelTurn(runID: runID)
+                    }
+                }
+            } catch {
+                guard let self else { return }
+                self.publishStream(id)
+                var agentMessageID = self.streamingMessage[id]
+                self.handle(.failed(NormalizedError(code: "runtime", message: String(describing: error))),
+                            session: id, userMessageID: userMessageID, selection: usedSelection,
+                            accepted: &accepted, agentMessageID: &agentMessageID)
+            }
+            self?.publishStream(id)
+            if recorded, let (dir, port) = checkpointing,
+               let after = try? await port.checkpoint(at: dir, ref: AuxiliaryText.checkpointRef(id, message: userMessageID, after: true)) {
+                self?.mutate(id) { $0.completeCheckpoint(messageID: userMessageID, after: after) }
+            }
+            self?.finishRun(id, userMessageID: userMessageID)
+        }
+        return true
+    }
+
+    public func cancel(_ id: SessionID) async {
+        guard runTasks[id] != nil, let s = session(id) else { return }
+        guard let runID = s.activeRunID, let runtime = runtimeFor(run: id) else {
+            pendingCancel.insert(id)
+            return
+        }
+        await runtime.cancelTurn(runID: runID)
+    }
+
+    public func respond(_ id: SessionID, approval: ApprovalRequest, decision: ApprovalDecision) async {
+        guard let s = session(id), let runtime = runtimeFor(run: id) ?? runtimeResolver(s.selection.providerID) else { return }
+        mutate(id) { s in
+            s.pendingApprovals.removeAll { $0.id == approval.id }
+            s.resumeIfAnswered()
+        }
+        await runtime.respond(to: approval, decision: decision)
+    }
+
+    /// Responde uma pergunta do agente. Resposta inválida ou repetida é ignorada.
+    public func respond(_ id: SessionID, question: QuestionRequest, response: QuestionResponse) async {
+        guard question.isBlocking else { return answerWithMessage(id, question, response) }
+        guard let s = session(id), let runtime = runtimeFor(run: id) ?? runtimeResolver(s.selection.providerID),
+              settle(id, question, response) else { return }
+        await runtime.respond(to: question, response: response)
+    }
+
+    /// O agente não esperou: a resposta orienta o turno em andamento ou abre outro. Se não puder ser enviada,
+    /// a pergunta continua no lugar. Dispensar só tira o cartão.
+    private func answerWithMessage(_ id: SessionID, _ question: QuestionRequest, _ response: QuestionResponse) {
+        guard let s = session(id), question.accepts(response), s.pendingQuestions.contains(where: { $0.id == question.id }) else { return }
+        let text: String
+        switch response {
+        case .dismissed:
+            settle(id, question, response)
+            return
+        case .reply(let reply): text = reply
+        case .answers: text = question.record(of: response)
+        }
+        if runTasks[id] != nil {
+            deliver(id, QueuedMessage(text: text, context: [], attachments: []))
+        } else {
+            guard s.status != .paused, startTurn(id, text: text, context: []) else { return }
+        }
+        mutate(id) { $0.pendingQuestions.removeAll { $0.id == question.id } }
+    }
+
+    /// Tira a pergunta da espera e registra a resposta na conversa.
+    @discardableResult
+    private func settle(_ id: SessionID, _ question: QuestionRequest, _ response: QuestionResponse) -> Bool {
+        guard question.accepts(response), session(id)?.pendingQuestions.contains(where: { $0.id == question.id }) == true else { return false }
+        publishStream(id)
+        mutate(id) { s in
+            s.pendingQuestions.removeAll { $0.id == question.id }
+            s.messages.append(Message(role: .system, text: question.record(of: response), runID: s.activeRunID))
+            s.resumeIfAnswered()
+        }
+        return true
+    }
+
+    private static func refuse(_ approvals: [ApprovalRequest], _ questions: [QuestionRequest], runtime: any AgentRuntimePort) async {
+        for approval in approvals { await runtime.respond(to: approval, decision: .decline) }
+        for question in questions { await runtime.respond(to: question, response: .dismissed) }
+    }
+
+    // MARK: Uso
+
+    /// Lê a cota e os tokens da conta dos provedores que informam sem chamar o modelo.
+    /// Consulta todos ao mesmo tempo: uma CLI lenta não segura as outras.
+    public func refreshUsageLimits(providers: [ConnectorID]) async {
+        await withTaskGroup(of: (ConnectorID, [UsageLimitWindow]?, [AccountTokenTotal]?).self) { group in
+            for provider in providers {
+                guard let runtime = runtimeResolver(provider) else { continue }
+                let capabilities = runtime.runtimeCapabilities
+                group.addTask {
+                    async let windows = capabilities.usageLimits ? runtime.usageLimits() : nil
+                    async let tokens = capabilities.accountTokens ? runtime.accountTokens() : nil
+                    return await (provider, windows, tokens)
+                }
+            }
+            for await (provider, windows, tokens) in group {
+                // Falha na leitura mantém o último valor lido, com o horário dele.
+                if let windows { usageLimits[provider] = (windows, Date()) }
+                if let tokens { accountTokens[provider] = tokens }
+                usageReadAttempts.insert(provider)
+            }
+        }
+    }
+
+    /// Por que não há cota para mostrar; `nil` quando há, ou antes da primeira leitura.
+    public func quotaNotice(_ provider: ConnectorID) -> String? {
+        if let entry = usageLimits[provider] { return entry.windows.isEmpty ? "O agente não informou limites para esta conta." : nil }
+        guard runtimeCapabilities(provider).usageLimits else { return "Este agente não informa a cota." }
+        return usageReadAttempts.contains(provider) ? "Não foi possível ler a cota agora." : nil
+    }
+
+    public func tokensNotice(_ provider: ConnectorID) -> String? {
+        if accountTokens[provider] != nil { return nil }
+        guard runtimeCapabilities(provider).accountTokens else { return "Este agente não informa o total de tokens da conta." }
+        return usageReadAttempts.contains(provider) ? "Não foi possível ler os tokens da conta agora." : nil
+    }
+
+    public func runtimeCapabilities(_ provider: ConnectorID) -> AgentRuntimeCapabilities {
+        runtimeResolver(provider)?.runtimeCapabilities ?? .none
+    }
+
+    // MARK: Espera (testes e encerramento)
+
+    public func waitUntilIdle(_ id: SessionID) async {
+        if let task = runTasks[id] { await task.value }
+    }
+
+    public func waitForStatus(_ id: SessionID, _ status: SessionStatus, timeout: Duration = .seconds(2)) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now + timeout
+        while session(id)?.status != status, clock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    // MARK: Internos
+
+    @ObservationIgnored private var pendingCancel: Set<SessionID> = []
+    @ObservationIgnored private var runRuntimes: [SessionID: any AgentRuntimePort] = [:]
+    /// Mensagem do agente que recebe o texto em streaming, por sessão.
+    @ObservationIgnored private var streamingMessage: [SessionID: UUID] = [:]
+    private func runtimeFor(run id: SessionID) -> (any AgentRuntimePort)? { runRuntimes[id] }
+
+    // MARK: Trechos em andamento
+
+    /// Trechos recebidos e ainda não publicados na sessão. Cada publicação refaz as telas que observam as
+    /// sessões; juntar os trechos evita que a interface fique para trás do agente.
+    private struct PendingStream {
+        let selection: AgentSelection
+        var text = ""
+        var outputs: [(activityID: String, delta: String)] = []
+        var usage: [UsageRecord] = []
+    }
+
+    @ObservationIgnored private var pendingStreams: [SessionID: PendingStream] = [:]
+    /// Intervalo em curso desde a última publicação, por sessão.
+    @ObservationIgnored private var streamTimers: [SessionID: Task<Void, Never>] = [:]
+
+    func hasPendingStream(_ id: SessionID) -> Bool { pendingStreams[id] != nil }
+
+    /// Publica já tudo o que chegou (ex.: antes de salvar o estado).
+    public func flushStreams() {
+        for id in Array(pendingStreams.keys) { publishStream(id) }
+    }
+
+    /// Guarda texto, saída de comando e uso, que chegam em trechos. O primeiro aparece na hora; os seguintes esperam
+    /// o intervalo. Retorna `false` para os demais eventos, que são tratados na hora.
+    private func receiveChunk(_ event: AgentEvent, session id: SessionID, userMessageID: UUID, selection: AgentSelection) -> Bool {
+        var pending = pendingStreams[id] ?? PendingStream(selection: selection)
+        switch event {
+        case .textDelta(let delta):
+            pending.text += delta
+        case .activityUpdated(let update), .subagentEvent(_, .activityUpdated(let update)):
+            guard let delta = update.outputDelta, update == ActivityUpdate(id: update.id, outputDelta: delta) else { return false }
+            if let last = pending.outputs.indices.last, pending.outputs[last].activityID == update.id {
+                pending.outputs[last].delta += delta
+            } else {
+                pending.outputs.append((update.id, delta))
+            }
+        case .usageUpdated(let usage):
+            // A execução, o modelo e a data são os de agora, mesmo que o lote saia depois.
+            guard let s = session(id) else { return true }
+            pending.usage.append(UsageRecord(runID: s.activeRunID ?? RunID("sem-execucao-\(userMessageID.uuidString)"),
+                                             providerID: selection.providerID, modelID: s.runtimeInfo?.model ?? selection.modelID,
+                                             date: Date(), usage: usage))
+        case .usageLimitsUpdated(let windows):
+            // A cota é da conta: não muda a sessão, a data dela nem o que é salvo.
+            usageLimits[selection.providerID] = (windows, Date())
+            return true
+        default:
+            return false
+        }
+        guard session(id) != nil else { return true }
+        pendingStreams[id] = pending
+        if streamTimers[id] == nil {
+            publishStream(id)
+            startStreamTimer(id)
+        }
+        return true
+    }
+
+    private func startStreamTimer(_ id: SessionID) {
+        let interval = streamInterval
+        streamTimers[id] = Task { [weak self] in
+            try? await Task.sleep(for: interval)
+            guard !Task.isCancelled, let self else { return }
+            self.streamTimers[id] = nil
+            guard self.hasPendingStream(id) else { return }
+            self.publishStream(id)
+            self.startStreamTimer(id)
+        }
+    }
+
+    /// Leva os trechos guardados para a sessão numa única mudança.
+    private func publishStream(_ id: SessionID) {
+        guard let pending = pendingStreams.removeValue(forKey: id), let i = sessions.firstIndex(where: { $0.id == id }) else { return }
+        var appended = false
+        if !pending.text.isEmpty {
+            // A mensagem em andamento é quase sempre a última; o ID confirma a posição.
+            if let mid = streamingMessage[id], let j = sessions[i].messages.lastIndex(where: { $0.id == mid }) {
+                sessions[i].messages[j].text += pending.text
+            } else {
+                let m = Message(role: .agent, text: pending.text, state: .streaming, selection: pending.selection,
+                                runID: sessions[i].activeRunID)
+                streamingMessage[id] = m.id
+                sessions[i].messages.append(m)
+                appended = true
+            }
+        }
+        for output in pending.outputs { sessions[i].updateActivity(ActivityUpdate(id: output.activityID, outputDelta: output.delta)) }
+        for record in pending.usage { sessions[i].recordUsage(record) }
+        sessions[i].updatedAt = Date()
+        if appended {
+            sync(at: i, .all)
+        } else {
+            sync(at: i, .stream(message: pending.text.isEmpty ? nil : streamingMessage[id], activities: pending.outputs.map(\.activityID)))
+        }
+        changed()
+    }
+
+    private func endStream(_ id: SessionID) {
+        streamTimers.removeValue(forKey: id)?.cancel()
+        pendingStreams[id] = nil
+    }
+
+    // MARK: Eventos
+
+    private func handle(_ event: AgentEvent, session id: SessionID, userMessageID: UUID, selection: AgentSelection,
+                        accepted: inout Bool, agentMessageID: inout UUID?) {
+        guard var s = session(id) else { return }
+        var notices: [SessionNotice] = []
+        func setUserState(_ state: Message.State) {
+            if let i = s.messages.firstIndex(where: { $0.id == userMessageID }) { s.messages[i].state = state }
+        }
+        func finishTiming(_ outcome: TurnTiming.Outcome) {
+            if let i = s.messages.firstIndex(where: { $0.id == userMessageID }) {
+                s.messages[i].turnTiming?.finish(outcome, at: Date())
+            }
+        }
+        let wasAccepted = accepted
+        /// O agente nem recebeu o pedido de implementar: o plano volta a esperar a decisão.
+        func reopenPlanIfRefused() {
+            if !wasAccepted, s.planProposal?.implementationMessageID == userMessageID { s.planProposal?.implementationMessageID = nil }
+        }
+        func closeAgentMessage(_ state: Message.State) {
+            if let mid = agentMessageID, let i = s.messages.firstIndex(where: { $0.id == mid }), s.messages[i].state == .streaming {
+                s.messages[i].state = state
+            }
+        }
+        switch event {
+        case .accepted(let runID, let ref):
+            accepted = true
+            s.activeRunID = runID
+            if let i = s.messages.firstIndex(where: { $0.id == userMessageID }) { s.messages[i].runID = runID }
+            if let ref {
+                s.providerSessionRef = ref
+                s.forkSourceRef = nil
+                s.forkSourceRunID = nil
+                s.pendingHandoff = false
+            }
+            setUserState(.completed)
+            s.draft = s.draft.trimmingCharacters(in: .whitespacesAndNewlines) == s.messages.first(where: { $0.id == userMessageID })?.text ? "" : s.draft
+            if let text = s.messages.first(where: { $0.id == userMessageID })?.text { s.promptHistory.append(text) }
+            s.status = .running
+        case .textDelta:
+            break // Chega por `receiveChunk` e entra na sessão em `publishStream`.
+        case .messageCompleted(let text):
+            if let mid = agentMessageID, let i = s.messages.firstIndex(where: { $0.id == mid }) {
+                s.messages[i].text = text
+                s.messages[i].state = .completed
+            } else {
+                s.messages.append(Message(role: .agent, text: text, state: .completed, selection: selection, runID: s.activeRunID))
+            }
+            agentMessageID = nil
+        case .question(let text):
+            closeAgentMessage(.completed)
+            agentMessageID = nil
+            s.messages.append(Message(role: .agent, text: text, selection: selection, runID: s.activeRunID))
+            s.status = .awaitingAction
+        case .approvalRequested(let approval):
+            s.pendingApprovals.append(approval)
+            s.status = .awaitingAction
+            notices.append(.approval(approval, session: s))
+        case .questionRequested(let question):
+            s.pendingQuestions.append(question)
+            if question.isBlocking {
+                // O texto depois da resposta fica numa mensagem nova, abaixo dela.
+                closeAgentMessage(.completed)
+                agentMessageID = nil
+                s.status = .awaitingAction
+            }
+            notices.append(.question(question, session: s))
+        case .subagent(let info):
+            s.trackSubagent(info)
+        case .subagentEvent(let subagentID, let inner):
+            switch inner {
+            case .activityStarted(var item):
+                item.subagentID = subagentID
+                if item.runID == nil { item.runID = s.activeRunID }
+                s.startActivity(item)
+            case .activityUpdated(let update):
+                s.updateActivity(update)
+            case .activityCompleted(var update):
+                if update.state == nil || update.state == .running { update.state = .completed }
+                s.updateActivity(update)
+            case .approvalRequested(var approval):
+                approval.subagentID = subagentID
+                s.pendingApprovals.append(approval)
+                s.status = .awaitingAction
+                notices.append(.approval(approval, session: s))
+            default:
+                break
+            }
+        case .activityStarted(var item):
+            // Texto que chegou antes da ação fica numa mensagem própria, acima dela.
+            closeAgentMessage(.completed)
+            agentMessageID = nil
+            if item.runID == nil { item.runID = s.activeRunID }
+            s.startActivity(item)
+        case .activityUpdated(let update):
+            s.updateActivity(update)
+        case .activityCompleted(var update):
+            if update.state == nil || update.state == .running { update.state = .completed }
+            s.updateActivity(update)
+        case .usageUpdated, .usageLimitsUpdated:
+            break // Chegam por `receiveChunk`.
+        case .planUpdated(var plan):
+            if plan.runID == nil { plan.runID = s.activeRunID }
+            s.plan = plan
+        case .planProposed(let text):
+            closeAgentMessage(.completed)
+            agentMessageID = nil
+            s.proposePlan(text, selection: selection)
+        case .sessionInfo(let info):
+            s.runtimeInfo = (s.runtimeInfo ?? RuntimeSessionInfo()).merged(with: info)
+        case .goalUpdated(let goal):
+            s.goal = goal
+        case .checkpoint(let point):
+            // A resposta do turno é a última mensagem do agente deste run.
+            if let i = s.messages.lastIndex(where: { $0.role == .agent && (agentMessageID == nil || $0.id == agentMessageID || $0.runID == s.activeRunID) }) {
+                s.messages[i].providerCheckpoint = point
+            }
+        case .providerNotice(let notice):
+            let prefix = notice.level == .warning ? "Aviso do agente: " : ""
+            if s.messages.last?.text != prefix + notice.text {
+                s.messages.append(Message(role: .system, text: prefix + notice.text, runID: s.activeRunID))
+            }
+        case .completed:
+            finishTiming(.completed)
+            closeAgentMessage(.completed)
+            if runtimeFor(run: id)?.runtimeCapabilities.turnIsCheckpoint == true, let run = s.activeRunID,
+               let i = s.messages.lastIndex(where: { $0.role == .agent && $0.runID == run }), s.messages[i].providerCheckpoint == nil {
+                s.messages[i].providerCheckpoint = run.rawValue
+            }
+            s.closeRunningActivities(runID: s.activeRunID, state: .completed)
+            setUserState(.completed)
+            s.pendingQuestions.removeAll(where: \.isBlocking)
+            if s.status != .awaitingAction || s.pendingApprovals.isEmpty { s.status = .completed }
+            s.activeRunID = nil
+            s.runStartedAt = nil
+        case .failed(let error):
+            finishTiming(.failed)
+            closeAgentMessage(.failed)
+            s.closeRunningActivities(runID: s.activeRunID, state: .failed)
+            setUserState(accepted ? .completed : .failed)
+            reopenPlanIfRefused()
+            s.status = .failed
+            s.lastError = error
+            notices.append(SessionNotice(sessionID: id, kind: .failed, title: "Falhou: \(s.title)", body: error.message))
+            s.activeRunID = nil
+            s.runStartedAt = nil
+            s.pendingApprovals = []
+            s.pendingQuestions = []
+        case .cancelled:
+            finishTiming(.interrupted)
+            closeAgentMessage(.cancelled)
+            s.closeRunningActivities(runID: s.activeRunID, state: .declined)
+            setUserState(accepted ? .completed : .cancelled)
+            reopenPlanIfRefused()
+            s.status = .paused
+            s.activeRunID = nil
+            s.runStartedAt = nil
+            s.pendingApprovals = []
+            s.pendingQuestions = []
+            s.messages.append(Message(role: .system, text: "Execução interrompida."))
+        }
+        s.updatedAt = Date()
+        replace(s)
+        for notice in notices { onNotice?(notice) }
+    }
+
+    @ObservationIgnored private var suggestionRuns: Set<SessionID> = []
+
+    /// Depois de um turno concluído, pega a sugestão do próximo prompt (texto fantasma no compositor vazio).
+    private func fetchSuggestion(_ id: SessionID, runtime: any AgentRuntimePort) {
+        Task { [weak self] in
+            guard let suggestion = await runtime.promptSuggestion(sessionID: id)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !suggestion.isEmpty, let self else { return }
+            guard self.runTasks[id] == nil, let s = self.session(id), s.draft.isEmpty, s.queuedMessages.isEmpty else { return }
+            self.mutate(id) { $0.promptSuggestion = suggestion }
+        }
+    }
+
+    private func finishRun(_ id: SessionID, userMessageID: UUID) {
+        if suggestionRuns.remove(id) != nil, session(id)?.status == .completed, let runtime = runRuntimes[id],
+           session(id)?.queuedMessages.isEmpty == true {
+            fetchSuggestion(id, runtime: runtime)
+        }
+        runTasks[id] = nil
+        runRuntimes[id] = nil
+        streamingMessage[id] = nil
+        endStream(id)
+        pendingCancel.remove(id)
+        mutate(id) { s in
+            if let index = s.messages.firstIndex(where: { $0.id == userMessageID }),
+               s.messages[index].turnTiming?.outcome == nil {
+                s.messages[index].turnTiming?.finish(.interrupted, at: Date())
+                s.closeRunningActivities(runID: s.activeRunID, state: .declined)
+                s.activeRunID = nil
+            }
+            s.runStartedAt = nil
+            s.pendingQuestions.removeAll(where: \.isBlocking)
+            if s.status == .running || (s.status == .awaitingAction && s.pendingApprovals.isEmpty && s.activeRunID == nil) {
+                s.status = .completed
+            }
+        }
+        if let s = session(id), s.status == .completed {
+            onTurnCompleted?(id)
+            let last = s.messages.last { $0.role == .agent }?.text ?? "O agente terminou o turno."
+            onNotice?(SessionNotice(sessionID: id, kind: .completed, title: "\(s.awaitsPlanDecision ? "Plano pronto" : "Concluída"): \(s.title)", body: String(last.prefix(200))))
+            reportDelegationResult(id)
+        }
+        // A fila só anda depois de um turno concluído; após falha ou interrupção, espera o usuário.
+        // Comandos locais (ex.: `/clear`) rodam na hora e a fila segue para o próximo item.
+        while let s = session(id), s.status == .completed || s.status == .available, runTasks[id] == nil,
+              let next = s.queuedMessages.first {
+            mutate(id) { $0.queuedMessages.removeFirst() }
+            switch dispatch(id, text: next.text, context: next.context, attachments: next.attachmentList) {
+            case .local: continue
+            case .turn: return
+            case .rejected:
+                enqueue(id, next, atFront: true)
+                return
+            }
+        }
+    }
+
+    private func defaultSelection() -> AgentSelection {
+        if let current = selectedSession?.selection { return current }
+        if let model = catalog.first(where: { $0.isDefault && $0.isAvailable }) ?? catalog.first(where: \.isAvailable) {
+            return AgentSelection(providerID: model.providerID, modelID: model.id, effort: model.defaultEffort)
+        }
+        return AgentSelection(providerID: ConnectorID("codex"), modelID: "")
+    }
+
+    /// O que uma mudança pode ter afetado nas telas.
+    enum Change {
+        /// Qualquer coisa: a projeção compara tudo e publica só o que mudou.
+        case all
+        /// Nada na conversa: rascunho e ajustes.
+        case info
+        /// Só acréscimo ao texto de uma mensagem ou à saída de atividades que já existem.
+        case stream(message: UUID?, activities: [String])
+    }
+
+    func mutate(_ id: SessionID, _ change: Change = .all, _ body: (inout AgentSession) -> Void) {
+        guard let i = sessions.firstIndex(where: { $0.id == id }) else { return }
+        body(&sessions[i])
+        sessions[i].updatedAt = Date()
+        sync(at: i, change)
+        changed()
+    }
+
+    private func replace(_ s: AgentSession) {
+        guard let i = sessions.firstIndex(where: { $0.id == s.id }) else { return }
+        sessions[i] = s
+        sync(at: i, .all)
+        changed()
+    }
+
+    // MARK: Projeções
+
+    private func sync(at index: Int, _ change: Change) {
+        let session = _sessions[index]
+        guard let projection = projections[session.id] else { return }
+        switch change {
+        case .all:
+            projection.syncAll(session)
+            searchRevision += 1
+        case .info: projection.syncInfo(session)
+        case .stream(let message, let activities):
+            projection.syncStream(session, message: message, activities: activities)
+            if message != nil { searchRevision += 1 }
+        }
+        if lastTouched != session.id {
+            lastTouched = session.id
+            orderRevision += 1
+        }
+    }
+
+    /// Acompanha a entrada e a saída de sessões. `refreshing` são as que também mudaram de conteúdo (`nil`: todas).
+    private func syncList(refreshing: Set<SessionID>?) {
+        let ids = _sessions.map(\.id)
+        for session in _sessions {
+            if let projection = projections[session.id] {
+                if refreshing?.contains(session.id) ?? true { projection.syncAll(session) }
+            } else {
+                // `_sessions` não registra a tela que pede a conversa como leitora de todas as sessões.
+                let projection = SessionProjection(session, isRunning: runTasks[session.id] != nil, hidesActivity: hidesActivity) {
+                    [weak self] id in self?._sessions.first { $0.id == id }
+                }
+                projection.revealPacing = revealPacing
+                projections[session.id] = projection
+            }
+        }
+        if projections.count != ids.count {
+            let kept = Set(ids)
+            projections = projections.filter { kept.contains($0.key) }
+        }
+        if sessionIDs != ids { sessionIDs = ids }
+        lastTouched = nil
+        orderRevision += 1
+        searchRevision += 1
+    }
+
+    /// Mensagens de uma sessão para a busca. Quem lê é avisado por `searchRevision`, não a cada tecla.
+    func searchableMessages() -> [SessionID: [Message]] {
+        _ = searchRevision
+        return Dictionary(_sessions.map { ($0.id, $0.messages) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Data exata da última mudança de cada sessão, sem registrar a tela como leitora.
+    func updatedAt(_ id: SessionID) -> Date? { projections[id]?.updatedAt }
+
+    private func changed() { onChange?() }
+}
+
+extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
+}

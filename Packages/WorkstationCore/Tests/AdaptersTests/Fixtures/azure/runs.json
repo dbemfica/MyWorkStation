@@ -1,0 +1,44 @@
+{
+ "count": 3,
+ "value": [
+  {
+   "id": 700,
+   "buildNumber": "20261202.1",
+   "definition": {
+    "id": 5,
+    "name": "CI"
+   },
+   "status": "completed",
+   "result": "failed",
+   "sourceBranch": "refs/heads/feature/login",
+   "reason": "pullRequest",
+   "queueTime": "2026-12-02T10:05:00Z"
+  },
+  {
+   "id": 701,
+   "buildNumber": "20261202.2",
+   "definition": {
+    "id": 6,
+    "name": "Deploy"
+   },
+   "status": "inProgress",
+   "result": null,
+   "sourceBranch": "refs/heads/main",
+   "reason": "manual",
+   "queueTime": "2026-12-02T11:00:00Z"
+  },
+  {
+   "id": 702,
+   "buildNumber": "20261201.1",
+   "definition": {
+    "id": 5,
+    "name": "CI"
+   },
+   "status": "completed",
+   "result": "succeeded",
+   "sourceBranch": "refs/heads/main",
+   "reason": "schedule",
+   "queueTime": "2026-12-01T03:00:00Z"
+  }
+ ]
+}

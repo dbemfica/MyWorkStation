@@ -1,0 +1,47 @@
+{
+ "count": 2,
+ "value": [
+  {
+   "pullRequestId": 31,
+   "title": "Corrige login",
+   "repository": {
+    "name": "app"
+   },
+   "createdBy": {
+    "displayName": "Colega"
+   },
+   "sourceRefName": "refs/heads/feature/login",
+   "targetRefName": "refs/heads/main",
+   "isDraft": false,
+   "status": "active",
+   "reviewers": [
+    {
+     "displayName": "Pessoa Teste",
+     "vote": 0
+    }
+   ],
+   "creationDate": "2026-12-02T10:00:00Z"
+  },
+  {
+   "pullRequestId": 30,
+   "title": "Atualiza pipeline",
+   "repository": {
+    "name": "infra"
+   },
+   "createdBy": {
+    "displayName": "Pessoa Teste"
+   },
+   "sourceRefName": "refs/heads/ci",
+   "targetRefName": "refs/heads/main",
+   "isDraft": true,
+   "status": "active",
+   "reviewers": [
+    {
+     "displayName": "Colega",
+     "vote": 10
+    }
+   ],
+   "creationDate": "2026-12-01T10:00:00Z"
+  }
+ ]
+}

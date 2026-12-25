@@ -1,0 +1,70 @@
+"""Verificações locais com repositório descartável e credenciais sintéticas."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class PublicationTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.env = {"PATH": os.environ["PATH"], "HOME": folder.name, "GIT_CONFIG_NOSYSTEM": "1"}
+
+    def run_tool(self, *args):
+        return subprocess.run(args, cwd=self.root, env=self.env, capture_output=True)
+
+    def test_ignore(self):
+        self.run_tool("git", "init", "-q")
+        shutil.copy(ROOT / ".gitignore", self.root)
+        for path in [".env", ".env.prod", "pasta/dev.env", "chave.p8", "login.p12",
+                     "a.key", "a.pem", "a.keychain-db", "a.log", "state.json",
+                     "state.backup-1.json", "dashboard.json", "token.local.xcconfig",
+                     ".netrc", "secrets.json", "credentials.json", "app.dmg"]:
+            with self.subTest(path=path):
+                self.assertEqual(self.run_tool("git", "check-ignore", "-q", path).returncode, 0)
+        for path in [".env.example", "Config/Signing.local.xcconfig.example", "App/code.swift"]:
+            self.assertEqual(self.run_tool("git", "check-ignore", "-q", path).returncode, 1)
+
+    def test_release(self):
+        app = self.root / "Teste.app"
+        exe = app / "Contents/MacOS/Teste"
+        exe.parent.mkdir(parents=True)
+        for content, status in [(b"binario", 0), (b"\0/Users/teste/src\0", 1),
+                                (b"/private/var/folders/sintetico", 1),
+                                (b"/home/teste/src", 1), (b"X"*76 + b"AZDOabcd", 1)]:
+            with self.subTest(status=status, tamanho=len(content)):
+                exe.write_bytes(content)
+                result = self.run_tool(sys.executable, ROOT / "scripts/check-release.py", app)
+                self.assertEqual(result.returncode, status)
+                self.assertNotIn(content, result.stderr)
+        exe.write_bytes(b"ok")
+        (app / ".env").touch()
+        self.assertEqual(self.run_tool(sys.executable, ROOT / "scripts/check-release.py", app).returncode, 1)
+
+    def test_hook(self):
+        self.run_tool("git", "init", "-q")
+        hook = ROOT / "scripts/hooks/pre-commit"
+        self.assertTrue(hook.is_file())
+        shutil.copy(ROOT / ".gitleaks.toml", self.root)
+        path = self.root / "exemplo.txt"
+        path.write_text("conteúdo sintético")
+        self.run_tool("git", "add", path)
+        self.assertEqual(self.run_tool(hook).returncode, 0)
+        token = "x1" * 38 + "AZDO" + "abcd"
+        path.write_text(token)
+        self.run_tool("git", "add", path)
+        path.write_text("alteração fora do índice")
+        result = self.run_tool(hook)
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn(token.encode(), result.stdout + result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

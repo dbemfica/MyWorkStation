@@ -1,0 +1,1 @@
+{"error":{"code":"Forbidden","message":"Missing scope permissions on the request. API requires one of 'ChannelMessage.Read.All'. Admin consent required."}}

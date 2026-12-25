@@ -1,0 +1,3 @@
+// Assinatura do app. Sem Signing.local.xcconfig, vale a assinatura ad hoc do project.yml.
+// Com ela, o macOS trata cada build como um app novo e pede de novo o acesso ao Keychain.
+#include? "Signing.local.xcconfig"

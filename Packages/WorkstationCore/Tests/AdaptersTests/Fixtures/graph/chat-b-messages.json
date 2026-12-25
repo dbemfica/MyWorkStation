@@ -1,0 +1,8 @@
+{"value":[
+ {"id":"1001","messageType":"message","createdDateTime":"2026-12-02T11:00:00Z","from":{"user":{"id":"u-1","displayName":"Colega Um"}},
+  "body":{"contentType":"html","content":"<p>Oi <at id=\"0\">Pessoa Teste</at>, pode revisar o PR &amp; a issue?</p>"},
+  "mentions":[{"id":0,"mentionText":"Pessoa Teste","mentioned":{"user":{"id":"u-me","displayName":"Pessoa Teste"}}}]},
+ {"id":"1000","messageType":"message","createdDateTime":"2026-12-02T10:00:00Z","from":{"user":{"id":"u-2","displayName":"Colega Dois"}},
+  "body":{"contentType":"text","content":"Bom dia"},"mentions":[]},
+ {"id":"999","messageType":"systemEventMessage","createdDateTime":"2026-12-02T09:00:00Z","from":null,"body":{"contentType":"html","content":"<systemEventMessage/>"},"mentions":[]}
+]}

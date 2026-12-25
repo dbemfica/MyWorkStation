@@ -1,0 +1,22 @@
+{
+ "authenticatedUser": {
+  "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+  "providerDisplayName": "Anonymous",
+  "properties": {
+   "Account": {
+    "$type": "System.String",
+    "$value": "Anonymous"
+   }
+  }
+ },
+ "authorizedUser": {
+  "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+  "providerDisplayName": "Anonymous",
+  "properties": {
+   "Account": {
+    "$type": "System.String",
+    "$value": "Anonymous"
+   }
+  }
+ }
+}

@@ -1,0 +1,64 @@
+# My Workstation
+
+App nativo para macOS que reúne agentes de código e serviços de trabalho numa só janela: sessões com Codex, Claude Code, GitHub Copilot, Antigravity e OpenCode, mais GitHub, Azure DevOps e Microsoft Teams.
+
+O app usa as CLIs oficiais já instaladas no Mac e o login de cada uma. Todas as integrações são opcionais.
+
+## Instalar
+
+Requer macOS 26 ou mais novo, em Mac com Apple Silicon ou Intel.
+
+1. Baixe o arquivo `.dmg` em [Releases](https://github.com/dbemfica/MyWorkStation/releases).
+2. Abra o DMG e arraste o **My Workstation** para **Applications**.
+3. Abra o app.
+
+Se a versão não for notarizada pela Apple, o macOS bloqueia a primeira abertura. A página da versão informa quando isso acontece. Para liberar, tente abrir o app uma vez e use **Ajustes do Sistema → Privacidade e Segurança → Abrir Mesmo Assim**.
+
+Para conferir o download, baixe também o arquivo `.sha256` e rode na mesma pasta:
+
+```bash
+shasum -a 256 -c MyWorkstation-*.dmg.sha256
+```
+
+## Compilar
+
+Requer Xcode 27 e XcodeGen.
+
+```bash
+brew install xcodegen gitleaks
+scripts/install-hooks.sh
+scripts/build-release.sh
+```
+
+O app fica em `build/Release/`. Para trabalhar no Xcode, rode `xcodegen generate` e abra `MyWorkstation.xcodeproj`. As convenções do código e dos testes estão em [AGENTS.md](AGENTS.md).
+
+## Publicar uma versão
+
+1. Atualize `CFBundleShortVersionString` e `CFBundleVersion` em `project.yml`, rode `xcodegen generate` e faça o commit.
+2. Crie e envie a tag com a mesma versão, como `v0.1.0`.
+3. O fluxo [release.yml](.github/workflows/release.yml) testa, compila, gera o DMG e cria um **rascunho** em Releases.
+4. Baixe o DMG do rascunho, teste e publique.
+
+Para ensaiar sem criar uma versão, execute o fluxo manualmente em **Actions**: o DMG fica como artefato da execução. No Mac, use `scripts/build-release.sh` e depois `scripts/package-dmg.sh`.
+
+### Assinar e notarizar
+
+Sem os segredos abaixo, o DMG sai com assinatura ad hoc. O macOS bloqueia a primeira abertura e volta a pedir acesso ao Keychain a cada versão. Com o Apple Developer Program, cadastre os cinco em **Settings → Secrets and variables → Actions**:
+
+| Segredo | Conteúdo |
+| --- | --- |
+| `MACOS_CERTIFICATE_P12` | Certificado **Developer ID Application** com a chave privada, exportado em `.p12` e convertido em Base64 |
+| `MACOS_CERTIFICATE_PASSWORD` | Senha do `.p12` |
+| `NOTARY_KEY_P8` | Conteúdo do arquivo `.p8` de uma chave de equipe do App Store Connect |
+| `NOTARY_KEY_ID` | ID dessa chave |
+| `NOTARY_ISSUER_ID` | ID do emissor |
+
+O nome do titular do certificado fica visível na assinatura do app.
+
+## Privacidade e segurança
+
+Credenciais ficam no Keychain ou no login de cada ferramenta. Veja em [SECURITY.md](SECURITY.md) onde os dados locais são guardados e como relatar uma vulnerabilidade.
+
+## Licença
+
+[MIT](LICENSE). Marcas e logotipos de terceiros não estão cobertos por ela, e o projeto não é afiliado às empresas citadas. Veja [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

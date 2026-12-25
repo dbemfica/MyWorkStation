@@ -1,0 +1,15 @@
+{
+ "count": 2,
+ "value": [
+  {
+   "id": 5,
+   "name": "CI",
+   "path": "\\"
+  },
+  {
+   "id": 6,
+   "name": "Deploy",
+   "path": "\\"
+  }
+ ]
+}

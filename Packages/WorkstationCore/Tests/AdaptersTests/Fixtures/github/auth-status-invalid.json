@@ -1,0 +1,1 @@
+{"hosts":{"github.com":[{"state":"error","active":true,"host":"github.com","login":"pessoa-teste","tokenSource":"keyring","error":"The token in keyring is invalid."}]}}

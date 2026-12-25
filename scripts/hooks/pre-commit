@@ -1,0 +1,16 @@
+#!/bin/bash
+set -eu
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+if ! command -v gitleaks >/dev/null; then
+    echo 'Instale o Gitleaks com brew install gitleaks antes de continuar.' >&2
+    exit 1
+fi
+# Também recusa arquivos privados incluídos com git add -f, mesmo sem tokens reconhecíveis.
+if [[ -f .gitignore ]]; then
+    ignored=$(git ls-files --cached --ignored --exclude-from=.gitignore)
+    if [[ -n "$ignored" ]]; then
+        echo 'O índice inclui arquivos protegidos. Confira git ls-files -ci --exclude-from=.gitignore.' >&2
+        exit 1
+    fi
+fi
+exec gitleaks git --pre-commit --staged --redact --no-banner --config .gitleaks.toml

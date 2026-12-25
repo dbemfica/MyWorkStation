@@ -1,0 +1,9 @@
+{
+ "loggedIn": true,
+ "authMethod": "claude.ai",
+ "apiProvider": "firstParty",
+ "email": "pessoa@exemplo.test",
+ "orgName": "Organiza\u00e7\u00e3o Exemplo",
+ "subscriptionType": "pro",
+ "loginExpiresAt": "2099-01-01T00:00:00.000Z"
+}

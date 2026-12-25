@@ -1,0 +1,5 @@
+{"@odata.nextLink":"https://graph.microsoft.com/v1.0/me/chats?$expand=members&$top=50&$skiptoken=PAGE2",
+ "value":[{"id":"19:chat-a@unq.gbl.spaces","topic":null,"chatType":"oneOnOne","webUrl":"https://teams.microsoft.com/l/chat/19%3Achat-a","lastUpdatedDateTime":"2026-12-02T10:00:00Z",
+   "members":[{"displayName":"Pessoa Teste","userId":"u-me"},{"displayName":"Colega Um","userId":"u-1"}]},
+  {"id":"19:chat-b@thread.v2","topic":"Projeto Portal","chatType":"group","webUrl":"https://teams.microsoft.com/l/chat/19%3Achat-b","lastUpdatedDateTime":"2026-12-02T11:00:00Z",
+   "members":[{"displayName":"Pessoa Teste","userId":"u-me"},{"displayName":"Colega Um","userId":"u-1"},{"displayName":"Colega Dois","userId":"u-2"}]}]}

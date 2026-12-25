@@ -1,0 +1,614 @@
+import Foundation
+import Observation
+import Domain
+import Application
+import Adapters
+
+/// Dados da barra lateral que vão além do status. Só são consultados com a tela do Git aberta.
+struct GitPanelDetails: Equatable {
+    var totals: [GitChange.ID: GitLineTotals] = [:]
+    var stashes: [GitStash] = []
+    var stashDates: [String: Date] = [:]
+    var head: GitHead?
+    var lastFetch: Date?
+}
+
+@MainActor
+@Observable
+final class GitController {
+    let screen = GitScreenModel()
+    private let git: any LocalGitPort
+    private var rootsByWorkspace: [String: [String]] = [:]
+    private var repositoryByWorkspace: [String: String] = [:]
+    /// Abas abertas por repositório.
+    private var tabs: [String: GitTabs] = [:]
+    /// Resoluções em andamento, por repositório e caminho. Saem quando o conflito acaba.
+    private var merges: [String: [String: GitMergeSession]] = [:]
+    private var drafts: [String: String] = [:]
+    private var workspace = ""
+    private var refreshID = UUID()
+    private var openID = UUID()
+    private var diffID = UUID()
+    private var detailsID = UUID()
+
+    private(set) var statuses: [String: GitStatus] = [:]
+    private(set) var busy: Set<String> = []
+    private(set) var activeOperation: GitOperation?
+    private(set) var isLoading = false
+    private(set) var error: String?
+    private(set) var diff: String?
+    private(set) var details: [String: GitPanelDetails] = [:]
+    /// Fim de linha do arquivo selecionado.
+    private(set) var lineEnding: GitLineEnding?
+    private(set) var historyRevision = UUID()
+    /// A tela de Git está aberta. Sem ela, o diff não é consultado; status e contagem do trilho continuam.
+    @ObservationIgnored private var showsDiff = false
+
+    /// Uma sessão de agente trabalha nesta pasta (trocar de branch mudaria os arquivos dela).
+    var isCheckoutBusy: (String) -> Bool = { _ in false }
+
+    /// Aviso curto no canto da tela.
+    @ObservationIgnored var notify: (String, Tone) -> Void = { _, _ in }
+
+    init(git: any LocalGitPort) { self.git = git }
+
+    var roots: [String] { rootsByWorkspace[workspace, default: []] }
+    var repository: String? { repositoryByWorkspace[workspace] }
+    var count: Int { roots.reduce(0) { $0 + (statuses[$1]?.changedPathCount ?? 0) } }
+    var hasConflicts: Bool { roots.contains { statuses[$0]?.changes.contains { $0.group == .conflict } == true } }
+    var selectedChange: GitChange? {
+        guard let repository, case .change(let change)? = openTabs.selected else { return nil }
+        return statuses[repository]?.changes.first { $0.id == change.id }
+    }
+    var openTabs: GitTabs { repository.flatMap { tabs[$0] } ?? GitTabs() }
+    var draft: String {
+        get { repository.flatMap { drafts[$0] } ?? "" }
+        set { if let repository { drafts[repository] = newValue } }
+    }
+
+    /// Pasta do projeto cujo Git está em exibição.
+    var projectDirectory: String? { workspace.isEmpty ? nil : workspace }
+
+    /// Troca a pasta do Git para a do projeto escolhido e atualiza o status.
+    func selectProject(_ directory: String) async { await setWorkspace(directory) }
+
+    func setWorkspace(_ directory: String?) async {
+        let key = directory ?? ""
+        if key != workspace {
+            workspace = key
+            refreshID = UUID()
+            openID = UUID()
+            diffID = UUID()
+            activeOperation = nil
+            isLoading = false
+            diff = nil
+            error = nil
+        }
+        if let directory, roots.isEmpty {
+            isLoading = true
+            defer { if key == workspace { isLoading = false } }
+            do {
+                let discovered = try await git.discover(in: directory)
+                guard key == workspace, !Task.isCancelled else { return }
+                rootsByWorkspace[key] = discovered
+                repositoryByWorkspace[key] = discovered.first
+                if discovered.isEmpty { error = "A área de trabalho não contém repositórios Git." }
+                else { await refresh() }
+            } catch {
+                if key == workspace, !Task.isCancelled { self.error = error.localizedDescription }
+            }
+        } else { await refresh() }
+    }
+
+    func open(_ directory: String) async {
+        let key = workspace
+        let id = UUID()
+        openID = id
+        isLoading = true
+        defer { if id == openID { isLoading = false } }
+        do {
+            let root = try await git.root(at: directory)
+            guard id == openID, !Task.isCancelled else { return }
+            if !roots.contains(root) { rootsByWorkspace[key, default: []].append(root) }
+            invalidateDiff()
+            repositoryByWorkspace[key] = root
+            activeOperation = nil
+            await refresh()
+        } catch {
+            if id == openID, !Task.isCancelled { self.error = error.localizedDescription }
+        }
+    }
+
+    func initialize(_ directory: String) async {
+        await createRepository(at: directory) { try await git.initialize(at: directory) }
+    }
+
+    func clone(_ remote: String, into directory: String) async {
+        await createRepository(at: directory) { try await git.clone(remote, into: directory) }
+    }
+
+    private func createRepository(at directory: String, operation: () async throws -> Void) async {
+        guard !isLoading else { return }
+        let key = workspace
+        isLoading = true
+        defer { if key == workspace { isLoading = false } }
+        do {
+            try await operation()
+            if key == workspace { await open(directory) }
+        } catch {
+            if key == workspace { self.error = error.localizedDescription }
+        }
+    }
+
+    func focus(_ root: String) async {
+        let key = workspace
+        if repository != root {
+            activeOperation = nil
+            invalidateDiff()
+            screen.resetFilters()
+        }
+        repositoryByWorkspace[key] = root
+        let operation = try? await git.operation(at: root)
+        guard key == workspace, repository == root, !Task.isCancelled else { return }
+        activeOperation = operation
+        await loadDiff()
+        await loadDetails()
+    }
+
+    func refresh(quietly: Bool = false) async {
+        if quietly, isLoading || !busy.isEmpty { return }
+        let id = UUID()
+        refreshID = id
+        if !quietly { error = nil }
+        let previous = repository.flatMap { statuses[$0] }
+        for root in roots where !busy.contains(root) || !quietly {
+            do {
+                let status = quietly ? try await git.backgroundStatus(at: root) : try await git.status(at: root)
+                guard id == refreshID, !Task.isCancelled else { return }
+                if var updated = tabs[root] {
+                    let selected = updated.selected?.id
+                    updated.reconcile(with: status)
+                    if updated.selected?.id != selected, root == repository { invalidateDiff() }
+                    if tabs[root] != updated { tabs[root] = updated }
+                }
+                if let open = merges[root] {
+                    let conflicts = Set(status.changes.filter { $0.group == .conflict }.map(\.path))
+                    if open.keys.contains(where: { !conflicts.contains($0) }) { merges[root] = open.filter { conflicts.contains($0.key) } }
+                }
+                // Só avisa as telas quando algo mudou: a consulta se repete a cada poucos segundos.
+                if statuses[root] != status { statuses[root] = status }
+            } catch {
+                guard id == refreshID, !Task.isCancelled else { return }
+                if statuses[root] != nil { statuses[root] = nil }
+                if !quietly { self.error = error.localizedDescription }
+            }
+        }
+        if let repository {
+            let current = try? await git.operation(at: repository)
+            if id == refreshID, repository == self.repository, !Task.isCancelled, activeOperation != current { activeOperation = current }
+        } else if activeOperation != nil { activeOperation = nil }
+        guard id == refreshID, !Task.isCancelled else { return }
+        if !quietly { historyRevision = UUID() }
+        await loadDiff(clearPrevious: !quietly)
+        await loadDetails(onlyTotals: quietly && previous == repository.flatMap { statuses[$0] })
+    }
+
+    /// Atualização periódica do status. Sem o app à vista, nenhum comando roda.
+    func refreshPeriodically(every interval: Duration = .seconds(3), isVisible: () -> Bool) async {
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: interval) } catch { return }
+            if isVisible() { await refresh(quietly: true) }
+        }
+    }
+
+    /// A tela de Git abriu: consulta o diff de novo, porque o arquivo pode ter mudado com o mesmo status.
+    func showDiff() async {
+        showsDiff = true
+        await loadDiff()
+        await loadDetails()
+    }
+
+    func hideDiff() {
+        showsDiff = false
+        invalidateDiff()
+    }
+
+    func select(_ change: GitChange, at root: String) async {
+        await show(.change(change), at: root)
+    }
+
+    /// Abre a aba, ou volta para ela, e leva o teclado para o diff.
+    func show(_ item: GitTabs.Item, at root: String) async {
+        if tabs[root]?.selected?.id != item.id || repository != root { invalidateDiff() }
+        tabs[root, default: GitTabs()].open(item)
+        screen.currentHunk = 0
+        screen.focusRequest += 1
+        await focus(root)
+    }
+
+    func close(_ item: GitTabs.Item, at root: String) async {
+        let selected = tabs[root]?.selected?.id
+        tabs[root]?.close(item)
+        guard root == repository, tabs[root]?.selected?.id != selected else { return }
+        invalidateDiff()
+        screen.currentHunk = 0
+        await loadDiff()
+    }
+
+    func setIgnoresWhitespace(_ value: Bool) async {
+        guard screen.ignoresWhitespace != value else { return }
+        screen.ignoresWhitespace = value
+        screen.currentHunk = 0
+        await loadDiff()
+    }
+
+    func changePreparation(_ changes: [GitChange], group: GitChangeGroup, at root: String) async {
+        await mutate(root) {
+            try await git.updatePreparation(changes, group: group, at: root)
+        }
+    }
+
+    func applyHunk(_ index: Int, lines: Set<Int>, patch: String, change: GitChange, at root: String) async {
+        await mutate(root) { try await git.applyHunk(index, lines: lines, from: patch, change: change, at: root) }
+    }
+
+    private func revertHunk(_ index: Int, lines: Set<Int>, patch: String, change: GitChange, at root: String) async {
+        if isBlockedByAgent(root) { return }
+        await mutate(root) { try await git.revertHunk(index, lines: lines, from: patch, change: change, at: root) }
+    }
+
+    func stashes(at root: String) async throws -> [GitStash] {
+        try await git.stashes(at: root)
+    }
+
+    func stashDiff(_ stash: GitStash, at root: String) async throws -> String {
+        try await git.stashDiff(stash, at: root)
+    }
+
+    func updateStash(_ action: GitStashAction, at root: String) async {
+        if case .drop = action {} else if isBlockedByAgent(root) { return }
+        await mutate(root) { try await git.updateStash(action, at: root) }
+    }
+
+    func worktrees(at root: String) async throws -> [GitWorktree] {
+        try await git.worktrees(at: root)
+    }
+
+    func addWorktree(_ path: String, branch: String, at root: String) async {
+        await mutate(root) { try await git.addWorktree(path, branch: branch, at: root) }
+    }
+
+    func removeWorktree(_ path: String, at root: String) async {
+        await mutate(root) {
+            try await git.removeWorktree(path, at: root)
+            for key in Array(rootsByWorkspace.keys) {
+                rootsByWorkspace[key]?.removeAll { $0 == path }
+                if repositoryByWorkspace[key] == path { repositoryByWorkspace[key] = rootsByWorkspace[key]?.first }
+            }
+            statuses[path] = nil
+        }
+    }
+
+    func finish(_ operation: GitOperation, abort: Bool, at root: String) async {
+        await mutate(root) { try await git.finish(operation, abort: abort, at: root) }
+    }
+
+    // MARK: - Conflitos
+
+    func mergeSession(_ change: GitChange, at root: String) -> GitMergeSession? { merges[root]?[change.path] }
+
+    /// Lê o conflito na primeira vez; ao voltar para a aba, as decisões continuam como estavam.
+    func openMerge(_ change: GitChange, at root: String) async {
+        guard change.group == .conflict else { return }
+        if let session = mergeSession(change, at: root), session.conflict != nil { return }
+        await reloadMerge(change, at: root)
+    }
+
+    func reloadMerge(_ change: GitChange, at root: String) async {
+        let session = mergeSession(change, at: root) ?? GitMergeSession()
+        await session.load(path: change.path) { try await git.conflict(change, at: root) }
+        // O conflito pode ter acabado durante a leitura.
+        guard session.conflict != nil || session.failure != nil, statuses[root]?.changes.contains(change) == true else { return }
+        if merges[root]?[change.path] !== session { merges[root, default: [:]][change.path] = session }
+    }
+
+    func applyMerge(_ change: GitChange, at root: String) async {
+        guard let session = mergeSession(change, at: root), let result = session.result else { return }
+        await finishConflict(change, original: session.conflict?.working, result: result, at: root)
+    }
+
+    /// Grava ou remove o arquivo e segue para o próximo conflito; sem outro, mostra o que ficou preparado.
+    func finishConflict(_ change: GitChange, original: String?, result: String?, at root: String) async {
+        let wasSelected = openTabs.selected?.id == .change(change.id)
+        guard await mutate(root, operation: { try await git.resolve(change, original: original, with: result, at: root) }) else { return }
+        notify(result == nil ? "\(change.name) removido." : "\(change.name) mesclado e preparado.", .good)
+        guard wasSelected, root == repository, let changes = statuses[root]?.changes else { return }
+        if let next = changes.first(where: { $0.group == .conflict }) ?? changes.first(where: { $0.path == change.path && $0.group == .staged }) {
+            await select(next, at: root)
+        }
+    }
+
+    func references(at root: String) async throws -> [GitReference] {
+        try await git.references(at: root)
+    }
+
+    func updateReference(_ action: GitReferenceAction, at root: String) async {
+        switch action {
+        case .switchBranch, .createAndSwitch, .track, .checkoutTag, .merge, .rebase, .cherryPick:
+            if isBlockedByAgent(root) { return }
+        case .createBranch, .renameBranch, .deleteBranch, .createTag: break
+        }
+        await mutate(root) { try await git.updateReference(action, at: root) }
+    }
+
+    func log(at root: String) async throws -> [GitRevision] {
+        try await git.log(allBranches: screen.showsAllBranches, at: root)
+    }
+
+    func commitDetails(_ commit: GitCommit, at root: String) async throws -> GitCommitDetails {
+        try await git.commitDetails(commit, at: root)
+    }
+
+    func revisions(of path: String, at root: String) async throws -> [GitRevision] {
+        try await git.revisions(of: path, at: root)
+    }
+
+    func compare(_ reference: GitReference, at root: String) async throws -> String {
+        try await git.compare(reference, at: root)
+    }
+
+    func blame(_ change: GitChange, at root: String) async throws -> GitBlame {
+        try await git.blame(change, at: root)
+    }
+
+    func remotes(at root: String) async throws -> [String] {
+        try await git.remotes(at: root)
+    }
+
+    func remoteRevision(remote: String, branch: String, at root: String) async throws -> String {
+        try await git.remoteRevision(remote: remote, branch: branch, at: root)
+    }
+
+    func updateRemote(_ action: GitRemoteAction, at root: String) async {
+        if case .pull = action, isBlockedByAgent(root) { return }
+        await mutate(root) { try await git.updateRemote(action, at: root) }
+    }
+
+    /// Pull e push. Sem remota acompanhada, publica a branch.
+    func synchronize(_ root: String) async {
+        if statuses[root]?.upstream == nil { return await publish(root) }
+        guard !isBlockedByAgent(root) else { return }
+        if await mutate(root, operation: { try await git.synchronize(at: root) }) { notify("Branch sincronizada.", .good) }
+    }
+
+    func push(_ root: String) async {
+        if statuses[root]?.upstream == nil { return await publish(root) }
+        if await mutate(root, operation: { try await git.updateRemote(.push, at: root) }) { notify("Commits enviados.", .good) }
+    }
+
+    private func publish(_ root: String) async {
+        if await mutate(root, operation: { try await publishBranch(root) }) { notify("Branch publicada.", .good) }
+    }
+
+    /// Publica em `origin` ou no único remoto. Com vários sem `origin`, a pessoa escolhe em Remotos.
+    private func publishBranch(_ root: String) async throws {
+        guard let branch = statuses[root]?.branch, branch != "(detached)" else { throw GitPanelError.detachedHead }
+        let remotes = try await git.remotes(at: root)
+        guard let remote = remotes.first(where: { $0 == "origin" }) ?? (remotes.count == 1 ? remotes[0] : nil) else {
+            screen.sheet = .remotes
+            throw remotes.isEmpty ? GitPanelError.noRemote : GitPanelError.chooseRemote
+        }
+        try await git.updateRemote(.publish(remote: remote, branch: branch), at: root)
+    }
+
+    /// Busca no remoto e relê o repositório. Sem remotos, só relê.
+    func fetch(_ root: String) async {
+        await mutate(root) {
+            if try await !git.remotes(at: root).isEmpty { try await git.updateRemote(.fetchDefault, at: root) }
+        }
+    }
+
+    func checkout(_ reference: GitReference, among references: [GitReference], at root: String) async {
+        let action: GitReferenceAction
+        switch reference.kind {
+        case .branch: action = .switchBranch(reference.name)
+        case .tag: action = .checkoutTag(reference.name)
+        case .remote:
+            let exists = references.contains { $0.kind == .branch && $0.name == reference.localName }
+            action = exists ? .switchBranch(reference.localName) : .track(reference)
+        }
+        await updateReference(action, at: root)
+        if error == nil { notify("Agora em \(reference.localName).", .neutral) }
+    }
+
+    /// Texto do erro mostrado na tela já foi lido.
+    func dismissError() { error = nil }
+
+    private func isBlockedByAgent(_ root: String) -> Bool {
+        guard isCheckoutBusy(root) else { return false }
+        error = "Uma sessão de agente está trabalhando nesta pasta. Espere o turno terminar ou use uma sessão em worktree."
+        return true
+    }
+
+    func recover(_ action: GitRecovery, at root: String) async {
+        switch action {
+        case .discard, .discardAll, .revert: if isBlockedByAgent(root) { return }
+        case .amend, .amendKeepingMessage, .undoLocalCommit: break
+        }
+        await mutate(root) { try await git.recover(action, at: root) }
+    }
+
+    /// Commit pela caixa de mensagem: confere o que falta, pergunta antes de preparar tudo e segue para o envio.
+    func requestCommit(then followUp: GitCommitFollowUp = .none) async {
+        guard let root = repository, let status = statuses[root], !busy.contains(root) else { return }
+        guard activeOperation == nil || status.changes.contains(where: { $0.group == .conflict }) else {
+            notify("Conclua a operação em andamento com Continuar.", .warning)
+            return
+        }
+        let amending = screen.isAmending(root)
+        screen.isMessageMissing = false
+        switch status.commitStep(message: draft, amending: amending) {
+        case .conflicts: notify("Resolva os conflitos antes de fazer commit.", .error)
+        case .nothingToCommit: notify("Não há alterações para fazer commit.", .neutral)
+        case .missingMessage: screen.isMessageMissing = true
+        case .prepareAll(let changes):
+            screen.confirmation = GitConfirmation(root: root, kind: .prepareAndCommit(changes, then: followUp))
+        case .ready: await commit(at: root, amending: amending, preparing: [], then: followUp)
+        }
+    }
+
+    /// Executa o que a pessoa acabou de confirmar.
+    func perform(_ confirmation: GitConfirmation) async {
+        let root = confirmation.root
+        screen.confirmation = nil
+        switch confirmation.kind {
+        case .discard(let changes): await recover(.discardAll(changes), at: root)
+        case .revertHunk(let index, let lines, let patch, let change):
+            await revertHunk(index, lines: lines, patch: patch, change: change, at: root)
+        case .removeConflict(let change, let original): await finishConflict(change, original: original, result: nil, at: root)
+        case .cherryPick(let commit):
+            await updateReference(.cherryPick(commit), at: root)
+            report("Commit \(commit.shortID) aplicado.", at: root)
+        case .revert(let commit):
+            await recover(.revert(commit), at: root)
+            report("Commit \(commit.shortID) revertido.", at: root)
+        case .prepareAndCommit(let changes, let followUp):
+            await commit(at: root, amending: false, preparing: changes, then: followUp)
+        case .dropStash(let stash): await updateStash(.drop(stash), at: root)
+        case .undoCommit: await undoCommit(at: root)
+        case .abort(let operation): await finish(operation, abort: true, at: root)
+        }
+    }
+
+    private func commit(at root: String, amending: Bool, preparing changes: [GitChange], then followUp: GitCommitFollowUp) async {
+        if followUp == .synchronize, isBlockedByAgent(root) { return }
+        let message = drafts[root, default: ""]
+        let hasMessage = !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard hasMessage || amending else { return }
+        let done = await mutate(root) {
+            if !changes.isEmpty {
+                let status = try await git.status(at: root)
+                guard Set(status.changes) == Set(changes) else { throw LocalGitError.staleDiff }
+                try await git.updatePreparation(changes, group: .pending, at: root)
+            }
+            if amending { try await git.recover(hasMessage ? .amend(message) : .amendKeepingMessage, at: root) }
+            else { try await git.commit(message, at: root) }
+            // O commit já existe: um erro no envio não devolve a mensagem.
+            if drafts[root] == message { drafts[root] = nil }
+            screen.setAmending(false, at: root)
+            switch followUp {
+            case .none: break
+            case _ where statuses[root]?.upstream == nil: try await publishBranch(root)
+            case .push: try await git.updateRemote(.push, at: root)
+            case .synchronize: try await git.synchronize(at: root)
+            }
+        }
+        guard done else { return }
+        let id = details[root]?.head.map { " " + $0.shortID } ?? ""
+        notify("Commit\(id) \(amending ? "emendado" : "criado")\(followUp == .none ? "" : " e enviado").", .good)
+    }
+
+    /// Parar em conflito é um passo da operação, não uma falha: a faixa e os arquivos mostram como seguir.
+    private func report(_ success: String, at root: String) {
+        guard error != nil else { return notify(success, .good) }
+        guard !isCheckoutBusy(root), root == repository, activeOperation != nil, hasConflicts else { return }
+        error = nil
+        notify("O Git parou em conflitos. Resolva-os e use Continuar.", .warning)
+    }
+
+    private func undoCommit(at root: String) async {
+        let done = await mutate(root) {
+            let head = try await git.head(at: root)
+            try await git.recover(.undoLocalCommit, at: root)
+            if let head, drafts[root, default: ""].isEmpty { drafts[root] = head.message }
+        }
+        if done { notify("Commit desfeito. As alterações continuam preparadas.", .good) }
+    }
+
+    @discardableResult
+    private func mutate(_ root: String, operation: () async throws -> Void) async -> Bool {
+        guard busy.insert(root).inserted else { return false }
+        defer { busy.remove(root) }
+        let key = workspace
+        var failure: String?
+        do { try await operation() }
+        catch { failure = error.localizedDescription }
+        if key == workspace {
+            await refresh()
+            if key == workspace, let failure { error = failure }
+        }
+        return failure == nil
+    }
+
+    private func loadDetails(onlyTotals: Bool = false) async {
+        guard showsDiff, let root = repository else { return }
+        let id = UUID()
+        detailsID = id
+        var updated = details[root] ?? GitPanelDetails()
+        if let totals = try? await git.lineTotals(at: root) { updated.totals = totals }
+        if !onlyTotals {
+            async let stashes = git.stashes(at: root)
+            async let dates = git.stashDates(at: root)
+            async let head = git.head(at: root)
+            async let lastFetch = git.lastFetch(at: root)
+            updated.stashes = (try? await stashes) ?? []
+            updated.stashDates = (try? await dates) ?? [:]
+            updated.head = try? await head
+            updated.lastFetch = await lastFetch
+        }
+        guard id == detailsID, !Task.isCancelled, details[root] != updated else { return }
+        details[root] = updated
+    }
+
+    private func invalidateDiff() {
+        diffID = UUID()
+        diff = nil
+        lineEnding = nil
+    }
+
+    private func loadDiff(clearPrevious: Bool = true) async {
+        let id = UUID()
+        diffID = id
+        if clearPrevious { diff = nil }
+        if showsDiff, let root = repository, case .revision(let revision)? = openTabs.selected {
+            // Um commit não muda: a consulta periódica não o lê de novo.
+            // A página do commit inteiro mostra os arquivos; cada um abre o próprio diff.
+            guard diff == nil, revision.file != nil else { return }
+            do {
+                let loaded = try await git.commitDiff(revision.commit, file: revision.file, at: root)
+                if id == diffID, !Task.isCancelled { diff = loaded }
+            } catch {
+                if id == diffID, !Task.isCancelled { self.error = error.localizedDescription }
+            }
+            return
+        }
+        guard showsDiff, let root = repository, let change = selectedChange else {
+            if diff != nil { diff = nil }
+            return
+        }
+        do {
+            // O conflito tem leitura própria, em `openMerge`.
+            if change.group != .conflict {
+                let updated = try await git.diff(change, ignoringWhitespace: screen.ignoresWhitespace, at: root)
+                if id == diffID, !Task.isCancelled, diff != updated { diff = updated }
+            }
+            guard clearPrevious || lineEnding == nil, change.code != "D" else { return }
+            let ending = try? await git.lineEnding(of: change.path, at: root)
+            if id == diffID, !Task.isCancelled, lineEnding != ending { lineEnding = ending }
+        } catch {
+            if id == diffID, !Task.isCancelled { self.error = error.localizedDescription }
+        }
+    }
+}
+
+enum GitPanelError: LocalizedError {
+    case noRemote, chooseRemote, detachedHead
+
+    var errorDescription: String? {
+        switch self {
+        case .noRemote: "O repositório não tem remoto. Adicione um em Remotos para publicar a branch."
+        case .chooseRemote: "Há mais de um remoto. Escolha em Remotos onde publicar a branch."
+        case .detachedHead: "O HEAD está destacado. Crie uma branch antes de publicar."
+        }
+    }
+}

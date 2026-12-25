@@ -1,0 +1,14 @@
+{
+ "queryType": "flat",
+ "queryResultType": "workItem",
+ "workItems": [
+  {
+   "id": 482,
+   "url": "https://dev.azure.com/exemplo/_apis/wit/workItems/482"
+  },
+  {
+   "id": 483,
+   "url": "https://dev.azure.com/exemplo/_apis/wit/workItems/483"
+  }
+ ]
+}

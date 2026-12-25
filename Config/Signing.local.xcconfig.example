@@ -1,0 +1,3 @@
+// Copie para Signing.local.xcconfig (ignorado pelo Git) e informe o SHA-1 de um certificado deste Mac.
+// Para listar: security find-identity -v -p codesigning
+CODE_SIGN_IDENTITY = SHA1_DO_CERTIFICADO

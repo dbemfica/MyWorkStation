@@ -1,0 +1,218 @@
+import Foundation
+import Domain
+
+/// Aviso do sistema sobre uma sessão (fim, falha, aprovação ou retorno de adiamento).
+public struct SessionNotice: Hashable, Sendable {
+    public enum Kind: String, Hashable, Sendable { case completed, failed, awaitingApproval, awaitingAnswer, snoozeEnded }
+    public var sessionID: SessionID
+    public var kind: Kind
+    public var title: String
+    public var body: String
+
+    public init(sessionID: SessionID, kind: Kind, title: String, body: String) {
+        self.sessionID = sessionID
+        self.kind = kind
+        self.title = title
+        self.body = body
+    }
+
+    static func approval(_ approval: ApprovalRequest, session: AgentSession) -> SessionNotice {
+        let who = session.subagentName(for: approval.subagentID).map { " (subagente \($0))" } ?? ""
+        return SessionNotice(sessionID: session.id, kind: .awaitingApproval,
+                             title: "Aprovação pedida: \(session.title)", body: approval.summary + who)
+    }
+
+    static func question(_ request: QuestionRequest, session: AgentSession) -> SessionNotice {
+        SessionNotice(sessionID: session.id, kind: .awaitingAnswer, title: "Pergunta do agente: \(session.title)",
+                      body: request.questions.first?.text ?? request.message ?? "")
+    }
+}
+
+extension SessionsController {
+    // MARK: Lista
+
+    public func visibleSections(filter: SessionFilter) -> [SessionSection] {
+        // A busca lê também o texto das conversas; o resto vem das projeções, para digitar não refazer a lista.
+        let words = filter.searchWords
+        let now = now()
+        guard !words.isEmpty else {
+            searchIndex.clear()
+            return SessionOrganizer.sections(matching: datedInfos.filter { filter.matchesCriteria($0, now: now) }, now: now)
+        }
+        let infos = datedInfos
+        let messages = searchableMessages()
+        searchIndex.keep(Set(infos.map(\.id)))
+        let found = infos.filter { info in
+            guard filter.matchesCriteria(info, now: now) else { return false }
+            var searched = info
+            searched.messages = messages[info.id] ?? []
+            return searchIndex.matches(searched, words: words)
+        }
+        return SessionOrganizer.sections(matching: found, now: now)
+    }
+
+    /// Lista sem filtro. A busca terminou: a memória dela é devolvida.
+    public func sidebarOrder() -> SidebarOrder {
+        searchIndex.clear()
+        return SessionOrganizer.sidebar(infos, now: now())
+    }
+
+    /// Sessões sem o conteúdo pesado, com a data exata da última mudança. A tela é avisada só quando a ordem pode ter mudado.
+    private var datedInfos: [AgentSession] {
+        _ = orderRevision
+        return infos.map { info in
+            var info = info
+            info.updatedAt = updatedAt(info.id) ?? info.updatedAt
+            return info
+        }
+    }
+
+    // MARK: Uso
+
+    /// Uso agregado das sessões, refeito só quando muda o consumo, um título, um agente, a lista ou o calendário.
+    public func usageReport(calendar: Calendar = .current) -> UsageReport {
+        let sources = sessionIDs.compactMap { projection($0) }.map { projection in
+            UsageReport.Source(id: projection.id, title: projection.info.title, providerID: projection.info.selection.providerID,
+                               records: projection.usageRecords)
+        }
+        if let known = knownUsageReport, known.calendar == calendar, known.sources == sources { return known.report }
+        let report = UsageReport(sources: sources, calendar: calendar)
+        knownUsageReport = (sources, calendar, report)
+        usageReportBuilds += 1
+        return report
+    }
+
+    // MARK: Arquivar, adiar e concluir
+
+    public func archive(_ id: SessionID) {
+        mutate(id) { $0.archivedAt = self.now(); $0.snoozedUntil = nil }
+    }
+
+    public func unarchive(_ id: SessionID) { mutate(id) { $0.archivedAt = nil } }
+
+    public func snooze(_ id: SessionID, until date: Date) {
+        mutate(id) { $0.snoozedUntil = date; $0.archivedAt = nil }
+    }
+
+    public func unsnooze(_ id: SessionID) { mutate(id) { $0.snoozedUntil = nil } }
+
+    /// Devolve à lista as sessões cujo adiamento venceu. Chamado periodicamente pelo app.
+    @discardableResult
+    public func wakeSnoozed() -> [SessionID] {
+        let current = now()
+        let due = sessions.filter { s in s.snoozedUntil.map { $0 <= current } ?? false }
+        for s in due {
+            mutate(s.id) { $0.snoozedUntil = nil }
+            onNotice?(SessionNotice(sessionID: s.id, kind: .snoozeEnded, title: "De volta: \(s.title)",
+                                    body: "O adiamento terminou."))
+        }
+        return due.map(\.id)
+    }
+
+    /// Conclui a sessão e a tira da lista.
+    public func markDone(_ id: SessionID) {
+        mutate(id) { s in
+            if !s.status.isActive { s.status = .completed }
+            s.archivedAt = self.now()
+            s.snoozedUntil = nil
+        }
+    }
+
+    public func setCompletionRule(_ id: SessionID, _ rule: SessionCompletionRule?) {
+        mutate(id) { $0.completionRule = rule }
+        applyCompletionRule(id)
+    }
+
+    func applyCompletionRule(_ id: SessionID) {
+        guard let s = session(id), s.archivedAt == nil, s.satisfiesCompletionRule else { return }
+        markDone(id)
+        appendSystemMessage(id, "Sessão concluída: \(s.completionRule?.label.lowercased() ?? "regra cumprida").")
+    }
+
+    // MARK: Execuções paralelas
+
+    /// Inicia o rascunho da sessão em vários modelos ao mesmo tempo. A primeira seleção usa a própria
+    /// sessão; as outras ganham sessões irmãs ligadas pelo mesmo grupo. Devolve as sessões iniciadas.
+    @discardableResult
+    public func startParallel(_ id: SessionID, selections: [AgentSelection]) -> [SessionID] {
+        guard let origin = session(id), !selections.isEmpty,
+              !origin.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        let group = origin.parallelGroupID ?? UUID()
+        let previousSelection = selectedSessionID
+        var ids: [SessionID] = []
+        for (index, selection) in selections.enumerated() {
+            let target = index == 0 ? id : sibling(of: origin)
+            mutate(target) { $0.parallelGroupID = group }
+            _ = setSelection(target, selection)
+            if send(target) { ids.append(target) }
+        }
+        selectedSessionID = previousSelection
+        return ids
+    }
+
+    /// Envia o rascunho numa sessão nova, em segundo plano, sem trocar a sessão aberta.
+    @discardableResult
+    public func startInBackground(_ id: SessionID) -> SessionID? {
+        guard let origin = session(id), !origin.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let previousSelection = selectedSessionID
+        let target = sibling(of: origin)
+        _ = setSelection(target, origin.selection)
+        let ok = send(target)
+        selectedSessionID = previousSelection
+        guard ok else { deleteSession(target); return nil }
+        mutate(id) { $0.draft = ""; $0.draftAttachments = [] }
+        return target
+    }
+
+    public func parallelSiblings(of id: SessionID) -> [AgentSession] {
+        guard let group = info(id)?.parallelGroupID else { return [] }
+        return infos.filter { $0.parallelGroupID == group && $0.id != id }
+    }
+
+    private func sibling(of origin: AgentSession) -> SessionID {
+        let new = origin.projectID.flatMap { createSession(in: $0) }
+            ?? createSession(project: origin.project, workingDirectory: origin.workingDirectory)
+        mutate(new) { s in
+            s.draft = origin.draft
+            s.context = origin.context
+            s.draftAttachments = origin.draftAttachments
+            s.permissionMode = origin.permissionMode
+            s.isPlanning = origin.isPlanning
+            s.workingDirectory = origin.workingDirectory
+        }
+        return new
+    }
+
+    // MARK: Delegação
+
+    /// Entrega uma tarefa a outro agente numa sessão nova ligada a esta. O resultado volta
+    /// como mensagem de sistema na sessão de origem.
+    @discardableResult
+    public func delegate(from parentID: SessionID, to selection: AgentSelection, task: String) -> SessionID? {
+        let text = task.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parent = session(parentID), !text.isEmpty, isRuntimeAvailable(selection.providerID) else { return nil }
+        let previousSelection = selectedSessionID
+        let child = parent.projectID.flatMap { createSession(in: $0) }
+            ?? createSession(project: parent.project, workingDirectory: parent.workingDirectory)
+        mutate(child) { s in
+            s.workingDirectory = parent.workingDirectory
+            s.delegation = SessionDelegation(parentSessionID: parentID, parentTitle: parent.title)
+            s.title = AgentSession.suggestedTitle(for: text)
+            s.draft = "Tarefa delegada pela sessão “\(parent.title)”:\n\n\(text)"
+        }
+        _ = setSelection(child, selection)
+        let ok = send(child)
+        selectedSessionID = previousSelection
+        guard ok else { deleteSession(child); return nil }
+        let agent = model(for: selection)?.displayName ?? selection.providerID.rawValue
+        appendSystemMessage(parentID, "Tarefa delegada a \(agent): \(AgentSession.suggestedTitle(for: text))")
+        return child
+    }
+
+    func reportDelegationResult(_ id: SessionID) {
+        guard let s = session(id), let delegation = s.delegation, session(delegation.parentSessionID) != nil else { return }
+        let answer = s.messages.last { $0.role == .agent }?.text ?? "Sem resposta."
+        let agent = model(for: s.selection)?.displayName ?? s.selection.providerID.rawValue
+        appendSystemMessage(delegation.parentSessionID, "Resultado da tarefa delegada a \(agent) (“\(s.title)”):\n\n\(answer)")
+    }
+}

@@ -1,0 +1,2 @@
+[{"nameWithOwner":"exemplo/app","name":"app","description":"Aplicativo de exemplo","isPrivate":true,"defaultBranchRef":{"name":"main"},"url":"https://github.com/exemplo/app","updatedAt":"2026-12-01T10:00:00Z"},
+ {"nameWithOwner":"exemplo/docs","name":"docs","description":"","isPrivate":false,"defaultBranchRef":null,"url":"https://github.com/exemplo/docs","updatedAt":"2026-11-01T10:00:00Z"}]

@@ -1,0 +1,17 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "azure-devops-pat-signature"
+description = "PAT do Azure DevOps com assinatura AZDO"
+regex = '''[A-Za-z0-9_-]{75,76}AZDO[A-Za-z0-9_-]{4,5}'''
+keywords = ["azdo"]
+
+# Exceção limitada ao valor sequencial do teste de ocultação já existente.
+[[allowlists]]
+description = "Credencial sintética do teste redactorHidesCredentials"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)Packages/WorkstationCore/Tests/AdaptersTests/ProcessInfrastructureTests\.swift$''']
+regexTarget = "secret"
+regexes = ['''^ghp_123456789012345678901234$''']

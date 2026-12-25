@@ -1,0 +1,999 @@
+import Foundation
+import Domain
+import Application
+
+/// Conector do Claude Code (Anthropic) via CLI oficial `claude` instalada pelo usuário,
+/// no modo `--print` com entrada e saída `stream-json` e o protocolo de controle por stdio
+/// (o mesmo que o Claude Agent SDK usa por baixo). O login é o que a própria CLI já tem;
+/// o app nunca pede, lê ou guarda chaves ou tokens. Uso pessoal: distribuir um app que usa o
+/// login claude.ai de terceiros exige aprovação prévia da Anthropic.
+public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, ConnectorConfigurable, @unchecked Sendable {
+    public typealias TransportFactory = @Sendable (_ executable: String, _ arguments: [String], _ workingDirectory: String?) throws -> any LineTransport
+
+    public let descriptor = ConnectorDescriptors.claudeCode
+    public var providerID: ConnectorID { descriptor.id }
+    public var supportsResume: Bool { true }
+    public static let minimumVersion = SemanticVersion("2.0.0")!
+    public var runtimeCapabilities: AgentRuntimeCapabilities {
+        AgentRuntimeCapabilities(activity: true, tokenUsage: true, plan: true, steer: true, queue: true, commands: true,
+                                 rewind: true, compact: true, goal: true, imageAttachments: true, promptSuggestion: true,
+                                 usageLimits: true, permissionModes: [.acceptEdits, .auto, .fullAccess], fork: true,
+                                 skillMention: .slash, textGeneration: true, planMode: true)
+    }
+
+    private let locator: ExecutableLocator
+    private let runner: any CommandRunning
+    private let transportFactory: TransportFactory
+    private let openTerminal: @Sendable ([String]) -> Void
+    private let sessions: ClaudeSessions
+    private let lock = NSLock()
+    private var manualPath: String?
+    private var resolved: (path: String, version: SemanticVersion)?
+    private var cachedModels: [ModelDescriptor]?
+
+    public init(locator: ExecutableLocator = ExecutableLocator(),
+                runner: any CommandRunning = ProcessRunner(environment: ClaudeCodeConnector.environment()),
+                transportFactory: @escaping TransportFactory = {
+                    try ProcessLineTransport(executable: $0, arguments: $1, workingDirectory: $2, environment: ClaudeCodeConnector.turnEnvironment())
+                },
+                idleLimit: Duration = .seconds(900),
+                openTerminal: @escaping @Sendable ([String]) -> Void) {
+        self.locator = locator
+        self.runner = runner
+        self.transportFactory = transportFactory
+        self.openTerminal = openTerminal
+        sessions = ClaudeSessions(idleLimit: idleLimit)
+    }
+
+    /// Ambiente saneado (sem chaves nem tokens da Anthropic) e sem marcas de uma sessão do
+    /// Claude Code em andamento, para a CLI usar somente o login que ela mesma guarda.
+    public static func environment(_ base: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
+        var env = EnvironmentSanitizer.sanitize(base)
+        for key in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "ANTHROPIC_BASE_URL"] { env[key] = nil }
+        return env
+    }
+
+    /// Ambiente das sessões. A CLI não oferece a lista de etapas aos modelos atuais por padrão; pedida assim,
+    /// ela vem como `TodoWrite`, que traz a lista inteira a cada mudança.
+    public static func turnEnvironment(_ base: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
+        environment(base).merging(["CLAUDE_CODE_ENABLE_TODO_TOOLS": "1", "CLAUDE_CODE_ENABLE_TASKS": "0"]) { $1 }
+    }
+
+    // MARK: Configuração
+
+    public var configurationFields: [ConnectorConfigurationField] {
+        [ConnectorConfigurationField(key: "executablePath", label: "Caminho do executável claude",
+                                     help: "Opcional. Use quando o Claude Code não for encontrado automaticamente (o app aberto pelo Finder não herda o PATH do terminal).",
+                                     placeholder: "/opt/homebrew/bin/claude", kind: .executablePath)]
+    }
+
+    public func apply(configuration: [String: String]) async {
+        let path = configuration["executablePath"]
+        let changed = lock.withLock { () -> Bool in
+            defer { manualPath = path; resolved = nil }
+            return manualPath != path
+        }
+        if changed {
+            lock.withLock { cachedModels = nil }
+            await sessions.stopAll()
+        }
+    }
+
+    // MARK: Ciclo de vida
+
+    public func checkPrerequisites() async -> ConnectionState {
+        let manual = lock.withLock { manualPath }
+        guard let found = await locator.locate("claude", manualPath: manual) else { return .toolMissing(tool: "claude") }
+        guard let result = try? await runner.run(found.path, ["--version"], workingDirectory: nil, timeout: 15),
+              result.exitCode == 0, let version = SemanticVersion(result.stdout) else {
+            return .error(NormalizedError(code: "version-unreadable", message: "Não foi possível ler a versão do Claude Code em \(found.path).",
+                                          recovery: "Confira a instalação ou indique outro caminho."))
+        }
+        guard version >= Self.minimumVersion else {
+            return .incompatibleVersion(found: version.description, required: "\(Self.minimumVersion) ou mais recente")
+        }
+        lock.withLock { resolved = (found.path, version) }
+        return .checking
+    }
+
+    public func currentState() async -> ConnectionState {
+        do {
+            let path = try await executable()
+            return try await readAccount(path)
+        } catch let state as StateError {
+            return state.state
+        } catch {
+            return .error(normalize(error))
+        }
+    }
+
+    public func testConnection() async -> ConnectionState {
+        lock.withLock { resolved = nil; cachedModels = nil }
+        let pre = await checkPrerequisites()
+        if pre != .checking { return pre }
+        return await currentState()
+    }
+
+    /// Sem login, abre `claude auth login` no Terminal: o próprio Claude Code conduz o login
+    /// no navegador e guarda as credenciais. O app só lê o resultado com `claude auth status`.
+    public func connect() async -> ConnectionState {
+        let state = await currentState()
+        guard state == .loginRequired || state == .sessionExpired, let path = lock.withLock({ resolved?.path }) else { return state }
+        openTerminal([path, "auth", "login"])
+        return .loginRequired
+    }
+
+    /// Encerra os processos locais do Claude Code. Não faz logout na CLI.
+    public func disconnect() async -> ConnectionState {
+        await sessions.stopAll()
+        return .disconnected
+    }
+
+    public func capabilities() async -> [Capability: CapabilityStatus] { [.agentRuntime: .available] }
+
+    // MARK: Runtime
+
+    public func availableModels() async throws -> [ModelDescriptor] {
+        if let cached = lock.withLock({ cachedModels }) { return cached }
+        let path = try await executable()
+        // Processo de curta duração: o `initialize` lista os modelos da conta sem chamar o modelo.
+        let transport = try transportFactory(path, Self.baseArguments, nil)
+        defer { transport.close() }
+        let response = try await Self.initialize(transport, timeout: 30)
+        let models = Self.models(from: response, providerID: providerID)
+        guard !models.isEmpty else {
+            throw NormalizedError(code: "claude-no-models", message: "O Claude Code não informou modelos disponíveis.",
+                                  recovery: "Confira o login com `claude auth status` e teste a conexão.")
+        }
+        lock.withLock { cachedModels = models }
+        return models
+    }
+
+    /// Cota da assinatura pelo pedido de controle `get_usage`, o mesmo do `/usage`; não chama o modelo.
+    public func usageLimits() async -> [UsageLimitWindow]? {
+        guard let path = try? await executable(),
+              let transport = try? transportFactory(path, Self.baseArguments + ["--no-session-persistence"], nil) else { return nil }
+        defer { transport.close() }
+        guard (try? await Self.initialize(transport, timeout: 30)) != nil,
+              let response = try? await Self.control(transport, subtype: "get_usage", timeout: 30) else { return nil }
+        return ClaudeMapping.accountLimits(response)
+    }
+
+    public func startTurn(_ request: AgentTurnRequest) -> AsyncThrowingStream<AgentEvent, Error> {
+        let (stream, continuation) = AsyncThrowingStream<AgentEvent, Error>.makeStream()
+        let task = Task {
+            do {
+                let path = try await executable()
+                // Sessão apagada durante a espera: não abre um processo que ninguém fecharia.
+                try Task.checkCancellation()
+                try await sessions.startTurn(request, continuation: continuation) { resume, sessionID, fork in
+                    var args = Self.baseArguments + ["--append-system-prompt", Self.todoInstructions]
+                        + Self.permissionArguments(request, resuming: resume != nil) + ["--model", request.selection.modelID]
+                    if let effort = request.selection.effort { args += ["--effort", effort] }
+                    if request.promptSuggestions { args += ["--prompt-suggestions", "true"] }
+                    if let resume {
+                        args += ["--resume", resume]
+                        // Rebobinar ou "fork a partir daqui": carrega a conversa só até esta mensagem.
+                        if fork, let at = request.forkThroughRunID { args += ["--resume-session-at", at.rawValue] }
+                        // `/fork`: a CLI cria uma sessão nova com o histórico da origem.
+                        if fork { args.append("--fork-session") }
+                    } else { args += ["--session-id", sessionID] }
+                    return try self.transportFactory(path, args, request.workingDirectory)
+                }
+            } catch {
+                continuation.yield(.failed(normalize(error)))
+                continuation.finish()
+            }
+        }
+        continuation.onTermination = { reason in
+            if case .cancelled = reason { task.cancel() }
+        }
+        return stream
+    }
+
+    /// Texto auxiliar num processo curto: sem ferramentas (`--tools ""`) e sem gravar a sessão.
+    public func generateText(_ request: TextGenerationRequest) async throws -> String {
+        let path = try await executable()
+        var args = Self.baseArguments + ["--model", request.selection.modelID, "--tools", "", "--no-session-persistence"]
+        if let effort = request.selection.effort { args += ["--effort", effort] }
+        let transport = try transportFactory(path, args, request.workingDirectory)
+        defer { transport.close() }
+        let message: JSONValue = ["type": "user", "session_id": "", "parent_tool_use_id": .null,
+                                  "message": ["role": "user", "content": [["type": "text", "text": .string(request.prompt)]]]]
+        // O `initialize` lê a resposta do mesmo fluxo de linhas: termina antes de o leitor do resultado começar.
+        _ = try await Self.initialize(transport, timeout: 30)
+        try transport.send(ClaudeLine.encode(message))
+        return try await withThrowingTaskGroup(of: String.self) { group in
+            group.addTask {
+                for await line in transport.incoming {
+                    guard let value = try? JSONValue.parse(Data(line.utf8)), value["type"]?.string == "result" else { continue }
+                    let result = value["result"]?.string ?? ""
+                    if value["is_error"]?.bool == true || result.isEmpty {
+                        throw NormalizedError(code: "claude-generation", message: result.isEmpty ? "O Claude Code não devolveu texto." : result)
+                    }
+                    return result
+                }
+                throw NormalizedError(code: "claude-closed", message: "O Claude Code encerrou antes de responder.")
+            }
+            group.addTask {
+                try await Task.sleep(for: .seconds(120))
+                throw NormalizedError(code: "claude-timeout", message: "O Claude Code demorou demais para gerar o texto.")
+            }
+            let first = try await group.next()!
+            group.cancelAll()
+            return first
+        }
+    }
+
+    public func cancelTurn(runID: RunID) async {
+        await sessions.interrupt(runID: runID)
+    }
+
+    /// Sugestão (`prompt_suggestion`) que a CLI manda logo depois do resultado do turno.
+    public func promptSuggestion(sessionID: SessionID) async -> String? {
+        await promptSuggestion(sessionID: sessionID, wait: .seconds(3))
+    }
+
+    func promptSuggestion(sessionID: SessionID, wait: Duration) async -> String? {
+        let deadline = ContinuousClock.now + wait
+        repeat {
+            if let suggestion = await sessions.takeSuggestion(sessionID) { return suggestion }
+            try? await Task.sleep(for: .milliseconds(25))
+        } while ContinuousClock.now < deadline
+        return nil
+    }
+
+    /// Encerra o processo da sessão; o próximo turno abre outro com `--resume` e carrega skills e MCP novos.
+    public func restartSession(sessionID: SessionID, providerSessionRef: String?) async {
+        await sessions.restart(sessionID)
+    }
+
+    public func closeSession(sessionID: SessionID) async {
+        await sessions.close(sessionID)
+    }
+
+    public func respond(to approval: ApprovalRequest, decision: ApprovalDecision) async {
+        await sessions.answer(approvalID: approval.id, decision: decision)
+    }
+
+    public func respond(to question: QuestionRequest, response: QuestionResponse) async {
+        await sessions.answer(question, response: response)
+    }
+
+    /// Escreve a mensagem no stdin do processo aberto: a CLI a inclui no turno em andamento.
+    public func steer(runID: RunID, request: AgentTurnRequest) async throws {
+        try await sessions.steer(runID: runID, message: Self.userMessage(for: request))
+    }
+
+    /// Modo de permissão do app para as opções de abertura da CLI (`claude --help`).
+    /// A sessão retomada continuaria em planejamento sem um modo explícito.
+    static func permissionArguments(_ request: AgentTurnRequest, resuming: Bool) -> [String] {
+        if request.isPlanning { return ["--permission-mode", "plan"] }
+        return switch request.permissionMode {
+        case .supervised: resuming ? ["--permission-mode", "default"] : []
+        case .acceptEdits: ["--permission-mode", "acceptEdits"]
+        case .auto: ["--permission-mode", "auto"]
+        case .fullAccess: ["--dangerously-skip-permissions"]
+        }
+    }
+
+    // MARK: Internos
+
+    /// Modo não interativo com protocolo de controle por stdio, por onde chegam aprovações e perguntas.
+    static let baseArguments = [
+        "--print", "--output-format", "stream-json", "--input-format", "stream-json", "--verbose",
+        "--include-partial-messages", "--permission-prompt-tool", "stdio",
+    ]
+
+    /// A CLI adia `TodoWrite`: o modelo recebe só o nome da ferramenta e, sem este pedido, não a carrega.
+    /// Numa conversa retomada, a CLI mantém as instruções gravadas no primeiro turno até a próxima compactação.
+    static let todoInstructions = """
+        When a request takes three or more steps, or changes files and then checks them, keep a checklist with the \
+        TodoWrite tool: the app shows it to the user as the progress of the task. If TodoWrite is listed as a deferred \
+        tool, load it first with ToolSearch (query "select:TodoWrite"). Create the list before starting the work, keep \
+        exactly one step in_progress, and update it as soon as each step finishes. When the work is done, mark the \
+        last step completed before writing the final answer. Write the steps in the language of \
+        the user. Skip the list for questions and single-step requests.
+        """
+
+    struct StateError: Error { let state: ConnectionState }
+
+    private func executable() async throws -> String {
+        if let path = lock.withLock({ resolved?.path }) { return path }
+        let pre = await checkPrerequisites()
+        guard pre == .checking, let path = lock.withLock({ resolved?.path }) else { throw StateError(state: pre) }
+        return path
+    }
+
+    private func readAccount(_ path: String) async throws -> ConnectionState {
+        let result = try await runner.run(path, ["auth", "status", "--json"], workingDirectory: nil, timeout: 20)
+        guard let status = try? JSONValue.parse(Data(result.stdout.utf8)) else {
+            return result.exitCode == 0
+                ? .error(NormalizedError(code: "claude-status-unreadable", message: "Não foi possível ler o login do Claude Code."))
+                : .loginRequired
+        }
+        let version = lock.withLock { resolved?.version.description }
+        guard status["loggedIn"]?.bool == true else { return .loginRequired }
+        if let provider = status["apiProvider"]?.string, provider != "firstParty" {
+            return .unavailable(reason: "O Claude Code está configurado com um provedor de nuvem (\(provider)). O My Workstation aceita somente o login claude.ai.")
+        }
+        guard status["authMethod"]?.string == "claude.ai" else {
+            return .unavailable(reason: "O Claude Code está autenticado com chave de API ou token. O My Workstation não usa chaves: rode `claude auth logout` e depois Conectar para entrar com a conta claude.ai.")
+        }
+        if let expires = status["loginExpiresAt"]?.string, let date = ISO8601DateFormatter.withFractions.date(from: expires), date < Date() {
+            return .sessionExpired
+        }
+        let email = status["email"]?.string ?? "Conta claude.ai"
+        let plan = (status["subscriptionType"]?.string).map { " (Claude \($0.capitalized))" } ?? ""
+        return .ready(ConnectionDetails(account: email + plan, host: status["orgName"]?.string, toolPath: path, toolVersion: version))
+    }
+
+    static func initialize(_ transport: any LineTransport, timeout: Double) async throws -> JSONValue {
+        try await control(transport, subtype: "initialize", timeout: timeout)
+    }
+
+    static func control(_ transport: any LineTransport, subtype: String, timeout: Double) async throws -> JSONValue {
+        let requestID = UUID().uuidString
+        try transport.send(ClaudeLine.encode(["type": "control_request", "request_id": .string(requestID), "request": ["subtype": .string(subtype)]]))
+        return try await withThrowingTaskGroup(of: JSONValue.self) { group in
+            group.addTask {
+                for await line in transport.incoming {
+                    guard let message = try? JSONValue.parse(Data(line.utf8)), message["type"]?.string == "control_response",
+                          message["response"]?["request_id"]?.string == requestID else { continue }
+                    if message["response"]?["subtype"]?.string == "error" {
+                        throw NormalizedError(code: "claude-initialize", message: message["response"]?["error"]?.string ?? "O Claude Code recusou a inicialização.")
+                    }
+                    return message["response"]?["response"] ?? .null
+                }
+                throw JSONRPCError.closed
+            }
+            group.addTask {
+                try await Task.sleep(for: .seconds(timeout))
+                throw JSONRPCError.timeout
+            }
+            let first = try await group.next()!
+            group.cancelAll()
+            return first
+        }
+    }
+
+    static func models(from initialize: JSONValue, providerID: ConnectorID) -> [ModelDescriptor] {
+        let all = initialize["models"]?.array ?? []
+        let defaultResolved = all.first { $0["value"]?.string == "default" }?["resolvedModel"]?.string
+        var seen = Set<String>()
+        return all.compactMap { m in
+            guard let id = m["value"]?.string, id != "default", m["overflow"]?.bool != true, seen.insert(id).inserted else { return nil }
+            let efforts = m["supportsEffort"]?.bool == true ? (m["supportedEffortLevels"]?.array ?? []).compactMap(\.string) : []
+            return ModelDescriptor(
+                id: id, providerID: providerID, displayName: m["displayName"]?.string ?? id, vendor: "Anthropic",
+                detail: m["description"]?.string.flatMap { $0.isEmpty ? nil : $0 },
+                efforts: efforts, defaultEffort: efforts.contains("high") ? "high" : efforts.first,
+                speeds: [], isAvailable: true,
+                isDefault: defaultResolved != nil && m["resolvedModel"]?.string == defaultResolved)
+        }
+    }
+
+    static func commandText(_ command: AgentCommand) -> String { command.slashText }
+
+    static func userMessage(for request: AgentTurnRequest) -> JSONValue {
+        if let command = request.command {
+            return ["type": "user", "session_id": "", "parent_tool_use_id": .null,
+                    "message": ["role": "user", "content": [["type": "text", "text": .string(commandText(command))]]]]
+        }
+        var text = AttachmentPolicy.render(request.attachments, into: ContextRendering.append(request.context, to: request.text))
+        let files = request.context.filter { $0.kind == .file }.compactMap(\.externalID)
+        if !files.isEmpty {
+            text += "\n\nArquivos anexados pelo usuário:\n" + files.map { "- @\($0)" }.joined(separator: "\n")
+        }
+        // Imagens como blocos `image` em base64, como no Agent SDK.
+        var images: [JSONValue] = []
+        for image in request.attachments where image.kind == .image {
+            guard let path = image.path, let type = image.mediaType,
+                  let data = FileManager.default.contents(atPath: path) else {
+                text += "\n\n(Aviso do app: não foi possível ler a imagem \(image.name); ela não foi enviada.)"
+                continue
+            }
+            images.append(["type": "image", "source": ["type": "base64", "media_type": .string(type),
+                                                       "data": .string(data.base64EncodedString())]])
+        }
+        return ["type": "user", "session_id": "", "parent_tool_use_id": .null,
+                "message": ["role": "user", "content": .array([["type": "text", "text": .string(text)]] + images)]]
+    }
+
+    private func normalize(_ error: Error) -> NormalizedError {
+        if let normalized = error as? NormalizedError { return normalized }
+        if let state = error as? StateError, let guidance = state.state.guidanceText {
+            return NormalizedError(code: "claude-unavailable", message: guidance)
+        }
+        if let rpc = error as? JSONRPCError {
+            if rpc == .closed { return NormalizedError(code: "claude-closed", message: "O processo do Claude Code foi encerrado.", recovery: "Teste a conexão em Configurações.") }
+            if rpc == .timeout { return NormalizedError(code: "claude-timeout", message: "O Claude Code não respondeu a tempo.", recovery: "Tente novamente.") }
+        }
+        return NormalizedError(code: "claude-error", message: DiagnosticRedactor.redact(String(describing: error)))
+    }
+}
+
+extension ISO8601DateFormatter {
+    /// Aceita a data com ou sem frações de segundo.
+    static func date(flexible text: String) -> Date? {
+        withFractions.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+    }
+
+    nonisolated(unsafe) static let withFractions: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+}
+
+enum ClaudeLine {
+    static func encode(_ value: JSONValue) throws -> String { String(decoding: try value.data(), as: UTF8.self) }
+}
+
+/// Processos `claude` vivos, um por sessão do app (o modelo, o esforço e a pasta são do
+/// processo). Roteia a saída para o turno em andamento e guarda as aprovações e perguntas pendentes.
+actor ClaudeSessions {
+    typealias Spawn = @Sendable (_ resume: String?, _ sessionID: String, _ fork: Bool) throws -> any LineTransport
+    typealias Continuation = AsyncThrowingStream<AgentEvent, Error>.Continuation
+
+    final class Live {
+        let transport: any LineTransport
+        let config: [String?]
+        var claudeSessionID: String
+        let workingDirectory: String?
+        var reader: Task<Void, Never>?
+        var turn: Continuation?
+        var runID: RunID?
+        var accepted = false
+        var interrupted = false
+        /// O último turno terminou num plano à espera do usuário, e o processo continua em planejamento.
+        var proposedPlan = false
+        var subagents: Set<String> = []
+        /// Ferramentas de subagentes: id da ferramenta → id do subagente (`parent_tool_use_id`).
+        var subagentTools: [String: String] = [:]
+        /// Ferramentas cujo resultado não vira atividade (ex.: `TodoWrite`, que vira plano).
+        var silentTools: Set<String> = []
+        var model: String?
+        /// A CLI tem comando em segundo plano (um servidor, por exemplo), que morreria com ela.
+        var hasBackgroundWork = false
+        /// Espera que fecha o processo da sessão parada.
+        var idle: Task<Void, Never>?
+        /// Última mensagem do assistente na conversa principal: ponto de retorno do turno.
+        var lastAssistantUUID: String?
+        init(transport: any LineTransport, config: [String?], claudeSessionID: String, workingDirectory: String?) {
+            self.workingDirectory = workingDirectory
+            self.transport = transport
+            self.config = config
+            self.claudeSessionID = claudeSessionID
+        }
+    }
+
+    private struct PendingApproval { let session: SessionID; let requestID: String; let input: JSONValue; let suggestions: JSONValue }
+
+    private let idleLimit: Duration
+    private var live: [SessionID: Live] = [:]
+    private var suggestions: [SessionID: String] = [:]
+
+    init(idleLimit: Duration) { self.idleLimit = idleLimit }
+
+    func takeSuggestion(_ id: SessionID) -> String? { suggestions.removeValue(forKey: id) }
+    private var approvals: [String: PendingApproval] = [:]
+    private struct PendingQuestion { let session: SessionID; let requestID: String; let input: JSONValue }
+    private var questions: [String: PendingQuestion] = [:]
+
+    func startTurn(_ request: AgentTurnRequest, continuation: Continuation, spawn: Spawn) throws {
+        let config = [request.selection.modelID, request.selection.effort, request.workingDirectory, request.isPlanning ? "plan" : request.permissionMode.rawValue,
+                      request.promptSuggestions ? "suggestions" : nil]
+        suggestions[request.sessionID] = nil
+        var session = live[request.sessionID]
+        if let existing = session, existing.config != config || existing.turn != nil || (existing.proposedPlan && !request.isPlanning) {
+            stop(request.sessionID, error: nil)
+            session = nil
+        }
+        if session == nil {
+            let newID = UUID().uuidString.lowercased()
+            var resume = request.providerSessionRef ?? live[request.sessionID]?.claudeSessionID
+            var fork = false
+            if resume == nil, let source = request.forkFromRef {
+                resume = source
+                fork = true
+            }
+            let transport = try spawn(resume, newID, fork)
+            // Na bifurcação, o id real vem nas mensagens da CLI (`session_id`).
+            let created = Live(transport: transport, config: config, claudeSessionID: fork ? newID : (resume ?? newID),
+                               workingDirectory: request.workingDirectory)
+            live[request.sessionID] = created
+            let id = request.sessionID
+            let lines = transport.incoming
+            created.reader = Task { [weak self] in
+                for await line in lines { await self?.receive(line, session: id) }
+                await self?.processEnded(id, transport: transport)
+            }
+            try transport.send(ClaudeLine.encode(["type": "control_request", "request_id": .string(UUID().uuidString),
+                                                  "request": ["subtype": "initialize"]]))
+            session = created
+        }
+        guard let session else { return }
+        session.idle?.cancel()
+        session.idle = nil
+        session.turn = continuation
+        session.runID = RunID(UUID().uuidString)
+        session.accepted = false
+        session.interrupted = false
+        session.proposedPlan = false
+        session.lastAssistantUUID = nil
+        try session.transport.send(ClaudeLine.encode(ClaudeCodeConnector.userMessage(for: request)))
+    }
+
+    func steer(runID: RunID, message: JSONValue) throws {
+        guard let session = live.values.first(where: { $0.runID == runID && $0.turn != nil }) else {
+            throw NormalizedError(code: "claude-steer", message: "O turno do Claude Code já terminou.")
+        }
+        try session.transport.send(ClaudeLine.encode(message))
+    }
+
+    /// Fecha o processo de uma sessão parada; turnos em andamento não são interrompidos.
+    func restart(_ id: SessionID) {
+        guard let session = live[id], session.turn == nil else { return }
+        stop(id, error: nil)
+    }
+
+    /// Sessão apagada: fecha o processo mesmo com turno em andamento.
+    func close(_ id: SessionID) {
+        stop(id, error: nil)
+        suggestions[id] = nil
+    }
+
+    /// Cada processo ocupa memória enquanto vive. Depois de um tempo sem turno ele fecha, e o próximo turno
+    /// retoma a conversa com `--resume`.
+    private func closeWhenIdle(_ id: SessionID, _ session: Live) {
+        session.idle?.cancel()
+        guard !session.hasBackgroundWork else { return }
+        let limit = idleLimit
+        let transport = session.transport
+        session.idle = Task { [weak self] in
+            try? await Task.sleep(for: limit)
+            await self?.closeIdle(id, transport: transport)
+        }
+    }
+
+    private func closeIdle(_ id: SessionID, transport: any LineTransport) {
+        guard !Task.isCancelled, let session = live[id], session.transport === transport, session.turn == nil else { return }
+        stop(id, error: nil)
+    }
+
+    func interrupt(runID: RunID) {
+        guard let session = live.values.first(where: { $0.runID == runID && $0.turn != nil }) else { return }
+        session.interrupted = true
+        try? session.transport.send(ClaudeLine.encode(["type": "control_request", "request_id": .string(UUID().uuidString),
+                                                       "request": ["subtype": "interrupt"]]))
+    }
+
+    func answer(approvalID: String, decision: ApprovalDecision) {
+        guard let pending = approvals.removeValue(forKey: approvalID), let session = live[pending.session] else { return }
+        let result: JSONValue
+        switch decision {
+        case .approve:
+            result = ["behavior": "allow", "updatedInput": pending.input]
+        case .approveForSession:
+            // As sugestões da CLI viram regras só desta sessão: nada é gravado nas configurações do usuário.
+            let updates = (pending.suggestions.array ?? []).map { suggestion -> JSONValue in
+                guard case .object(var fields) = suggestion else { return suggestion }
+                fields["destination"] = "session"
+                return .object(fields)
+            }
+            result = ["behavior": "allow", "updatedInput": pending.input, "updatedPermissions": .array(updates)]
+        case .decline:
+            result = ["behavior": "deny", "message": "O usuário recusou esta ação no My Workstation."]
+        }
+        reply(result, to: pending.requestID, session: session)
+    }
+
+    func answer(_ question: QuestionRequest, response: QuestionResponse) {
+        guard let pending = questions.removeValue(forKey: question.id), let session = live[pending.session] else { return }
+        reply(ClaudeMapping.answer(question, response, input: pending.input), to: pending.requestID, session: session)
+    }
+
+    private func reply(_ result: JSONValue, to requestID: String, session: Live) {
+        try? session.transport.send(ClaudeLine.encode(["type": "control_response", "response": [
+            "subtype": "success", "request_id": .string(requestID), "response": result,
+        ]]))
+    }
+
+    func stopAll() {
+        for id in Array(live.keys) {
+            stop(id, error: NormalizedError(code: "claude-stopped", message: "A conexão com o Claude Code foi encerrada."))
+        }
+    }
+
+    private func stop(_ id: SessionID, error: NormalizedError?) {
+        guard let session = live.removeValue(forKey: id) else { return }
+        session.reader?.cancel()
+        session.idle?.cancel()
+        session.transport.close()
+        if let turn = session.turn {
+            turn.yield(error.map { .failed($0) } ?? .cancelled)
+            turn.finish()
+        }
+        approvals = approvals.filter { $0.value.session != id }
+        questions = questions.filter { $0.value.session != id }
+    }
+
+    private func processEnded(_ id: SessionID, transport: any LineTransport) {
+        guard let session = live[id], session.transport === transport else { return }
+        let detail = (transport as? ProcessLineTransport)?.diagnostics.suffix(3).joined(separator: "\n")
+        stop(id, error: NormalizedError(code: "claude-closed", message: "O processo do Claude Code foi encerrado.",
+                                        recovery: detail.flatMap { $0.isEmpty ? nil : "Detalhe: \($0)" } ?? "Teste a conexão em Configurações."))
+    }
+
+    private func accept(_ session: Live) {
+        guard !session.accepted, let turn = session.turn, let runID = session.runID else { return }
+        session.accepted = true
+        turn.yield(.accepted(runID: runID, providerSessionRef: session.claudeSessionID))
+    }
+
+    private func receive(_ line: String, session id: SessionID) {
+        guard let session = live[id], let message = try? JSONValue.parse(Data(line.utf8)) else { return }
+        let type = message["type"]?.string
+        if type == "control_request" {
+            handleControl(message, session: session, id: id)
+            return
+        }
+        if type == "control_response" || type == "keep_alive" { return }
+        if let sid = message["session_id"]?.string, !sid.isEmpty { session.claudeSessionID = sid }
+        if type == "prompt_suggestion" {
+            // Chega depois do resultado, com o turno já fechado.
+            if let suggestion = message["suggestion"]?.string, !suggestion.isEmpty { suggestions[id] = suggestion }
+            return
+        }
+        guard let turn = session.turn else { return }
+        accept(session)
+        let isMain = message["parent_tool_use_id"]?.isNull ?? true
+        switch type {
+        case "system":
+            if message["subtype"]?.string == "init" {
+                session.model = message["model"]?.string ?? session.model
+                if let info = ClaudeMapping.sessionInfo(message) { turn.yield(.sessionInfo(info)) }
+                if let info = ClaudeMapping.commandInfo(message) { turn.yield(.sessionInfo(info)) }
+            } else if message["subtype"]?.string == "compact_boundary" {
+                turn.yield(.providerNotice(ProviderNotice(level: .info, text: "Contexto compactado.")))
+            }
+        case "rate_limit_event":
+            let windows = ClaudeMapping.limits(message["rate_limit_info"] ?? .null)
+            if !windows.isEmpty { turn.yield(.usageLimitsUpdated(windows)) }
+        case "stream_event":
+            let event = message["event"] ?? .null
+            if isMain, event["type"]?.string == "content_block_delta", event["delta"]?["type"]?.string == "text_delta",
+               let text = event["delta"]?["text"]?.string {
+                turn.yield(.textDelta(text))
+            }
+        case "assistant":
+            let content = message["message"]?["content"]?.array ?? []
+            if isMain, let uuid = message["uuid"]?.string { session.lastAssistantUUID = uuid }
+            if content.contains(where: { $0["input"]?["run_in_background"]?.bool == true }) { session.hasBackgroundWork = true }
+            if isMain {
+                let text = content.filter { $0["type"]?.string == "text" }.compactMap { $0["text"]?.string }.joined()
+                if !text.isEmpty { turn.yield(.messageCompleted(text)) }
+            }
+            if isMain {
+                let messageID = message["message"]?["id"]?.string ?? message["uuid"]?.string ?? UUID().uuidString
+                for (index, block) in content.enumerated() {
+                    switch block["type"]?.string {
+                    case "thinking":
+                        guard let text = block["thinking"]?.string, !text.isEmpty else { continue }
+                        let id = "\(messageID)-thinking-\(index)"
+                        turn.yield(.activityStarted(ActivityItem(id: id, runID: session.runID, kind: .reasoning, title: "Raciocínio")))
+                        turn.yield(.activityCompleted(ActivityUpdate(id: id, output: text, state: .completed)))
+                    case "tool_use":
+                        guard let toolID = block["id"]?.string, let name = block["name"]?.string else { continue }
+                        if name == "TodoWrite" {
+                            session.silentTools.insert(toolID)
+                            turn.yield(.planUpdated(ClaudeMapping.plan(block["input"] ?? .null, runID: session.runID)))
+                        } else if [ClaudeMapping.questionTool, ClaudeMapping.planTool].contains(name) {
+                            session.silentTools.insert(toolID)
+                        } else if !["Task", "Agent"].contains(name) {
+                            turn.yield(.activityStarted(ClaudeMapping.activity(id: toolID, name: name, input: block["input"] ?? .null, runID: session.runID)))
+                        }
+                    default: break
+                    }
+                }
+            }
+            if !isMain, let parent = message["parent_tool_use_id"]?.string {
+                for block in content where block["type"]?.string == "tool_use" {
+                    guard let toolID = block["id"]?.string, let name = block["name"]?.string,
+                          !["Task", "Agent", "TodoWrite", ClaudeMapping.questionTool].contains(name) else { continue }
+                    session.subagentTools[toolID] = parent
+                    turn.yield(.subagentEvent(subagentID: parent, event: .activityStarted(
+                        ClaudeMapping.activity(id: toolID, name: name, input: block["input"] ?? .null, runID: session.runID))))
+                }
+            }
+            for block in content where isMain && block["type"]?.string == "tool_use" && ["Task", "Agent"].contains(block["name"]?.string ?? "") {
+                guard let toolID = block["id"]?.string else { continue }
+                session.subagents.insert(toolID)
+                let title = block["input"]?["description"]?.string ?? block["input"]?["prompt"]?.string ?? "Subagente"
+                turn.yield(.subagent(SubagentInfo(id: toolID, title: String(title.prefix(80)), status: .running)))
+            }
+        case "user":
+            let results = (message["message"]?["content"]?.array ?? []).filter { $0["type"]?.string == "tool_result" }
+            // O diff vem uma vez por mensagem: só vale quando há um único resultado.
+            let patch = results.count == 1 ? ClaudeMapping.patch(message["tool_use_result"], workingDirectory: session.workingDirectory) : nil
+            for block in results {
+                guard let toolID = block["tool_use_id"]?.string else { continue }
+                let failed = block["is_error"]?.bool == true
+                if let parent = session.subagentTools.removeValue(forKey: toolID) {
+                    let output = failed ? ClaudeMapping.text(block["content"]) : patch ?? ClaudeMapping.text(block["content"])
+                    turn.yield(.subagentEvent(subagentID: parent, event: .activityCompleted(ActivityUpdate(
+                        id: toolID, output: output, exitCode: ClaudeMapping.exitCode(output), state: failed ? .failed : .completed))))
+                } else if session.subagents.remove(toolID) != nil {
+                    turn.yield(.subagent(SubagentInfo(id: toolID, title: "Subagente", status: failed ? .failed : .completed)))
+                } else if session.silentTools.remove(toolID) == nil, isMain {
+                    let output = failed ? ClaudeMapping.text(block["content"]) : patch ?? ClaudeMapping.text(block["content"])
+                    turn.yield(.activityCompleted(ActivityUpdate(id: toolID, output: output, exitCode: ClaudeMapping.exitCode(output),
+                                                                 state: failed ? .failed : .completed)))
+                }
+            }
+        case "result":
+            if let usage = ClaudeMapping.usage(message, model: session.model) { turn.yield(.usageUpdated(usage)) }
+            if session.interrupted {
+                turn.yield(.cancelled)
+            } else if !session.proposedPlan, message["is_error"]?.bool == true || (message["subtype"]?.string ?? "success") != "success" {
+                let detail = message["result"]?.string ?? (message["errors"]?.array ?? []).compactMap(\.string).joined(separator: "\n")
+                turn.yield(.failed(NormalizedError(code: "claude-turn-failed",
+                                                   message: detail.isEmpty ? "A execução do Claude Code falhou." : DiagnosticRedactor.redact(detail))))
+            } else {
+                if let uuid = session.lastAssistantUUID { turn.yield(.checkpoint(uuid)) }
+                turn.yield(.completed)
+            }
+            turn.finish()
+            session.turn = nil
+            session.runID = nil
+            session.subagents = []
+            session.subagentTools = [:]
+            session.silentTools = []
+            approvals = approvals.filter { $0.value.session != id }
+            questions = questions.filter { $0.value.session != id }
+            closeWhenIdle(id, session)
+        default:
+            break
+        }
+    }
+
+    private func handleControl(_ message: JSONValue, session: Live, id: SessionID) {
+        guard let requestID = message["request_id"]?.string else { return }
+        let request = message["request"] ?? .null
+        guard request["subtype"]?.string == "can_use_tool", let turn = session.turn, let runID = session.runID else {
+            // Pedidos que este cliente não implementa são recusados de forma explícita.
+            try? session.transport.send(ClaudeLine.encode(["type": "control_response", "response": [
+                "subtype": "error", "request_id": .string(requestID), "error": "Pedido não suportado pelo My Workstation.",
+            ]]))
+            return
+        }
+        accept(session)
+        let key = UUID().uuidString
+        let input = request["input"] ?? .object([:])
+        if request["tool_name"]?.string == ClaudeMapping.questionTool {
+            guard let question = ClaudeMapping.question(input, id: key, runID: runID) else {
+                reply(["behavior": "deny", "message": "O My Workstation não entendeu a pergunta. Pergunte em texto."], to: requestID, session: session)
+                return
+            }
+            questions[key] = PendingQuestion(session: id, requestID: requestID, input: input)
+            turn.yield(.questionRequested(question))
+            return
+        }
+        // O plano encerra o turno: a decisão do usuário vem depois, e a CLI trata a interrupção como erro.
+        if request["tool_name"]?.string == ClaudeMapping.planTool, request["tool_use_id"]?.string.map({ session.subagentTools[$0] == nil }) ?? true {
+            guard let plan = input["plan"]?.string, !plan.isEmpty else {
+                reply(["behavior": "deny", "message": "O plano chegou vazio. Envie o texto completo do plano."], to: requestID, session: session)
+                return
+            }
+            session.proposedPlan = true
+            turn.yield(.planProposed(plan))
+            reply(["behavior": "deny", "message": "O plano foi guardado para revisão do usuário.", "interrupt": true], to: requestID, session: session)
+            return
+        }
+        approvals[key] = PendingApproval(session: id, requestID: requestID, input: input, suggestions: request["permission_suggestions"] ?? .array([]))
+        let approval = ApprovalRequest(id: key, runID: runID, summary: Self.summary(tool: request["tool_name"]?.string ?? "ferramenta", input: input),
+                                       detail: request["description"]?.string ?? request["decision_reason"]?.string)
+        // Pedido de uma ferramenta de subagente: aparece na sessão pai com o nome do subagente.
+        if let toolID = request["tool_use_id"]?.string, let parent = session.subagentTools[toolID] {
+            turn.yield(.subagentEvent(subagentID: parent, event: .approvalRequested(approval)))
+        } else {
+            turn.yield(.approvalRequested(approval))
+        }
+    }
+
+    static func summary(tool: String, input: JSONValue) -> String {
+        switch tool {
+        case "Bash": "Executar `\(input["command"]?.string ?? "comando")`"
+        case "Edit", "Write", "MultiEdit", "NotebookEdit":
+            "Alterar \(input["file_path"]?.string ?? input["notebook_path"]?.string ?? "arquivo")"
+        case "WebFetch": "Abrir \(input["url"]?.string ?? "página da web")"
+        default: "Usar a ferramenta \(tool)"
+        }
+    }
+}
+
+/// Tradução das mensagens `stream-json` do Claude Code (conferidas numa gravação da CLI 2.1.352
+/// e na documentação do Agent SDK) para o domínio.
+enum ClaudeMapping {
+    static let questionTool = "AskUserQuestion"
+    /// Entrega o plano e pede para sair do planejamento.
+    static let planTool = "ExitPlanMode"
+
+    static func question(_ input: JSONValue, id: String, runID: RunID) -> QuestionRequest? {
+        let questions = (input["questions"]?.array ?? []).enumerated().compactMap { index, item -> UserQuestion? in
+            guard let text = item["question"]?.string else { return nil }
+            let options = (item["options"]?.array ?? []).compactMap { option in
+                option["label"]?.string.map { UserQuestion.Option(id: $0, label: $0, detail: option["description"]?.string) }
+            }
+            return UserQuestion(id: String(index), header: item["header"]?.string, text: text, options: options,
+                                allowsMultiple: item["multiSelect"]?.bool == true, textFormat: .text)
+        }
+        return questions.isEmpty ? nil : QuestionRequest(id: id, runID: runID, questions: questions, acceptsReply: true)
+    }
+
+    /// Resposta do `AskUserQuestion`: as respostas voltam na entrada da ferramenta, pelo texto da pergunta.
+    static func answer(_ request: QuestionRequest, _ response: QuestionResponse, input: JSONValue) -> JSONValue {
+        guard case .object(var updated) = input else { return ["behavior": "deny", "message": "Pergunta inválida."] }
+        switch response {
+        case .answers(let answers):
+            updated["answers"] = .object(Dictionary(request.questions.map { ($0.text, .string($0.describe(answers[$0.id]))) }) { $1 })
+        case .reply(let text):
+            if request.questions.count == 1 {
+                updated["answers"] = .object([request.questions[0].text: .string(text)])
+            } else {
+                updated["answers"] = [:]
+                updated["response"] = .string(text)
+            }
+        case .dismissed:
+            return ["behavior": "deny", "message": "O usuário dispensou a pergunta no My Workstation."]
+        }
+        return ["behavior": "allow", "updatedInput": .object(updated)]
+    }
+
+    static func sessionInfo(_ initMessage: JSONValue) -> RuntimeSessionInfo? {
+        guard initMessage["model"] != nil || initMessage["cwd"] != nil else { return nil }
+        return RuntimeSessionInfo(model: initMessage["model"]?.string, workingDirectory: initMessage["cwd"]?.string,
+                                  permissionDescription: initMessage["permissionMode"]?.string,
+                                  cliVersion: initMessage["claude_code_version"]?.string)
+    }
+
+    /// Comandos de barra e skills anunciados no `init` (sem os internos, que começam com `__`).
+    static func commandInfo(_ initMessage: JSONValue) -> RuntimeSessionInfo? {
+        func names(_ key: String) -> [String]? {
+            initMessage[key]?.array?.compactMap(\.string).filter { !$0.hasPrefix("__") }
+        }
+        let commands = names("slash_commands"), skills = names("skills")
+        guard commands != nil || skills != nil else { return nil }
+        return RuntimeSessionInfo(commands: commands, skills: skills)
+    }
+
+    static func activity(id: String, name: String, input: JSONValue, runID: RunID?) -> ActivityItem {
+        func file(_ key: String) -> (String, String?) {
+            let path = input[key]?.string
+            return (path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? name, path)
+        }
+        let kind: ActivityItem.Kind
+        let title: String
+        let detail: String?
+        switch name {
+        case "Bash":
+            (kind, title, detail) = (.command, input["command"]?.string ?? "comando", input["description"]?.string)
+        case "Edit", "Write", "MultiEdit":
+            let (t, p) = file("file_path")
+            (kind, title, detail) = (.fileChange, t, p)
+        case "NotebookEdit":
+            let (t, p) = file("notebook_path")
+            (kind, title, detail) = (.fileChange, t, p)
+        case "Read":
+            let (t, p) = file("file_path")
+            (kind, title, detail) = (.toolCall, "Ler \(t)", p)
+        case "Grep", "Glob":
+            (kind, title, detail) = (.search, input["pattern"]?.string ?? name, input["path"]?.string)
+        case "WebSearch":
+            (kind, title, detail) = (.webSearch, input["query"]?.string ?? "Busca na web", nil)
+        case "WebFetch":
+            (kind, title, detail) = (.webSearch, input["url"]?.string ?? "Página da web", input["prompt"]?.string)
+        default:
+            if name.hasPrefix("mcp__") {
+                let parts = name.dropFirst(5).components(separatedBy: "__")
+                (kind, title, detail) = (.mcpToolCall, parts.count >= 2 ? "\(parts[0]) · \(parts.dropFirst().joined(separator: "__"))" : name,
+                                         CodexMapping.compact(input))
+            } else {
+                (kind, title, detail) = (.toolCall, name, CodexMapping.compact(input))
+            }
+        }
+        return ActivityItem(id: id, runID: runID, kind: kind, title: title, input: detail)
+    }
+
+    static func plan(_ input: JSONValue, runID: RunID?) -> AgentPlan {
+        let steps = (input["todos"]?.array ?? []).compactMap { todo -> AgentPlan.Step? in
+            let status: AgentPlan.Step.Status = switch todo["status"]?.string {
+            case "completed": .completed
+            case "in_progress": .inProgress
+            default: .pending
+            }
+            // Em andamento, a CLI informa a forma no gerúndio ("Corrigindo o teste").
+            let text = status == .inProgress ? (todo["activeForm"]?.string ?? todo["content"]?.string) : todo["content"]?.string
+            return text.map { AgentPlan.Step(text: $0, status: status) }
+        }
+        return AgentPlan(steps: steps, runID: runID)
+    }
+
+    /// Diff de Edit, Write e MultiEdit: a CLI informa os trechos (`structuredPatch`) ou, num arquivo novo, o conteúdo.
+    static func patch(_ result: JSONValue?, workingDirectory: String?) -> String? {
+        guard let file = result?["filePath"]?.string, let hunks = result?["structuredPatch"]?.array else { return nil }
+        let path = UnifiedDiff.relativePath(file, to: workingDirectory)
+        if result?["type"]?.string == "create" { return UnifiedDiff.patch(path: path, old: nil, new: result?["content"]?.string ?? "") }
+        guard !hunks.isEmpty else { return nil }
+        func int(_ hunk: JSONValue, _ key: String) -> Int { Int(hunk[key]?.number ?? 0) }
+        return ([UnifiedDiff.header(path)] + hunks.flatMap { hunk in
+            ["@@ -\(int(hunk, "oldStart")),\(int(hunk, "oldLines")) +\(int(hunk, "newStart")),\(int(hunk, "newLines")) @@"]
+                + (hunk["lines"]?.array ?? []).compactMap(\.string)
+        }).joined(separator: "\n")
+    }
+
+    static func text(_ content: JSONValue?) -> String? { CodexMapping.textContent(content) }
+
+    /// A CLI informa falhas do Bash como "Exit code N" na primeira linha do resultado.
+    static func exitCode(_ output: String?) -> Int? {
+        guard let first = output?.split(separator: "\n", maxSplits: 1).first, first.hasPrefix("Exit code ") else { return nil }
+        return Int(first.dropFirst("Exit code ".count).trimmingCharacters(in: .whitespaces))
+    }
+
+    static func usage(_ result: JSONValue, model: String?) -> TokenUsage? {
+        guard let byModel = (result["model_usage_since_last_result"] ?? result["modelUsage"])?.objectValues else {
+            guard let u = result["usage"], !u.isNull else { return nil }
+            func int(_ k: String) -> Int { Int(u[k]?.number ?? 0) }
+            return TokenUsage(inputTokens: int("input_tokens"), cachedInputTokens: int("cache_read_input_tokens"),
+                              cacheWriteTokens: int("cache_creation_input_tokens"), outputTokens: int("output_tokens"),
+                              contextTokens: contextTokens(result), costUSD: result["total_cost_usd"]?.number)
+        }
+        var total = TokenUsage()
+        var cost: Double?
+        for (_, m) in byModel {
+            func int(_ k: String) -> Int { Int(m[k]?.number ?? 0) }
+            total = total + TokenUsage(inputTokens: int("inputTokens"), cachedInputTokens: int("cacheReadInputTokens"),
+                                       cacheWriteTokens: int("cacheCreationInputTokens"), outputTokens: int("outputTokens"),
+                                       reasoningTokens: int("thinkingTokens"))
+            if let c = m["costUSD"]?.number { cost = (cost ?? 0) + c }
+        }
+        total.costUSD = cost
+        total.contextTokens = contextTokens(result)
+        let main = model.flatMap { byModel[$0] } ?? result["modelUsage"]?.objectValues?.values.first
+        total.contextWindow = (main?["contextWindow"]?.number).map { Int($0) }
+        return total
+    }
+
+    /// Ocupação do contexto: entrada completa e saída da última chamada ao modelo.
+    private static func contextTokens(_ result: JSONValue) -> Int? {
+        guard let last = result["usage"]?["iterations"]?.array?.last else { return nil }
+        let keys = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"]
+        return keys.reduce(0) { $0 + Int(last[$1]?.number ?? 0) }
+    }
+
+    private static let limitOrder = ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet"]
+    private static let limitLabels = ["five_hour": "5 horas", "seven_day": "7 dias", "seven_day_opus": "7 dias (Opus)", "seven_day_sonnet": "7 dias (Sonnet)"]
+
+    /// Resposta do `get_usage`: aqui `utilization` vem em porcentagem, e a data em ISO 8601.
+    static func accountLimits(_ response: JSONValue) -> [UsageLimitWindow] {
+        limitOrder.compactMap { key in
+            guard let w = response["rate_limits"]?[key], let used = (w["utilization_precise"] ?? w["utilization"])?.number else { return nil }
+            return UsageLimitWindow(id: "claude.\(key)", label: limitLabels[key] ?? key, usedFraction: used / 100,
+                                    resetsAt: w["resets_at"]?.string.flatMap(ISO8601DateFormatter.date(flexible:)))
+        }
+    }
+
+    static func limits(_ info: JSONValue) -> [UsageLimitWindow] {
+        guard let windows = info["unifiedWindows"]?.objectValues else { return [] }
+        return windows.keys.sorted { (limitOrder.firstIndex(of: $0) ?? 99, $0) < (limitOrder.firstIndex(of: $1) ?? 99, $1) }.compactMap { key in
+            guard let w = windows[key], let used = w["utilization"]?.number else { return nil }
+            return UsageLimitWindow(id: "claude.\(key)", label: limitLabels[key] ?? key, usedFraction: used,
+                                    resetsAt: w["resetsAt"]?.number.map { Date(timeIntervalSince1970: $0) })
+        }
+    }
+}
+
+extension JSONValue {
+    var objectValues: [String: JSONValue]? { if case .object(let o) = self { return o }; return nil }
+}

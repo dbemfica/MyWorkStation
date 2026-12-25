@@ -1,0 +1,119 @@
+name: MyWorkstation
+options:
+  bundleIdPrefix: local.myworkstation
+  deploymentTarget:
+    macOS: "26.0"
+  developmentLanguage: pt-BR
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+packages:
+  WorkstationCore:
+    path: Packages/WorkstationCore
+  MSAL:
+    url: https://github.com/AzureAD/microsoft-authentication-library-for-objc
+    exactVersion: 2.19.2
+targets:
+  MyWorkstation:
+    type: application
+    platform: macOS
+    configFiles:
+      Debug: Config/Signing.xcconfig
+      Release: Config/Signing.xcconfig
+    sources:
+      - path: App
+      - path: design-system/generated/WorkstationTokens.swift
+        group: App/DesignSystem/Generated
+      - path: LICENSE
+        buildPhase: resources
+      - path: THIRD_PARTY_NOTICES.md
+        buildPhase: resources
+    dependencies:
+      - package: WorkstationCore
+        product: Domain
+      - package: WorkstationCore
+        product: Application
+      - package: WorkstationCore
+        product: Adapters
+      - package: WorkstationCore
+        product: TestSupport
+      - package: MSAL
+    info:
+      path: App/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: My Workstation
+        CFBundleName: My Workstation
+        CFBundleDevelopmentRegion: pt-BR
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSApplicationCategoryType: public.app-category.developer-tools
+        LSMinimumSystemVersion: "26.0"
+        NSMicrophoneUsageDescription: O My Workstation usa o microfone somente enquanto você dita uma tarefa. O áudio é transcrito no Mac e descartado.
+        NSSpeechRecognitionUsageDescription: O ditado usa o reconhecimento de fala da Apple executado neste Mac para transformar sua fala em texto editável.
+        NSHumanReadableCopyright: "© 2026 dbemfica. Licença MIT."
+        # Teams: registro de aplicativo público (sem segredo). Vazio = "registro do aplicativo ausente".
+        MSALClientID: ""
+        MSALTenant: organizations
+        CFBundleURLTypes:
+          - CFBundleURLName: local.myworkstation.app.msal
+            CFBundleURLSchemes: [msauth.local.myworkstation.app]
+        LSApplicationQueriesSchemes: [msauthv2, msauthv3]
+    settings:
+      configs:
+        Release:
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          STRIP_STYLE: all
+      base:
+        PRODUCT_NAME: My Workstation
+        PRODUCT_BUNDLE_IDENTIFIER: local.myworkstation.app
+        ENABLE_PREVIEWS: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  # Unitários do app e e2e sem janela visível. Sem dependência do alvo do app: o XcodeGen definiria
+  # TEST_HOST e o xcodebuild abriria o app na tela.
+  MyWorkstationTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: AppTests
+      - path: App
+        excludes: [MyWorkstationApp.swift, Resources/Info.plist]
+      - path: design-system/generated/WorkstationTokens.swift
+        group: App/DesignSystem/Generated
+    dependencies:
+      - package: WorkstationCore
+        product: Domain
+      - package: WorkstationCore
+        product: Application
+      - package: WorkstationCore
+        product: Adapters
+      - package: WorkstationCore
+        product: TestSupport
+      - package: MSAL
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.myworkstation.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  MyWorkstation:
+    build:
+      targets:
+        MyWorkstation: all
+        MyWorkstationTests: [test]
+    test:
+      targets:
+        - MyWorkstationTests
+  # Só os testes, sem compilar o app: ciclo rápido durante o desenvolvimento.
+  MyWorkstationTests:
+    build:
+      targets:
+        MyWorkstationTests: [test]
+    test:
+      targets:
+        - MyWorkstationTests

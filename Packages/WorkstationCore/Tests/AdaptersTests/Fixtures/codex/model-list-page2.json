@@ -1,0 +1,5 @@
+{"data":[
+ {"id":"gpt-5.5-mini","model":"gpt-5.5-mini","upgrade":null,"upgradeInfo":null,"availabilityNux":null,"displayName":"GPT-5.5 Mini","description":"Rápido","modelSpecialty":null,"hidden":false,
+  "supportedReasoningEfforts":[],"defaultReasoningEffort":"medium","inputModalities":["text"],"supportsPersonality":false,"multiAgentVersion":null,"additionalSpeedTiers":[],
+  "serviceTiers":[],"defaultServiceTier":null,"availableAccessPrograms":null,"isDefault":false}
+],"nextCursor":null}

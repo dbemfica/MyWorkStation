@@ -1,0 +1,3 @@
+[{"databaseId":900,"displayTitle":"Corrige login","workflowName":"CI","status":"completed","conclusion":"failure","headBranch":"fix/login","event":"pull_request","createdAt":"2026-12-02T10:05:00Z","url":"https://github.com/exemplo/app/actions/runs/900"},
+ {"databaseId":901,"displayTitle":"Deploy","workflowName":"Deploy","status":"in_progress","conclusion":"","headBranch":"main","event":"workflow_dispatch","createdAt":"2026-12-02T11:00:00Z","url":"https://github.com/exemplo/app/actions/runs/901"},
+ {"databaseId":902,"displayTitle":"Noturno","workflowName":"CI","status":"completed","conclusion":"success","headBranch":"main","event":"schedule","createdAt":"2026-12-01T03:00:00Z","url":"https://github.com/exemplo/app/actions/runs/902"}]

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>pt-BR</string>
+	<key>CFBundleDisplayName</key>
+	<string>My Workstation</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>My Workstation</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>local.myworkstation.app.msal</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>msauth.local.myworkstation.app</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.developer-tools</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>msauthv2</string>
+		<string>msauthv3</string>
+	</array>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>MSALClientID</key>
+	<string></string>
+	<key>MSALTenant</key>
+	<string>organizations</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 dbemfica. Licença MIT.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>O My Workstation usa o microfone somente enquanto você dita uma tarefa. O áudio é transcrito no Mac e descartado.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>O ditado usa o reconhecimento de fala da Apple executado neste Mac para transformar sua fala em texto editável.</string>
+</dict>
+</plist>

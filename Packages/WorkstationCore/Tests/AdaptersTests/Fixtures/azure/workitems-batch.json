@@ -1,0 +1,34 @@
+{
+ "count": 2,
+ "value": [
+  {
+   "id": 482,
+   "rev": 7,
+   "fields": {
+    "System.Id": 482,
+    "System.Title": "Corrigir tela de login",
+    "System.State": "Active",
+    "System.WorkItemType": "Bug",
+    "System.AssignedTo": {
+     "displayName": "Pessoa Teste",
+     "uniqueName": "pessoa@exemplo.test"
+    },
+    "System.ChangedDate": "2026-12-02T10:00:00Z",
+    "System.Tags": "login; urgente"
+   },
+   "url": "https://dev.azure.com/exemplo/_apis/wit/workItems/482"
+  },
+  {
+   "id": 483,
+   "rev": 2,
+   "fields": {
+    "System.Id": 483,
+    "System.Title": "Documentar API",
+    "System.State": "New",
+    "System.WorkItemType": "Task",
+    "System.ChangedDate": "2026-12-01T10:00:00Z"
+   },
+   "url": "https://dev.azure.com/exemplo/_apis/wit/workItems/483"
+  }
+ ]
+}

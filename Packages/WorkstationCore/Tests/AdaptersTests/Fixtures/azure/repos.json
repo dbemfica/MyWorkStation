@@ -1,0 +1,23 @@
+{
+ "count": 2,
+ "value": [
+  {
+   "id": "r1",
+   "name": "app",
+   "defaultBranch": "refs/heads/main",
+   "webUrl": "https://dev.azure.com/exemplo/Projeto/_git/app",
+   "project": {
+    "name": "Projeto"
+   }
+  },
+  {
+   "id": "r2",
+   "name": "infra",
+   "defaultBranch": null,
+   "webUrl": "https://dev.azure.com/exemplo/Projeto/_git/infra",
+   "project": {
+    "name": "Projeto"
+   }
+  }
+ ]
+}
