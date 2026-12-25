@@ -117,11 +117,13 @@ struct SessionsSidebar: View {
     }
 
     private func sessionRows(_ sessions: [AgentSession]) -> some View {
-        LazyVStack(spacing: Size.space1) {
+        let colors = model.sessions.projectColors
+        return LazyVStack(spacing: Size.space1) {
             ForEach(sessions) { session in
                 SessionRow(
                     session: session,
                     projection: model.sessions.projection(session.id),
+                    projectColor: session.projectID.flatMap { colors[$0] },
                     agentName: model.agentShortName(session.selection.providerID),
                     isSelected: model.connectors.destination == .agents && model.sessions.selectedSessionID == session.id,
                     connection: model.sessionConnection(for: session),
@@ -160,6 +162,8 @@ struct SessionRow: View {
     /// Resumo da sessão; o status e a duração vêm da projeção.
     let session: AgentSession
     let projection: SessionProjection?
+    /// Cor do projeto; `nil` na sessão sem projeto.
+    let projectColor: ProjectColor?
     let agentName: String
     let isSelected: Bool
     var connection: SessionBadgeConnection?
@@ -177,6 +181,7 @@ struct SessionRow: View {
         Button(action: onSelect) {
             VStack(alignment: .leading, spacing: Size.space1) {
                 HStack(spacing: Size.space2) {
+                    if let projectColor { ProjectColorDot(color: projectColor) }
                     Text(session.project).type(Typo.metadata).foregroundStyle(Palette.textSecondary).lineLimit(1)
                     Spacer(minLength: 0)
                     if let status { SessionCardStatusView(status: status).opacity(showsTrash ? 0 : 1) }

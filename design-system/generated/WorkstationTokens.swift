@@ -51,6 +51,22 @@ enum WorkstationTokens {
         static let workItemStory = color(0x009CCC)
         static let workItemFeature = color(0x773B93)
         static let workItemEpic = color(0xFF7B00)
+        static let projectBlue = color(0x5B9DFF)
+        static let projectOrange = color(0xFF9142)
+        static let projectGreen = color(0x4CC96B)
+        static let projectPink = color(0xFF85B8)
+        static let projectYellow = color(0xF5D547)
+        static let projectPurple = color(0xB07CFF)
+        static let projectTeal = color(0x2FB8AC)
+        static let projectRed = color(0xFF5C5C)
+        static let projectSky = color(0x6FD3FF)
+        static let projectLime = color(0xB4E04A)
+        static let projectMagenta = color(0xE05CE0)
+        static let projectAmber = color(0xD9A21B)
+        static let projectIndigo = color(0x7F86FF)
+        static let projectMint = color(0x9BF0CB)
+        static let projectBrown = color(0xB98A66)
+        static let projectGray = color(0xB8B8C4)
 
         private static func color(_ rgb: UInt32) -> Color {
             Color(

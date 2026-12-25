@@ -85,6 +85,7 @@ public final class SessionsController {
 
     public func restore(sessions: [AgentSession], selected: SessionID?, favorites: [String],
                         projects: [LocalProject] = []) {
+        let projects = Self.coloring(projects)
         self.projects = projects
         let previous = Set(self.sessions.map(\.id))
         let projectsByID = Dictionary(projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -142,23 +143,87 @@ public final class SessionsController {
     // MARK: Projetos
 
     @discardableResult
-    public func createProject(directory: URL, name: String? = nil) -> LocalProject {
-        let project = LocalProject(directory: directory, name: name)
+    public func createProject(directory: URL, name: String? = nil, color: ProjectColor? = nil) -> LocalProject {
+        let project = LocalProject(directory: directory, name: name, color: color ?? suggestedProjectColor)
         projects.append(project)
         changed()
         return project
     }
 
+    /// Cor de cada projeto, para as listas. Só muda quando um projeto muda.
+    public var projectColors: [ProjectID: ProjectColor] {
+        Dictionary(projects.compactMap { project in project.color.map { (project.id, $0) } }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Cor proposta para o próximo projeto.
+    public var suggestedProjectColor: ProjectColor { .suggested(for: projects) }
+
+    /// Dá uma cor livre a cada projeto sem cor, na ordem da lista.
+    private static func coloring(_ projects: [LocalProject]) -> [LocalProject] {
+        var projects = projects
+        for index in projects.indices where projects[index].color == nil {
+            projects[index].color = .suggested(for: projects)
+        }
+        return projects
+    }
+
     public func renameProject(_ id: ProjectID, name: String) {
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, let index = projects.firstIndex(where: { $0.id == id }),
-              projects[index].name != name else { return }
-        projects[index].name = name
-        for index in sessions.indices where sessions[index].projectID == id {
-            sessions[index].project = name
-            projections[sessions[index].id]?.syncInfo(sessions[index])
+        guard let project = projects.first(where: { $0.id == id }) else { return }
+        var draft = ProjectDraft(project: project)
+        draft.name = name
+        updateProject(id, with: draft)
+    }
+
+    public enum ProjectUpdate: Hashable, Sendable {
+        case saved
+        /// Nome vazio, pasta ausente ou projeto que não existe mais.
+        case invalid
+        /// A pasta não muda enquanto uma sessão do projeto trabalha ou espera o usuário.
+        case sessionActive
+    }
+
+    /// Aplica nome, cor e pasta de uma vez. As sessões do projeto acompanham o nome e a pasta; na recusa, nada muda.
+    @discardableResult
+    public func updateProject(_ id: ProjectID, with draft: ProjectDraft) -> ProjectUpdate {
+        guard draft.isComplete, let folder = draft.folder, let index = projects.firstIndex(where: { $0.id == id }) else { return .invalid }
+        var project = projects[index]
+        project.name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        project.color = draft.color ?? project.color
+        project.move(to: folder)
+        guard project != projects[index] else { return .saved }
+
+        let members = sessions.indices.filter { sessions[$0].projectID == id }
+        let moves = project.workingDirectory != projects[index].workingDirectory
+        if moves, members.contains(where: { sessions[$0].status.isActive || isRunning(sessions[$0].id) }) { return .sessionActive }
+
+        let renames = project.name != projects[index].name
+        projects[index] = project
+        if moves || renames {
+            // Sem `mutate`: editar o projeto não conta como atividade das sessões nem muda a ordem da lista.
+            for index in members {
+                sessions[index].project = project.name
+                if moves { move(at: index, to: project.workingDirectory) }
+                sync(at: index, moves ? .all : .info)
+            }
         }
         changed()
+        return .saved
+    }
+
+    /// O provedor guarda a conversa junto da pasta em que ela começou: na pasta nova, o próximo turno abre outra
+    /// conversa e leva um resumo. Os pontos de restauração guardam a própria pasta e continuam valendo.
+    private func move(at index: Int, to directory: String) {
+        closeAgents(of: sessions[index])
+        sessions[index].workingDirectory = directory
+        sessions[index].runtimeInfo?.workingDirectory = nil
+        sessions[index].providerSessionRef = nil
+        sessions[index].forkSourceRef = nil
+        sessions[index].forkSourceRunID = nil
+        sessions[index].contextUsage = nil
+        sessions[index].promptSuggestion = nil
+        guard sessions[index].messages.contains(where: { $0.role != .system }) else { return }
+        sessions[index].pendingHandoff = true
+        sessions[index].messages.append(Message(role: .system, text: "A pasta do projeto mudou para \(directory). O próximo turno leva um resumo do histórico para uma conversa nova do agente."))
     }
 
     // MARK: Anexos e pasta
