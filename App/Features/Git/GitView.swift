@@ -97,6 +97,7 @@ private struct GitDialogs: ViewModifier {
         case .remotes:
             GitRemotesView(root: root, branch: model.git.statuses[root].flatMap { $0.branch == "(detached)" ? nil : $0.branch })
         case .compare(let reference): GitCompareView(root: root, reference: reference)
+        case .merge(let source): GitMergeSheet(root: root, source: source)
         case .shortcuts: GitShortcutsView()
         case .fileHistory(let path): GitFileHistoryView(root: root, path: path)
         case .clone: EmptyView()

@@ -36,6 +36,14 @@ final class SampleGit: CommandRunning, Sendable {
         var working: [String: String] = [:]
         /// Caminhos que a versão recebida excluiu.
         var deletedByIncoming: Set<String> = []
+        /// Pastas do repositório, a principal primeiro. A da raiz usa `branch`.
+        var worktrees: [(path: String, branch: String)] = []
+        /// Alterações sem commit nas outras worktrees.
+        var worktreeFiles: [String: [File]] = [:]
+        /// Commits de cada branch que faltam na main.
+        var commitsAhead: [String: Int] = [:]
+        /// O merge para em conflito neste arquivo.
+        var mergeConflict: String?
     }
 
     let state: OSAllocatedUnfairLock<State>
@@ -75,7 +83,8 @@ final class SampleGit: CommandRunning, Sendable {
 
     /// Comandos que mudam algo, sem as opções gerais.
     var actions: [[String]] {
-        let reads: Set<String> = ["status", "rev-parse", "diff", "log", "stash list", "for-each-ref", "ls-files", "remote", "show", "blame", "merge-file", "diff-tree"]
+        let reads: Set<String> = ["status", "rev-parse", "diff", "log", "stash list", "for-each-ref", "ls-files", "remote", "show", "blame", "merge-file", "diff-tree",
+                                  "rev-list", "merge-tree", "symbolic-ref", "worktree list"]
         return commands.filter { command in
             !reads.contains(command[0]) && !reads.contains(command.prefix(2).joined(separator: " "))
         }
@@ -93,6 +102,14 @@ final class SampleGit: CommandRunning, Sendable {
                 let merging = state.isMerging && command.contains("MERGE_HEAD") && workingDirectory == Self.root
                 return CommandResult(exitCode: merging || (command.contains("HEAD") && workingDirectory == Self.root) ? 0 : 1, stdout: "", stderr: "")
             }
+            if command[0] == "merge-tree" {
+                return CommandResult(exitCode: state.mergeConflict == nil ? 0 : 1, stdout: "0a1b\u{0}" + (state.mergeConflict.map { $0 + "\u{0}" } ?? ""), stderr: "")
+            }
+            if command[0] == "merge", let path = state.mergeConflict {
+                state.files = [File(path: path, state: "UU")]
+                state.isMerging = true
+                return CommandResult(exitCode: 1, stdout: "", stderr: "")
+            }
             if command[0] == "merge-file" { return CommandResult(exitCode: 2, stdout: Self.conflictWorking, stderr: "") }
             if command[0] == "show", let stage = command.last, stage.hasPrefix(":") {
                 if stage.hasPrefix(":3:"), state.deletedByIncoming.contains(String(stage.dropFirst(3))) {
@@ -105,11 +122,25 @@ final class SampleGit: CommandRunning, Sendable {
         }
     }
 
+    /// Fixo durante a execução: num repositório, reler um commit não muda a data dele.
+    private static let now = Date.now.timeIntervalSince1970
+
     private static func reply(_ command: [String], at directory: String, _ state: inout State) -> String {
-        let now = Date.now.timeIntervalSince1970
         func seconds(_ ago: Int) -> String { String(Int(now) - ago) }
         switch command[0] {
         case "rev-parse": return directory + "\n"
+        case "status" where state.worktrees.contains { $0.path == directory } && directory != root:
+            let branch = state.worktrees.first { $0.path == directory }?.branch ?? ""
+            return "# branch.head \(branch)\u{0}" + (state.worktreeFiles[directory] ?? []).map { "? \($0.path)\u{0}" }.joined()
+        case "worktree" where command.dropFirst().first == "list":
+            return state.worktrees.map { "worktree \($0.path)\u{0}branch refs/heads/\($0.path == root ? state.branch : $0.branch)\u{0}\u{0}" }.joined()
+        case "worktree" where command.dropFirst().first == "remove":
+            state.worktrees.removeAll { $0.path == command.last }
+        case "rev-list":
+            let source = command.first { $0.contains("..") }?.components(separatedBy: "..refs/heads/").last ?? ""
+            return "\(state.commitsAhead[source, default: 0])\n"
+        case "for-each-ref" where command.contains { $0.contains("ahead-behind") }:
+            return state.commitsAhead.map { "refs/heads/\($0.key)\u{0}\($0.value) 0\n" }.joined()
         case "status":
             guard directory == root else { return "# branch.head main\u{0}1 .M N... 100644 100644 100644 a b Package.swift\u{0}" }
             return status(state)
@@ -144,6 +175,11 @@ final class SampleGit: CommandRunning, Sendable {
         case "remote": return state.remotes.map { $0 + "\n" }.joined()
         case "ls-files": return "i/lf    w/lf    attr/  \tarquivo\n"
         case "log" where command.contains("-1"): return "a4f91c2d00\u{0}\(state.message)\n"
+        case "log" where command.contains { $0.contains("..refs/heads/") }:
+            let source = command.first { $0.contains("..") }?.components(separatedBy: "..refs/heads/").last ?? ""
+            return history.filter(\.isCurrent).prefix(state.commitsAhead[source, default: 0]).map {
+                "\($0.id)\u{0}\($0.parents)\u{0}\($0.references)\u{0}\($0.author)\u{0}\(seconds($0.ago))\u{0}\($0.subject)\u{0}"
+            }.joined()
         case "log":
             return history.filter { command.contains("--branches") || $0.isCurrent }.map {
                 "\($0.id)\u{0}\($0.parents)\u{0}\($0.references)\u{0}\($0.author)\u{0}\(seconds($0.ago))\u{0}\($0.subject)\u{0}"

@@ -194,6 +194,7 @@ final class AppModel {
         self.references = Self.makeReferences(composition: composition, connectors: connectors, workspace: workspace, gitHub: gitHub)
         self.azureReferences = Self.makeAzureReferences(composition: composition, connectors: connectors)
         composition.git.isCheckoutBusy = { [weak workspace] root in workspace?.isCheckoutBusy(root) ?? false }
+        composition.git.isUsedBySession = { [weak workspace] folder in workspace?.isUsedBySession(folder) ?? false }
         // Testes de interface usam uma pasta pessoal temporária e vazia: nada das CLIs reais é lido.
         let toolsHome = options.uiTesting
             ? FileManager.default.temporaryDirectory.appendingPathComponent("mw-ui-home-\(UUID().uuidString)")

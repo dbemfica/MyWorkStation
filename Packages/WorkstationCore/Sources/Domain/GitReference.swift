@@ -38,6 +38,8 @@ public enum GitReferenceAction: Sendable {
     case createTag(String)
     case checkoutTag(String)
     case merge(GitReference)
+    /// Merge que sempre cria um commit, mesmo quando bastaria avançar a branch.
+    case mergeCommit(GitReference)
     case rebase(GitReference)
     case cherryPick(GitCommit)
 }

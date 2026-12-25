@@ -419,6 +419,17 @@ public final class SessionWorkspaceController {
         }
     }
 
+    /// Alguma sessão, mesmo parada, trabalha nesta pasta ou dentro dela.
+    public func isUsedBySession(_ directory: String) -> Bool {
+        let target = URL(fileURLWithPath: directory).standardizedFileURL.path
+        return sessions.sessions.contains { session in
+            [session.workingDirectory, session.worktree?.path].compactMap { $0 }.contains {
+                let path = URL(fileURLWithPath: $0).standardizedFileURL.path
+                return path == target || path.hasPrefix(target + "/")
+            }
+        }
+    }
+
     // MARK: Commit, envio e PR
 
     public func commit(_ id: SessionID, message: String) async throws {

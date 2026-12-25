@@ -100,6 +100,10 @@ struct GitWorkspace: View {
                 if let first {
                     Button("Abrir primeira alteração") { Task { await git.select(first, at: root) } }.buttonStyle(WSButtonStyle(variant: .primary))
                 }
+                if first == nil, let offer = git.mergeOffer(at: root) {
+                    Button(offer.actionLabel, systemImage: "arrow.triangle.merge") { git.screen.sheet = .merge(source: offer.source) }
+                        .buttonStyle(WSButtonStyle(variant: .primary))
+                }
                 Button("Trocar branch", systemImage: "arrow.triangle.branch") { git.screen.sheet = .branches }.buttonStyle(WSButtonStyle())
             }
         } else if git.repository == nil, !git.isLoading {
