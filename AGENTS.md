@@ -15,6 +15,49 @@
 - Ao concluir as alterações e as verificações, resuma o resultado e pergunte ao usuário se prefere abrir um pull request (PR) ou fazer o merge na branch `main` local.
 - Aguarde a escolha explícita do usuário antes de abrir o PR ou fazer o merge.
 
+## Segurança e dados sensíveis
+
+O repositório é público: tudo que entra num commit enviado deve ser tratado como exposto para sempre, mesmo que seja apagado depois. Estas regras valem para código, testes, documentação, imagens, mensagens de commit, issues e pull requests.
+
+### O que nunca entra no repositório
+
+- Chaves, tokens, PATs, senhas, certificados, perfis de assinatura e arquivos `.env`, nem em exemplos, comentários ou código desativado.
+- Dados reais de pessoas, empresas ou clientes: e-mails, organizações, projetos, repositórios privados, IPs, hosts internos e caminhos pessoais, como a pasta de usuário do Mac.
+- Estado do app (`state.json`, `dashboard.json`, anexos), logs, `build/` e capturas de tela com conteúdo real.
+- Em testes e amostras, use valores claramente fictícios, como `pessoa@exemplo.test` e `https://dev.azure.com/exemplo`. Nunca copie uma resposta real de um serviço para `Fixtures/` sem trocar todos os dados.
+
+### Credenciais no código
+
+- Uma credencial informada pela pessoa fica só no Keychain, por meio do `SecretStore`, e vinculada ao destino a que pertence. O PAT do Azure DevOps usa a URL da organização como conta: trocar de organização nunca o envia a outra.
+- Credencial nunca vai para preferências, estado salvo, cache, logs, mensagens de erro, URLs ou argumentos de processo. Na tela, use `SecretField`, que não mostra o valor salvo.
+- Requisições com credencial usam HTTPS, o cabeçalho `Authorization` e `URLSessionHTTPClient.isolated()`, que não segue redirecionamentos nem grava cookies ou cache. Valide o endereço antes de enviar.
+- Processos filhos recebem o ambiente filtrado por `EnvironmentSanitizer`. Textos de erro ou diagnóstico vindos de fora passam por `DiagnosticRedactor`.
+- Um novo formato de credencial entra no `DiagnosticRedactor` e, se a regra padrão do Gitleaks não o reconhecer, em `.gitleaks.toml` e `scripts/check-release.py`. Uma nova variável de ambiente sensível entra no `EnvironmentSanitizer`.
+- Toda integração que guarda ou envia credencial precisa de testes que provem que ela não aparece no estado salvo, em erros nem em outro destino. Siga `ConnectorSecretTests`, `AzureDevOpsSecretTests` e `PublicationPrivacyTests`.
+
+### Antes de cada commit e envio
+
+- Confirme que `git config core.hooksPath` responde `scripts/hooks`. Se não, rode `scripts/install-hooks.sh`. O hook `pre-commit` barra segredos reconhecidos e arquivos protegidos.
+- Confira o autor com `git var GIT_AUTHOR_IDENT`. Não use e-mail de trabalho: ele fica público no histórico.
+- Leia `git diff --cached`. As ferramentas não reconhecem nomes de empresas, projetos ou pessoas.
+- Não use `git commit --no-verify` nem `git add -f` em arquivo ignorado.
+- Não enfraqueça `.gitignore`, `.gitleaks.toml`, os hooks, `scripts/check-release.py` nem `.github/workflows/security.yml` para fazer uma verificação passar. Uma exceção nova exige autorização explícita do usuário e deve se limitar a um valor fictício em um arquivo.
+- Ao mexer nessas proteções, rode `python3 scripts/test-publication.py`, `python3 scripts/test-protected-files.py` e `python3 scripts/test-repository.py`.
+
+### Distribuição e GitHub Actions
+
+- Publique o app somente a partir de `scripts/build-release.sh` e `scripts/package-dmg.sh`, que recusam caminhos locais e credenciais. Não distribua compilações antigas ou de Debug.
+- Nos fluxos, leia segredos só de `secrets`, na etapa que precisa deles, e nunca os imprima. Mantenha as permissões mínimas e as actions fixadas pelo SHA do commit. Não execute código de pull requests de terceiros com acesso a segredos.
+
+### Se algo vazar
+
+1. Pare e avise o usuário, sem repetir o valor na conversa, em logs ou em issues.
+2. Peça a revogação da credencial no provedor **antes** de limpar o repositório. Apagar o arquivo ou reescrever o histórico não desfaz a exposição.
+3. Só reescreva o histórico ou force um envio com autorização explícita do usuário.
+4. Corrija a causa e acrescente um teste ou uma regra que barre a repetição.
+
+Vulnerabilidades são relatadas pelo canal privado descrito em [SECURITY.md](SECURITY.md), nunca em issue pública com detalhes.
+
 ## Estrutura do projeto
 
 O My Workstation é um app nativo para macOS 26, escrito em Swift 6 com SwiftUI e apoio de AppKit. O `project.yml` define o projeto Xcode via XcodeGen e referencia o pacote local `Packages/WorkstationCore`.
