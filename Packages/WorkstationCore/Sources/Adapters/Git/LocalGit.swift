@@ -131,7 +131,7 @@ public struct LocalGit: LocalGitPort {
     }
 
     /// Totais por caminho, na saída de `--numstat -z`.
-    private static func numstat(_ output: String) -> [String: GitLineTotals] {
+    private static func numstat(_ output: String, includingBinaries: Bool = false) -> [String: GitLineTotals] {
         var records = output.split(separator: "\0", omittingEmptySubsequences: false).makeIterator()
         var totals: [String: GitLineTotals] = [:]
         while let record = records.next(), !record.isEmpty {
@@ -144,7 +144,10 @@ public struct LocalGit: LocalGitPort {
                 path = target
             }
             // Binários trazem "-" no lugar dos números.
-            guard let added = Int(fields[0]), let removed = Int(fields[1]) else { continue }
+            guard let added = Int(fields[0]), let removed = Int(fields[1]) else {
+                if includingBinaries { totals[String(path)] = GitLineTotals(added: 0, removed: 0) }
+                continue
+            }
             totals[String(path)] = GitLineTotals(added: added, removed: removed)
         }
         return totals
@@ -414,6 +417,9 @@ public struct LocalGit: LocalGitPort {
         case .createTag(let name): arguments = ["tag", "--no-sign", "--", name]
         case .checkoutTag(let name): arguments = ["switch", "--detach", "--", "refs/tags/" + name]
         case .merge(let reference): arguments = ["merge", "--no-edit", "--", reference.id]
+        case .mergeCommit(let reference): arguments =
+            // Sem `-m`, a mensagem traria o nome completo, `refs/heads/…`.
+            ["merge", "--no-ff", "-m", "Merge branch '\(reference.name)'", "--", reference.id]
         case .rebase(let reference): arguments = ["rebase", "--", reference.id]
         case .cherryPick(let commit): arguments = ["cherry-pick"] + Self.mainline(commit) + ["--", commit.id]
         }
@@ -427,7 +433,7 @@ public struct LocalGit: LocalGitPort {
     public func log(allBranches: Bool, at directory: String) async throws -> [GitRevision] {
         // Sem `--all`: ele traria também os pontos de restauração que o app guarda em `refs/myworkstation`.
         let sources = allBranches ? ["--branches", "--remotes", "--tags"] : []
-        let options = ["--topo-order", "-n", "100", "-z", "--decorate=full", "--format=%H%x00%P%x00%D%x00%an%x00%ct%x00%s", "--"]
+        let options = Self.revisionOptions
         let output: String
         do { output = try await run(["log"] + sources + ["HEAD"] + options, at: directory) }
         catch LocalGitError.failed {
@@ -437,11 +443,50 @@ public struct LocalGit: LocalGitPort {
             guard allBranches else { return [] }
             output = try await run(["log"] + sources + options, at: directory)
         }
+        return Self.revisions(output)
+    }
+
+    private static let revisionOptions = ["--topo-order", "-n", "100", "-z", "--decorate=full",
+                                          "--format=%H%x00%P%x00%D%x00%an%x00%ct%x00%s", "--"]
+
+    private static func revisions(_ output: String) -> [GitRevision] {
         let values = output.split(separator: "\0", omittingEmptySubsequences: false)
         return stride(from: 0, to: max(0, values.count - 5), by: 6).map { index in
             GitRevision(commit: GitCommit(id: String(values[index]), parents: values[index + 1].split(separator: " ").map(String.init),
                                           references: String(values[index + 2]), subject: String(values[index + 5])),
                         author: String(values[index + 3]), date: Date(timeIntervalSince1970: Double(values[index + 4]) ?? 0))
+        }
+    }
+
+    public func commitsAhead(of base: String, at directory: String) async throws -> [String: Int] {
+        let output = try await run(["for-each-ref", "--format=%(refname)%00%(ahead-behind:refs/heads/\(base))", "refs/heads"], at: directory)
+        return output.split(separator: "\n").reduce(into: [:]) { counts, line in
+            let fields = line.split(separator: "\0", maxSplits: 1)
+            guard fields.count == 2, let ahead = fields[1].split(separator: " ").first.flatMap({ Int($0) }) else { return }
+            counts[String(fields[0].dropFirst("refs/heads/".count))] = ahead
+        }
+    }
+
+    public func mergePreview(source: String, into destination: String, at directory: String) async throws -> GitMergePreview {
+        let from = "refs/heads/" + source, to = "refs/heads/" + destination
+        async let count = run(["rev-list", "--count", to + ".." + from, "--"], at: directory)
+        async let commits = run(["log", to + ".." + from] + Self.revisionOptions, at: directory)
+        async let totals = run(["diff", "--numstat", "-z", "-M", "--end-of-options", to + "..." + from, "--"], at: directory)
+        async let forecast = mergeForecast(from, into: to, at: directory)
+        return try await GitMergePreview(commitCount: Int(count.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0,
+                                         commits: Self.revisions(commits), totals: Self.numstat(totals, includingBinaries: true),
+                                         forecast: forecast)
+    }
+
+    /// `merge-tree` faz o merge só no banco de objetos: a pasta e as branches ficam como estão.
+    private func mergeForecast(_ source: String, into destination: String, at directory: String) async throws -> GitMergeForecast {
+        let result = try await runner.run("/usr/bin/git", ["merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", destination, source],
+                                          workingDirectory: directory, timeout: 60)
+        try Task.checkCancellation()
+        switch result.exitCode {
+        case 0: return .clean
+        case 1: return .conflicts(result.stdout.split(separator: "\0").dropFirst().map(String.init))
+        default: return .unknown
         }
     }
 

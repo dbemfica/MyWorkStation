@@ -11,6 +11,9 @@ struct GitPanelDetails: Equatable {
     var stashDates: [String: Date] = [:]
     var head: GitHead?
     var lastFetch: Date?
+    /// Branch que recebe o trabalho e quantos commits de cada branch faltam nela.
+    var mergeDestination: String?
+    var commitsAhead: [String: Int] = [:]
 }
 
 @MainActor
@@ -46,6 +49,9 @@ final class GitController {
 
     /// Uma sessão de agente trabalha nesta pasta (trocar de branch mudaria os arquivos dela).
     var isCheckoutBusy: (String) -> Bool = { _ in false }
+
+    /// Alguma sessão do app, mesmo parada, usa esta pasta.
+    @ObservationIgnored var isUsedBySession: (String) -> Bool = { _ in false }
 
     /// Aviso curto no canto da tela.
     @ObservationIgnored var notify: (String, Tone) -> Void = { _, _ in }
@@ -281,12 +287,17 @@ final class GitController {
     func removeWorktree(_ path: String, at root: String) async {
         await mutate(root) {
             try await git.removeWorktree(path, at: root)
-            for key in Array(rootsByWorkspace.keys) {
-                rootsByWorkspace[key]?.removeAll { $0 == path }
-                if repositoryByWorkspace[key] == path { repositoryByWorkspace[key] = rootsByWorkspace[key]?.first }
-            }
-            statuses[path] = nil
+            forget(path)
         }
+    }
+
+    /// A pasta deixou de existir: sai das listas de todas as áreas de trabalho.
+    private func forget(_ path: String) {
+        for key in Array(rootsByWorkspace.keys) {
+            rootsByWorkspace[key]?.removeAll { $0 == path }
+            if repositoryByWorkspace[key] == path { repositoryByWorkspace[key] = rootsByWorkspace[key]?.first }
+        }
+        statuses[path] = nil
     }
 
     func finish(_ operation: GitOperation, abort: Bool, at root: String) async {
@@ -334,11 +345,128 @@ final class GitController {
 
     func updateReference(_ action: GitReferenceAction, at root: String) async {
         switch action {
-        case .switchBranch, .createAndSwitch, .track, .checkoutTag, .merge, .rebase, .cherryPick:
+        case .switchBranch, .createAndSwitch, .track, .checkoutTag, .merge, .mergeCommit, .rebase, .cherryPick:
             if isBlockedByAgent(root) { return }
         case .createBranch, .renameBranch, .deleteBranch, .createTag: break
         }
         await mutate(root) { try await git.updateReference(action, at: root) }
+    }
+
+    // MARK: - Merge em outra branch
+
+    /// O que a branch atual tem para levar; `nil` sem nada a oferecer.
+    func mergeOffer(at root: String) -> GitMergeOffer? {
+        guard let source = statuses[root]?.branch, let details = details[root], let destination = details.mergeDestination,
+              source != destination, let commits = details.commitsAhead[source], commits > 0,
+              root != repository || activeOperation == nil else { return nil }
+        return GitMergeOffer(source: source, destination: destination, commits: commits)
+    }
+
+    func worktreeEntries(at root: String) async throws -> [GitWorktreeEntry] {
+        let worktrees = try await git.worktrees(at: root)
+        let target = await mergeTarget(at: root)
+        var entries: [GitWorktreeEntry] = []
+        for worktree in worktrees {
+            // Uma pasta apagada fora do app continua na lista do Git, sem status.
+            let status = try? await git.backgroundStatus(at: worktree.path)
+            entries.append(GitWorktreeEntry(worktree: worktree, destination: target.destination,
+                                            commits: worktree.branch.flatMap { target.ahead[$0] }, pending: status?.changedPathCount ?? 0))
+        }
+        return entries
+    }
+
+    private func mergeTarget(at root: String) async -> (destination: String?, ahead: [String: Int]) {
+        async let standard = git.defaultBranch(at: root)
+        guard let references = try? await git.references(at: root) else { return (nil, [:]) }
+        let branches = references.filter { $0.kind == .branch }.map(\.name)
+        guard let destination = GitMergePlan.destination(default: (try? await standard) ?? nil, among: branches) else { return (nil, [:]) }
+        return (destination, (try? await git.commitsAhead(of: destination, at: root)) ?? [:])
+    }
+
+    /// Lê o que o merge faria e o que o impede agora.
+    func reviewMerge(_ source: String, into destination: String, at root: String) async throws -> GitMergeReview {
+        let worktrees = try await git.worktrees(at: root)
+        guard let plan = GitMergePlan(source: source, destination: destination, worktrees: worktrees) else { throw LocalGitError.failed }
+        async let preview = git.mergePreview(source: source, into: destination, at: root)
+        async let folderStatus = git.status(at: plan.folder)
+        async let operation = git.operation(at: plan.folder)
+        async let standard = git.defaultBranch(at: root)
+        let status = try await folderStatus
+        var origin: GitStatus?
+        if plan.runsInSourceFolder { origin = status }
+        else if let path = plan.sourceFolder { origin = try? await git.status(at: path) }
+        let tracked = Set(status.changes.filter { $0.code != "?" }.map(\.path)).count
+        let main = GitMergePlan.destination(default: try await standard, among: worktrees.compactMap(\.branch) + [source, destination])
+        return try await GitMergeReview(
+            plan: plan, preview: preview,
+            folder: .init(changes: tracked, operation: operation, isAgentWorking: isCheckoutBusy(plan.folder)),
+            pendingInSource: origin?.changedPathCount ?? 0, sessionUsesSource: plan.sourceFolder.map(isUsedBySession) ?? false,
+            defaultBranch: main)
+    }
+
+    /// Executa o merge que a pessoa revisou. Se algo mudou desde então, nada roda.
+    func merge(_ review: GitMergeReview, pushing: Bool = false, cleaning: Bool = false) async -> GitMergeOutcome {
+        guard let root = repository else { return .failed }
+        let plan = review.plan, key = workspace
+        let folders = Set([root, plan.folder] + [plan.sourceFolder].compactMap { $0 })
+        guard folders.isDisjoint(with: busy) else { return .stale }
+        busy.formUnion(folders)
+        defer { busy.subtract(folders) }
+        guard let current = try? await reviewMerge(plan.source, into: plan.destination, at: root),
+              current == review, current.canMerge else { return .stale }
+
+        var failure: String?
+        do {
+            if plan.switchesBranch { try await git.updateReference(.switchBranch(plan.destination), at: plan.folder) }
+            try await git.updateReference(.mergeCommit(GitReference(name: plan.source, kind: .branch)), at: plan.folder)
+        } catch { failure = error.localizedDescription }
+
+        if let failure {
+            let stopped = (try? await git.operation(at: plan.folder)) == .merge
+            // Sem merge em andamento, a pasta volta para onde estava.
+            if !stopped, plan.switchesBranch, let previous = plan.folderBranch {
+                try? await git.updateReference(.switchBranch(previous), at: plan.folder)
+            }
+            guard key == workspace else { return stopped ? .conflicts : .failed }
+            if stopped { await open(plan.folder) } else { await refresh() }
+            guard key == workspace else { return stopped ? .conflicts : .failed }
+            if stopped, let first = statuses[plan.folder]?.changes.first(where: { $0.group == .conflict }) {
+                await select(first, at: plan.folder)
+                notify("O merge parou em conflitos. Resolva-os e use Continuar.", .warning)
+                return .conflicts
+            }
+            error = failure
+            return .failed
+        }
+
+        // A partir daqui o merge está feito: uma falha é só do passo seguinte.
+        if key == workspace { await open(plan.folder) }
+        var step = "o envio ao remoto"
+        do {
+            if pushing {
+                if statuses[plan.folder]?.upstream == nil { try await publishBranch(plan.folder) }
+                else { try await git.updateRemote(.push, at: plan.folder) }
+            }
+            if cleaning {
+                if case .worktreeAndBranch(let path) = current.cleanup {
+                    step = "a remoção da worktree"
+                    try await git.removeWorktree(path, at: plan.folder)
+                    forget(path)
+                }
+                switch current.cleanup {
+                case .worktreeAndBranch, .branch:
+                    step = "a exclusão da branch"
+                    try await git.updateReference(.deleteBranch(plan.source), at: plan.folder)
+                case .blockedByChanges, .blockedBySession, nil: break
+                }
+            }
+        } catch { failure = "\(plan.source) foi mesclada na \(plan.destination), mas \(step) falhou. \(error.localizedDescription)" }
+        guard key == workspace else { return .merged }
+        if pushing || cleaning { await refresh() }
+        guard key == workspace else { return .merged }
+        if let failure { error = failure }
+        else { notify("\(plan.source) mesclada na \(plan.destination)\(pushing ? " e enviada" : "").", .good) }
+        return .merged
     }
 
     func log(at root: String) async throws -> [GitRevision] {
@@ -551,10 +679,12 @@ final class GitController {
             async let dates = git.stashDates(at: root)
             async let head = git.head(at: root)
             async let lastFetch = git.lastFetch(at: root)
+            async let target = mergeTarget(at: root)
             updated.stashes = (try? await stashes) ?? []
             updated.stashDates = (try? await dates) ?? [:]
             updated.head = try? await head
             updated.lastFetch = await lastFetch
+            (updated.mergeDestination, updated.commitsAhead) = await target
         }
         guard id == detailsID, !Task.isCancelled, details[root] != updated else { return }
         details[root] = updated
@@ -600,6 +730,34 @@ final class GitController {
         }
     }
 }
+
+/// Commits da branch atual que podem ir para a principal.
+struct GitMergeOffer: Equatable {
+    let source: String
+    let destination: String
+    let commits: Int
+}
+
+struct GitWorktreeEntry: Identifiable, Equatable {
+    let path: String
+    let branch: String?
+    /// Branch que recebe o trabalho e commits que faltam nela; `nil` quando não dá para saber.
+    let destination: String?
+    let commits: Int?
+    let pending: Int
+    var id: String { path }
+
+    init(worktree: GitWorktree, destination: String?, commits: Int?, pending: Int) {
+        path = worktree.path
+        branch = worktree.branch
+        self.destination = destination
+        self.commits = commits
+        self.pending = pending
+    }
+}
+
+/// `stale`: a situação mudou depois da revisão e nada foi executado.
+enum GitMergeOutcome { case merged, conflicts, stale, failed }
 
 enum GitPanelError: LocalizedError {
     case noRemote, chooseRemote, detachedHead

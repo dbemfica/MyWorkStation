@@ -23,6 +23,12 @@ struct GitStatusBar: View {
                 }
                 .disabled(git.busy.contains(root) || git.activeOperation != nil)
             }
+            if let offer = git.mergeOffer(at: root) {
+                item("arrow.triangle.merge", "\(offer.commits) para a \(offer.destination)", help: offer.actionLabel, color: Palette.accent) {
+                    git.screen.sheet = .merge(source: offer.source)
+                }
+                .disabled(git.busy.contains(root))
+            }
             if let first = conflicts.first {
                 item("exclamationmark.triangle", conflicts.count == 1 ? "1 conflito" : "\(conflicts.count) conflitos",
                      help: "Ir para o primeiro conflito", color: Palette.error) { Task { await git.select(first, at: root) } }

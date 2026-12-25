@@ -94,6 +94,7 @@ enum GitSheet: Identifiable {
     case branches, newStash, clone
     case stashes, worktrees, remotes
     case compare(GitReference)
+    case merge(source: String)
     case shortcuts
     case fileHistory(path: String)
 
@@ -106,6 +107,7 @@ enum GitSheet: Identifiable {
         case .worktrees: "worktrees"
         case .remotes: "remotes"
         case .compare(let reference): "compare:" + reference.id
+        case .merge(let source): "merge:" + source
         case .shortcuts: "shortcuts"
         case .fileHistory(let path): "history:" + path
         }

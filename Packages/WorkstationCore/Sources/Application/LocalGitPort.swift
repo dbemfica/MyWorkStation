@@ -34,6 +34,11 @@ public protocol LocalGitPort: Sendable {
     /// `nil` resolve removendo o arquivo.
     func resolve(_ change: GitChange, original: String?, with result: String?, at directory: String) async throws
     func references(at directory: String) async throws -> [GitReference]
+    func defaultBranch(at directory: String) async throws -> String?
+    /// Commits de cada branch local que ainda não estão em `base`.
+    func commitsAhead(of base: String, at directory: String) async throws -> [String: Int]
+    /// Simula o merge, sem mudar arquivos nem branches.
+    func mergePreview(source: String, into destination: String, at directory: String) async throws -> GitMergePreview
     func updateReference(_ action: GitReferenceAction, at directory: String) async throws
     /// Commits do grafo: todas as branches, remotas e tags, ou só a branch atual.
     func log(allBranches: Bool, at directory: String) async throws -> [GitRevision]

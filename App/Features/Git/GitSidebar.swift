@@ -17,6 +17,7 @@ struct GitSidebar: View {
             repositoryBar
             if let root = git.repository {
                 GitCommitBox(root: root)
+                GitMergeCard(root: root)
                 Divider().overlay(Palette.separator)
                 if let status = git.statuses[root] { GitFilterBar(status: status) }
                 GitSections(root: root)
@@ -170,6 +171,10 @@ struct GitActionsMenu: View {
             Button("Fetch") { Task { await git.fetch(root) } }
             Button("Remotos…") { screen.sheet = .remotes }
             Divider()
+            if let source = status?.branch, !isDetached {
+                Button(git.mergeOffer(at: root)?.actionLabel ?? "Merge em outra branch…") { screen.sheet = .merge(source: source) }
+                    .disabled(git.activeOperation != nil)
+            }
             Button("Branches…") { screen.sheet = .branches }
             Button("Worktrees…") { screen.sheet = .worktrees }
             Divider()
