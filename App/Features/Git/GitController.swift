@@ -13,6 +13,14 @@ struct GitPanelDetails: Equatable {
     var lastFetch: Date?
 }
 
+/// Repositório ou worktree onde está o trabalho de uma sessão.
+struct GitLocation: Equatable {
+    let root: String
+    let status: GitStatus
+    /// Não é a pasta principal do repositório.
+    let isWorktree: Bool
+}
+
 @MainActor
 @Observable
 final class GitController {
@@ -30,6 +38,7 @@ final class GitController {
     private var openID = UUID()
     private var diffID = UUID()
     private var detailsID = UUID()
+    @ObservationIgnored private var revealID = UUID()
 
     private(set) var statuses: [String: GitStatus] = [:]
     private(set) var busy: Set<String> = []
@@ -117,6 +126,46 @@ final class GitController {
         } catch {
             if id == openID, !Task.isCancelled { self.error = error.localizedDescription }
         }
+    }
+
+    /// Entre os repositórios de `project` e as worktrees deles, a pasta dos arquivos editados; sem edição, a de `base`.
+    /// `nil` quando a pasta não tem repositório.
+    func locate(in project: String, base: String, edited: [String]) async throws -> GitLocation? {
+        let roots = try await git.discover(in: project)
+        var folders = roots
+        var linked: Set<String> = []
+        for root in roots {
+            // O Git lista a pasta principal primeiro.
+            let worktrees = ((try? await git.worktrees(at: root)) ?? []).map(\.path)
+            linked.formUnion(worktrees.dropFirst())
+            folders += worktrees.filter { !folders.contains($0) }
+        }
+        var failure: (any Error)?
+        while let folder = SessionGitFolder.choose(from: folders, edited: edited, base: base) {
+            do {
+                return GitLocation(root: folder, status: try await git.backgroundStatus(at: folder), isWorktree: linked.contains(folder))
+            } catch {
+                try Task.checkCancellation()
+                // Uma worktree apagada do disco continua na lista do Git: tenta a próxima pasta.
+                failure = failure ?? error
+                folders.removeAll { $0 == folder }
+            }
+        }
+        if let failure { throw failure }
+        return nil
+    }
+
+    /// Mostra o projeto com a pasta da sessão selecionada. De dois pedidos seguidos, vale o último.
+    func reveal(in project: String, base: String, edited: [String]) async {
+        let id = UUID()
+        revealID = id
+        let location = try? await locate(in: project, base: base, edited: edited)
+        guard id == revealID else { return }
+        // Sem repositório, `setWorkspace` mostra o motivo na tela.
+        await setWorkspace(project)
+        guard let location, id == revealID, project == workspace else { return }
+        if repository != location.root { screen.resetFilters() }
+        await open(location.root)
     }
 
     func initialize(_ directory: String) async {

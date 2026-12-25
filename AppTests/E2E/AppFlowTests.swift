@@ -179,19 +179,21 @@ struct AppFlowTests {
         }
     }
 
-    /// O rótulo do card e a lixeira transparente só existem na view montada. O aparecer com o cursor fica de fora:
-    /// exigiria mover o mouse.
-    @Test("card da sessão mostra a aprovação pendente, e a lixeira segue acessível e pede confirmação")
-    func sessionCardShowsStatusAndKeepsTheTrashReachable() async throws {
+    /// O rótulo do card e as ações dele só existem na view montada. O menu de contexto fica de fora: abriria uma janela.
+    @Test("card da sessão mostra a aprovação pendente, não tem lixeira, e excluir pede confirmação")
+    func sessionCardShowsStatusAndDeletesWithConfirmation() async throws {
         try await HeadlessApp.run { app in
             try await app.connect("Agente simulado")
             try await app.press("Agentes")
             try await app.type("aprovar tarefa")
             try await app.key(.enter)
-            try await app.wait("aprovação no card") {
+            let card = try await app.wait("aprovação no card") {
                 app.first { $0.isButton && $0.label.hasPrefix("aprovar tarefa,") && $0.label.contains("Aprovação") }
             }
-            try await app.press("Excluir sessão aprovar tarefa")
+            #expect(app.button("Excluir sessão aprovar tarefa") == nil)
+            #expect(Set(card.actions.map(\.name)) == ["Detalhes da sessão", "Excluir sessão"])
+            let delete = try #require(card.actions.first { $0.name == "Excluir sessão" })
+            #expect(delete.handler?() == true)
             #expect(app.model.sessionToDelete?.title == "aprovar tarefa")
             #expect(app.model.sessions.sessions.contains { $0.title == "aprovar tarefa" })
             app.model.sessionToDelete = nil

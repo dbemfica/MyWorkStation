@@ -129,10 +129,13 @@ struct SessionsSidebar: View {
                         model.sessions.selectedSessionID = session.id
                         model.connectors.navigate(to: .agents)
                         model.scheduleSave()
-                    },
-                    onDelete: { model.sessionToDelete = session }
+                    }
                 )
                 .contextMenu {
+                    Button("Detalhes da sessão…") { model.showDetails(of: session.id) }
+                    Button("Ver no Git") { Task { await model.openGit(for: session.id) } }
+                        .disabled(!model.canOpenGit(session))
+                    Divider()
                     Button("Abrir ao lado") { model.openBeside(session.id) }
                         .disabled(model.sessions.selectedSessionID == session.id)
                     Button("Abrir em nova janela") { openWindow(id: "session", value: session.id) }
@@ -147,6 +150,12 @@ struct SessionsSidebar: View {
                     SessionOrganizationMenu(session: session)
                     Divider()
                     Button("Excluir sessão", role: .destructive) { model.sessionToDelete = session }
+                }
+                // As ações principais do menu, sem depender do botão direito.
+                .accessibilityActions {
+                    Button("Detalhes da sessão") { model.showDetails(of: session.id) }
+                    if model.canOpenGit(session) { Button("Ver no Git") { Task { await model.openGit(for: session.id) } } }
+                    Button("Excluir sessão") { model.sessionToDelete = session }
                 }
                 ForEach(session.subagents) { sub in
                     SubagentRow(subagent: sub) { subagentToShow = SubagentRef(session: session.id, subagent: sub.id) }
@@ -164,9 +173,7 @@ struct SessionRow: View {
     let isSelected: Bool
     var connection: SessionBadgeConnection?
     let onSelect: () -> Void
-    let onDelete: () -> Void
     @State private var hovering = false
-    @FocusState private var trashFocused: Bool
 
     private var status: SessionCardStatus? { projection?.cardStatus(now: Date(), connection: connection) }
     private var statusDescription: String { status?.label ?? session.status.label }
@@ -179,7 +186,7 @@ struct SessionRow: View {
                 HStack(spacing: Size.space2) {
                     Text(session.project).type(Typo.metadata).foregroundStyle(Palette.textSecondary).lineLimit(1)
                     Spacer(minLength: 0)
-                    if let status { SessionCardStatusView(status: status).opacity(showsTrash ? 0 : 1) }
+                    if let status { SessionCardStatusView(status: status) }
                 }
                 Text(session.title).type(Typo.bodyEmphasis).foregroundStyle(Palette.text).lineLimit(1)
                 HStack(spacing: Size.space2) {
@@ -201,19 +208,8 @@ struct SessionRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(session.title), \(agentName), \(session.project), \(statusDescription), \(reference.spoken)")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .overlay(alignment: .topTrailing) {
-            // A lixeira só aparece com o cursor sobre o card (ou com foco do teclado) e cobre o canto do status.
-            IconButton(symbol: "trash", label: "Excluir sessão \(session.title)", size: 24, tint: Palette.error, action: onDelete)
-                .focused($trashFocused)
-                // Opacidade 0 tiraria o botão da árvore de acessibilidade; 0,01 o mantém para teclado e VoiceOver.
-                .opacity(showsTrash ? 1 : 0.01)
-                .padding(.top, Size.space1)
-                .padding(.trailing, Size.space1)
-        }
         .onHover { hovering = $0 }
     }
-
-    private var showsTrash: Bool { hovering || trashFocused }
 
     private func referenceLabel(_ reference: SessionReferenceLine) -> some View {
         HStack(spacing: Size.space1) {

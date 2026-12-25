@@ -76,7 +76,6 @@ struct ConversationHeader: View {
     let session: AgentSession
     @State private var renaming = false
     @State private var newTitle = ""
-    @State private var showingDetails = false
 
     var body: some View {
         let _ = BodyCounter.hit("ConversationHeader")
@@ -104,11 +103,10 @@ struct ConversationHeader: View {
             IconButton(symbol: "sidebar.right", label: model.panels.state(for: session.id).isVisible ? "Ocultar painel lateral" : "Mostrar painel lateral",
                        size: Size.conversationControl) { model.toggleSidePanel() }
                 .accessibilityIdentifier("side-panel-toggle")
-            IconButton(symbol: "info.circle", label: "Detalhes da sessão", size: Size.conversationControl) { showingDetails.toggle() }
-                .popover(isPresented: $showingDetails, arrowEdge: .bottom) { SessionDetailsView(sessionID: session.id) }
+            IconButton(symbol: "info.circle", label: "Detalhes da sessão", size: Size.conversationControl) { model.showDetails(of: session.id) }
             Menu {
                 Button("Renomear…") { newTitle = session.title; renaming = true }
-                Button("Detalhes da sessão") { showingDetails = true }
+                Button("Detalhes da sessão…") { model.showDetails(of: session.id) }
                 if session.projectID == nil {
                     Button("Escolher pasta de trabalho…") { chooseFolder() }
                 }

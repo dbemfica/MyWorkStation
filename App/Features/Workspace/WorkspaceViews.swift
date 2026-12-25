@@ -5,6 +5,7 @@ import Application
 
 /// Folhas da Fase 5 abertas a partir da sessão.
 enum WorkspaceSheet: Identifiable {
+    case details(SessionID)
     case changes(SessionID, ChangeScope)
     case turnDiff(PatchFile)
     case commit(SessionID)
@@ -15,6 +16,7 @@ enum WorkspaceSheet: Identifiable {
 
     var id: String {
         switch self {
+        case .details(let id): "details-\(id)"
         case .changes(let id, let scope): "changes-\(id)-\(scope)"
         case .turnDiff(let file): "turn-diff-\(file.path)"
         case .commit(let id): "commit-\(id)"
@@ -761,6 +763,7 @@ struct WorkspaceSheetHost: ViewModifier {
     func body(content: Content) -> some View {
         content.sheet(item: Binding(get: { model.workspaceSheet }, set: { model.workspaceSheet = $0 })) { sheet in
             switch sheet {
+            case .details(let id): SessionDetailsSheet(sessionID: id)
             case .changes(let id, let scope): ChangesView(sessionID: id, scope: scope)
             case .turnDiff(let file): TurnDiffSheet(file: file)
             case .commit(let id): CommitSheet(sessionID: id)

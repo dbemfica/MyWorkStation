@@ -315,6 +315,11 @@ struct Element: CustomStringConvertible {
 
     func press() -> Bool { read(#selector(NSAccessibilityProtocol.accessibilityPerformPress)) { $0.accessibilityPerformPress() } ?? false }
 
+    /// Ações oferecidas pelo VoiceOver além de pressionar.
+    var actions: [NSAccessibilityCustomAction] {
+        read(#selector(NSAccessibilityProtocol.accessibilityCustomActions)) { $0.accessibilityCustomActions() } ?? []
+    }
+
     /// Todos os descendentes, incluindo o próprio elemento.
     var subtree: [Element] {
         var found: [Element] = []
