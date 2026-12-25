@@ -52,6 +52,8 @@ CONTRAST = {
         ("border", "surface"),
     ],
 }
+# A bolinha do projeto aparece no card, em qualquer estado dele, e nas folhas.
+PROJECT_COLOR_BACKGROUNDS = ("sidebar", "selection", "hover", "overlay")
 
 
 def swift_name(name):
@@ -91,6 +93,12 @@ def validate(tokens):
             ratio = contrast_ratio(colors[foreground], colors[background])
             if ratio < threshold:
                 raise ValueError(f"Contraste {foreground}/{background}: {ratio:.3f} < {threshold}")
+
+    for name in (name for name in colors if name.startswith("project-")):
+        for background in PROJECT_COLOR_BACKGROUNDS:
+            ratio = contrast_ratio(colors[name], colors[background])
+            if ratio < 3:
+                raise ValueError(f"Contraste {name}/{background}: {ratio:.3f} < 3")
 
     for name, style in tokens["typography"].items():
         if style["size"] <= 0 or style["lineHeight"] < style["size"] or style["weight"] not in WEIGHTS:

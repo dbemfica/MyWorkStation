@@ -11,6 +11,7 @@ struct SettingsView: View {
             Group {
                 switch model.settingsSection {
                 case .connectors: ConnectorsSettingsSection(padding: padding)
+                case .projects: ProjectsSettingsSection(padding: padding)
                 case .appearance: AppearanceSettingsSection(padding: padding)
                 case .chat: ChatSettingsSection(padding: padding)
                 case .workspace: WorkspaceSettingsSection(padding: padding)

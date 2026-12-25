@@ -16,9 +16,15 @@ Na prévia, trilho vertical com ícones para Agentes, Entrada, Azure Boards, Tea
 
 Na prévia, painel com título, nova sessão e linhas com título, informação secundária e seleção. Na implementação, largura inicial 232, redimensionável entre 200 e 300. Divisor acessível por teclado, com valor anunciado e persistência local. Lista rola independentemente, linhas usam padding 8/12, intervalo 4 e altura suficiente para duas linhas. Texto longo trunca visualmente, preservando nome completo acessível. Selecionar carrega thread. Criar inicia fluxo de sessão. Exibir carregando, vazio e erro recuperável. **Critério de aceite.** Seleção permanece visível, não depende apenas de cor e redimensionar não oculta controles.
 
+Numa sessão de projeto, um ponto `status-dot` com a cor do projeto fica à esquerda do nome. Ele é decorativo: o nome acessível do card já traz o projeto.
+
 O card não tem botões próprios: as ações ficam no menu de contexto, com "Detalhes da sessão…" e "Ver no Git" no topo e "Excluir sessão" por último. As três também são ações de acessibilidade do card. "Ver no Git" fica desabilitado sem pasta de trabalho.
 
 **Detalhes da sessão:** folha com largura `work-item-detail-width`, aberta pelo card e pelo cabeçalho da conversa. Mostra Git, itens citados, agente, atividade, uso e identificação. Linhas sem dado não aparecem. O número de arquivos modificados leva à pasta da sessão na tela do Git.
+
+## Seletor de cor do projeto
+
+Duas linhas de oito bolas, entre o nome e a pasta no formulário do projeto. O projeto novo abre com a primeira cor ainda sem uso. A escolhida tem anel e marca de confirmação. Cada bola é um botão com dica e nome acessível, como "Cor Azul", e anuncia a seleção. **Critério de aceite.** A escolha é reconhecível sem distinguir as cores e pode ser feita pelo teclado.
 
 ## Cabeçalho, thread e mensagem
 

@@ -46,6 +46,7 @@ Em ampliação de texto, quebre linhas antes de cortar ações. Permita rolagem 
 | Aprovação e pausa | `approval`, `approval-surface`, `paused` | Pedido de aprovação na conversa e sessão pausada. |
 | Origem | `source-teams` | Apoio à identificação de Teams. O nome da integração continua disponível em texto. |
 | Tipo de item | `work-item-*` | Ponto decorativo ao lado do nome do tipo, na área do Azure DevOps. Nunca é o único sinal nem cor de texto. Tipo desconhecido usa `text-secondary`. |
+| Projeto | `project-*` | As 16 cores que a pessoa pode dar a um projeto. Ponto à esquerda do nome do projeto e bolas do seletor. Nunca é o único sinal nem cor de texto, e não indica estado. |
 
 Pares de cores de referência em sRGB, medidos pelo gerador. Use **4,5:1** como piso para o texto padrão e **3:1** para contornos e ícones necessários à operação. Os valores da tabela são arredondados para leitura. O gerador compara o valor sem arredondamento. [WCAG 2.2, contraste de texto](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) · [Contraste de elementos](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)
 

@@ -627,9 +627,26 @@ final class AppModel {
     /// Cria o projeto do formulário; incompleto, não faz nada.
     func createProject(_ draft: ProjectDraft) -> Bool {
         guard draft.isComplete, let folder = draft.folder else { return false }
-        let project = sessions.createProject(directory: folder, name: draft.name)
+        let project = sessions.createProject(directory: folder, name: draft.name, color: draft.color)
         showToast("Projeto \(project.name) criado.")
         return true
+    }
+
+    /// Salva a edição do projeto. O filtro da lista e a tela de Git que apontavam para ele acompanham o nome e a pasta.
+    func updateProject(_ id: ProjectID, with draft: ProjectDraft) -> SessionsController.ProjectUpdate {
+        guard let old = sessions.projects.first(where: { $0.id == id }) else { return .invalid }
+        let result = sessions.updateProject(id, with: draft)
+        guard result == .saved, let new = sessions.projects.first(where: { $0.id == id }) else { return result }
+        // Outro projeto pode ter o mesmo nome; nesse caso o filtro ainda encontra sessões e fica como está.
+        if sessionFilter.project == old.name, !sessions.infos.contains(where: { $0.project == old.name }) {
+            sessionFilter.project = new.name
+        }
+        showToast("Projeto \(new.name) atualizado.")
+        if old.workingDirectory != new.workingDirectory, git.projectDirectory == old.workingDirectory {
+            // O Git pode demorar a ler a pasta nova; salvar não espera por ele.
+            Task { await git.selectProject(new.workingDirectory) }
+        }
+        return result
     }
 
     func newSession(in projectID: ProjectID? = nil) {
