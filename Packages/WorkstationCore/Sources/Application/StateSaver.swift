@@ -1,9 +1,12 @@
 import Foundation
 import Domain
 
-/// Codifica e grava fora da thread principal, uma escrita por vez.
+/// Codifica e grava fora da thread principal, uma escrita por vez. A fila própria evita que um disco lento ocupe
+/// uma thread do pool do Swift Concurrency.
 private actor StateWriter {
     private let store: any PersistencePort
+    private let queue = DispatchSerialQueue(label: "StateWriter")
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
     init(store: any PersistencePort) { self.store = store }
 

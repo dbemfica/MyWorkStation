@@ -7,17 +7,17 @@ public final class FakeProjectFiles: ProjectFilesPort, @unchecked Sendable {
     private let lock = NSLock()
     private let folders: [String: [String]]
     private var _reads: [String] = []
-    private var held: Set<String> = []
+    private let gate = HoldGate()
 
     public init(_ folders: [String: [String]]) { self.folders = folders }
 
     public var reads: [String] { lock.withLock { _reads } }
-    public func hold(_ directory: String) { lock.withLock { _ = held.insert(directory) } }
-    public func release(_ directory: String) { lock.withLock { _ = held.remove(directory) } }
+    public func hold(_ directory: String) { gate.hold(directory) }
+    public func release(_ directory: String) { gate.release(directory) }
 
     public func files(in directory: String) async throws -> [String] {
         lock.withLock { _reads.append(directory) }
-        while lock.withLock({ held.contains(directory) }) { try? await Task.sleep(for: .milliseconds(2)) }
+        await gate.wait(directory)
         return folders[directory] ?? []
     }
 }

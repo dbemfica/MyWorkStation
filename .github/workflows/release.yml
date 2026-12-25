@@ -35,6 +35,7 @@ jobs:
       - run: python3 scripts/test-repository.py
       - run: python3 scripts/test-package-dmg.py
       - run: scripts/test.sh
+        timeout-minutes: 30
       - run: scripts/build-release.sh
       # Os segredos só entram depois dos testes e da compilação.
       - name: Importar o certificado

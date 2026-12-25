@@ -9,7 +9,7 @@ public final class FakeReferences: RepositoryReferencesPort, @unchecked Sendable
     private var _closed: [String: [RepositoryReference]]
     private var _calls: [String] = []
     private var _failure: WorkError?
-    private var held: Set<String> = []
+    private let gate = HoldGate()
 
     public init(open: [String: [RepositoryReference]] = [:], closed: [String: [RepositoryReference]] = [:]) {
         _open = open
@@ -22,12 +22,12 @@ public final class FakeReferences: RepositoryReferencesPort, @unchecked Sendable
         get { lock.withLock { _failure } }
         set { lock.withLock { _failure = newValue } }
     }
-    public func hold(_ repository: String) { lock.withLock { _ = held.insert(repository) } }
-    public func release(_ repository: String) { lock.withLock { _ = held.remove(repository) } }
+    public func hold(_ repository: String) { gate.hold(repository) }
+    public func release(_ repository: String) { gate.release(repository) }
 
     private func wait(_ call: String, _ repository: String) async throws {
         lock.withLock { _calls.append(call) }
-        while lock.withLock({ held.contains(repository) }) { try? await Task.sleep(for: .milliseconds(2)) }
+        await gate.wait(repository)
         if let failure { throw failure }
     }
 
