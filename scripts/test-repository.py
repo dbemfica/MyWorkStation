@@ -1,5 +1,6 @@
 """Confere o que acompanha o código público: avisos de licença, links internos e origem das marcas."""
 from pathlib import Path
+import plistlib
 import re
 import unittest
 
@@ -38,6 +39,17 @@ class RepositoryTests(unittest.TestCase):
         self.assertIsNotNone(job)
         self.assertIsNotNone(step, "scripts/test.sh precisa de timeout-minutes próprio")
         self.assertLess(int(step[1]), int(job[1]))
+
+    def test_info_plist_matches_the_project_version(self):
+        # A versão da tag é comparada com o Info.plist, gerado a partir do project.yml.
+        project = (ROOT / "project.yml").read_text()
+        with (ROOT / "App/Resources/Info.plist").open("rb") as file:
+            info = plistlib.load(file)
+        for key in ("CFBundleShortVersionString", "CFBundleVersion"):
+            with self.subTest(key=key):
+                declared = re.search(rf'^ +{key}: "([^"]+)"$', project, re.M)
+                self.assertIsNotNone(declared)
+                self.assertEqual(info[key], declared[1], "rode xcodegen generate")
 
 
 if __name__ == "__main__":

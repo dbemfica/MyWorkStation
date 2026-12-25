@@ -50,8 +50,8 @@ targets:
         CFBundleDisplayName: My Workstation
         CFBundleName: My Workstation
         CFBundleDevelopmentRegion: pt-BR
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "0.1.1"
+        CFBundleVersion: "2"
         LSApplicationCategoryType: public.app-category.developer-tools
         LSMinimumSystemVersion: "26.0"
         NSMicrophoneUsageDescription: O My Workstation usa o microfone somente enquanto você dita uma tarefa. O áudio é transcrito no Mac e descartado.
