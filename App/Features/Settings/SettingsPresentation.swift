@@ -2,13 +2,14 @@ import Application
 
 /// Seções das Configurações, na ordem do menu.
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case connectors, appearance, chat, workspace, tools, dictation, development
+    case connectors, projects, appearance, chat, workspace, tools, dictation, development
 
     var id: Self { self }
 
     var title: String {
         switch self {
         case .connectors: "Conectores"
+        case .projects: "Projetos"
         case .appearance: "Aparência"
         case .chat: "Chat"
         case .workspace: "Sessão e Git"
@@ -21,6 +22,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .connectors: "powerplug"
+        case .projects: "folder"
         case .appearance: "textformat"
         case .chat: "bubble.left"
         case .workspace: "arrow.triangle.branch"

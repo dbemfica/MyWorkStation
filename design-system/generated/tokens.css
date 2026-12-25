@@ -49,6 +49,22 @@
   --mws-color-work-item-story: #009CCC;
   --mws-color-work-item-feature: #773B93;
   --mws-color-work-item-epic: #FF7B00;
+  --mws-color-project-blue: #5B9DFF;
+  --mws-color-project-orange: #FF9142;
+  --mws-color-project-green: #4CC96B;
+  --mws-color-project-pink: #FF85B8;
+  --mws-color-project-yellow: #F5D547;
+  --mws-color-project-purple: #B07CFF;
+  --mws-color-project-teal: #2FB8AC;
+  --mws-color-project-red: #FF5C5C;
+  --mws-color-project-sky: #6FD3FF;
+  --mws-color-project-lime: #B4E04A;
+  --mws-color-project-magenta: #E05CE0;
+  --mws-color-project-amber: #D9A21B;
+  --mws-color-project-indigo: #7F86FF;
+  --mws-color-project-mint: #9BF0CB;
+  --mws-color-project-brown: #B98A66;
+  --mws-color-project-gray: #B8B8C4;
 
   --mws-size-space-1: 4px;
   --mws-size-space-2: 8px;

@@ -16,6 +16,12 @@ Na prévia, trilho vertical com ícones para Agentes, Entrada, Azure Boards, Tea
 
 Na prévia, painel com título, nova sessão e linhas com título, informação secundária e seleção. Na implementação, largura inicial 232, redimensionável entre 200 e 300. Divisor acessível por teclado, com valor anunciado e persistência local. Lista rola independentemente, linhas usam padding 8/12, intervalo 4 e altura suficiente para duas linhas. Texto longo trunca visualmente, preservando nome completo acessível. Selecionar carrega thread. Criar inicia fluxo de sessão. Exibir carregando, vazio e erro recuperável. **Critério de aceite.** Seleção permanece visível, não depende apenas de cor e redimensionar não oculta controles.
 
+Numa sessão de projeto, um ponto `status-dot` com a cor do projeto fica à esquerda do nome. Ele é decorativo: o nome acessível do card já traz o projeto.
+
+## Seletor de cor do projeto
+
+Duas linhas de oito bolas, entre o nome e a pasta no formulário do projeto. O projeto novo abre com a primeira cor ainda sem uso. A escolhida tem anel e marca de confirmação. Cada bola é um botão com dica e nome acessível, como "Cor Azul", e anuncia a seleção. **Critério de aceite.** A escolha é reconhecível sem distinguir as cores e pode ser feita pelo teclado.
+
 ## Cabeçalho, thread e mensagem
 
 Na prévia, cabeçalho contextual e conversa com mensagens e conteúdo associado. Na implementação, cabeçalho apresenta título, contexto e ações. Thread é região rolável, com ordem cronológica e mensagens identificadas por autor e horário quando disponíveis. A pergunta usa balão translúcido com `radius-bubble` e a resposta fica direto sobre o fundo. Em Reduzir Transparência, o balão usa `user-bubble`. Turno concluído fica em cinza; `accent` marca só o que está em andamento. Código preserva espaços e oferece cópia identificada. Nova mensagem mantém rolagem no fim apenas se usuário já estiver próximo do fim. Caso contrário oferece ação para ir ao fim. Anunciar respostas novas sem reler histórico. Estados: enviando, concluída, erro e tentativa novamente. Não perder texto em falha. **Critério de aceite.** VoiceOver lê autor e conteúdo em ordem e respostas longas continuam navegáveis.

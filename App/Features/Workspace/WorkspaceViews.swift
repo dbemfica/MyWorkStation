@@ -12,6 +12,7 @@ enum WorkspaceSheet: Identifiable {
     case newWorktree
     case newSession
     case newProject
+    case editProject(LocalProject)
 
     var id: String {
         switch self {
@@ -22,6 +23,7 @@ enum WorkspaceSheet: Identifiable {
         case .newWorktree: "worktree"
         case .newSession: "new-session"
         case .newProject: "new-project"
+        case .editProject(let project): "edit-project-\(project.id.rawValue)"
         }
     }
 }
@@ -768,6 +770,7 @@ struct WorkspaceSheetHost: ViewModifier {
             case .newWorktree: NewWorktreeSheet()
             case .newSession: NewSessionSheet()
             case .newProject: NewProjectSheet()
+            case .editProject(let project): EditProjectSheet(project: project)
             }
         }
     }
