@@ -73,9 +73,10 @@ struct SessionGitTests {
     func lastRequestWins() async {
         let sessions = [WorktreeGit.session("Raiz"), WorktreeGit.session("Worktree", edited: [edited])]
         let model = await make(sessions)
-        async let first: Void = model.openGit(for: sessions[0].id)
-        async let second: Void = model.openGit(for: sessions[1].id)
-        _ = await (first, second)
+        // `async let` não garante a ordem de início: o primeiro pedido começa aqui e segue em andamento durante o segundo.
+        let first = Task.immediate { await model.openGit(for: sessions[0].id) }
+        await model.openGit(for: sessions[1].id)
+        await first.value
         #expect(model.git.repository == WorktreeGit.worktree)
     }
 
