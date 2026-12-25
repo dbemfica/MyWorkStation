@@ -1,5 +1,7 @@
 # Instruções do projeto
 
+As [regras de segurança](#segurança-e-dados-sensíveis) são obrigatórias para todos os agentes, colaboradores e automações, em toda tarefa e em qualquer branch. Aplique-as desde a coleta de dados até a publicação, inclusive em trabalho delegado, alterações locais, exemplos e arquivos gerados. Se houver suspeita de exposição ou uma verificação obrigatória falhar ou estiver indisponível, **bloqueie o commit, o envio e a publicação afetados** até resolver a causa e repetir as verificações.
+
 ## Worktrees
 
 - Crie uma worktree Git com uma branch própria para cada nova demanda, antes de editar qualquer arquivo. Todas as worktrees devem ficar dentro da pasta `.worktrees/` na raiz do projeto (ex.: `.worktrees/<nome-da-demanda>`). Faça as alterações e execute as verificações nessa worktree.
@@ -12,47 +14,64 @@
 
 ## Encerramento da demanda
 
+- Antes de concluir, confira o conteúdo que será entregue e informe quais verificações de segurança executou, os resultados e eventuais pendências. Omita valores sensíveis e caminhos pessoais do relatório.
 - Ao concluir as alterações e as verificações, resuma o resultado e pergunte ao usuário se prefere abrir um pull request (PR) ou fazer o merge na branch `main` local.
 - Aguarde a escolha explícita do usuário antes de abrir o PR ou fazer o merge.
 
 ## Segurança e dados sensíveis
 
-O repositório é público: tudo que entra num commit enviado deve ser tratado como exposto para sempre, mesmo que seja apagado depois. Estas regras valem para código, testes, documentação, imagens, mensagens de commit, issues e pull requests.
+O repositório é público. Trate qualquer conteúdo enviado como permanentemente exposto. Isso inclui o histórico, nomes de arquivos e branches, commits, tags, issues, PRs, comentários, notas de versão, logs e artefatos do GitHub Actions.
 
 ### O que nunca entra no repositório
 
-- Chaves, tokens, PATs, senhas, certificados, perfis de assinatura e arquivos `.env`, nem em exemplos, comentários ou código desativado.
-- Dados reais de pessoas, empresas ou clientes: e-mails, organizações, projetos, repositórios privados, IPs, hosts internos e caminhos pessoais, como a pasta de usuário do Mac.
-- Estado do app (`state.json`, `dashboard.json`, anexos), logs, `build/` e capturas de tela com conteúdo real.
-- Em testes e amostras, use valores claramente fictícios, como `pessoa@exemplo.test` e `https://dev.azure.com/exemplo`. Nunca copie uma resposta real de um serviço para `Fixtures/` sem trocar todos os dados.
+- Segredos reais, inclusive chaves privadas, tokens, PATs, senhas, cookies, URLs assinadas, strings de conexão e cabeçalhos de autenticação. A proibição inclui valores parciais ou codificados, como credenciais em Base64.
+- Arquivos de ambiente e autenticação, certificados, perfis de assinatura e configurações locais. Modelos como `.env.example` só podem conter nomes de variáveis e valores vazios ou claramente fictícios.
+- Dados pessoais ou internos, como e-mails privados, identificadores de contas, nomes de clientes, organizações e projetos privados, hosts, IPs internos e caminhos pessoais.
+- Estado do app (`state.json`, backups, `dashboard.json`, conversas e anexos), logs, caches, `build/` e capturas com dados reais. Confira também o conteúdo visível e os metadados de imagens, binários e documentos.
+
+### Coleta e uso de dados
+
+- Use só os dados necessários à tarefa. Para verificar uma configuração, consulte a presença ou o estado da credencial. Nunca peça segredos na conversa. Não despeje o ambiente nem extraia valores do Keychain para diagnóstico.
+- Mantenha dados privados fora de prompts, ferramentas externas, telemetria e relatórios de falha. Nas funcionalidades do app, envie apenas os dados necessários à ação solicitada, ao destino autorizado. Não anexe automaticamente arquivos locais, conversas ou diagnósticos.
+- Crie testes, exemplos e `Fixtures/` do zero com dados sintéticos, como `pessoa@exemplo.test` e `https://dev.azure.com/exemplo`. É proibido reutilizar respostas reais, mesmo editadas. Em testes de detecção, gere o padrão fictício em memória e impeça que a saída de falha revele o valor.
 
 ### Credenciais no código
 
-- Uma credencial informada pela pessoa fica só no Keychain, por meio do `SecretStore`, e vinculada ao destino a que pertence. O PAT do Azure DevOps usa a URL da organização como conta: trocar de organização nunca o envia a outra.
+- Guarde credenciais informadas à integração somente no Keychain, por meio do `SecretStore`, vinculadas à conta e ao destino. O PAT do Azure DevOps usa a URL da organização como conta. Ao trocar de destino ou desconectar, descarte a cópia em memória. Preserve o login compartilhado das CLIs.
 - Credencial nunca vai para preferências, estado salvo, cache, logs, mensagens de erro, URLs ou argumentos de processo. Na tela, use `SecretField`, que não mostra o valor salvo.
-- Requisições com credencial usam HTTPS, o cabeçalho `Authorization` e `URLSessionHTTPClient.isolated()`, que não segue redirecionamentos nem grava cookies ou cache. Valide o endereço antes de enviar.
-- Processos filhos recebem o ambiente filtrado por `EnvironmentSanitizer`. Textos de erro ou diagnóstico vindos de fora passam por `DiagnosticRedactor`.
-- Um novo formato de credencial entra no `DiagnosticRedactor` e, se a regra padrão do Gitleaks não o reconhecer, em `.gitleaks.toml` e `scripts/check-release.py`. Uma nova variável de ambiente sensível entra no `EnvironmentSanitizer`.
+- Nas requisições autenticadas do app, valide o destino permitido pelo conector antes de anexar a credencial, inclusive em URLs de paginação. Use HTTPS, o cabeçalho `Authorization` e `URLSessionHTTPClient.isolated()`, sem redirecionamentos, cookies ou cache em disco.
+- Filtre o ambiente final dos processos filhos com `EnvironmentSanitizer`, inclusive variáveis extras. Passe erros e diagnósticos externos pelo `DiagnosticRedactor` antes de exibir, salvar ou encaminhar. Registre apenas os campos de diagnóstico necessários e seguros.
+- Para cada novo formato de credencial, teste separadamente a ocultação no `DiagnosticRedactor`, a detecção pelo Gitleaks e a inspeção do pacote por `scripts/check-release.py`. Acrescente as regras que faltarem em cada proteção, inclusive em `.gitleaks.toml` quando necessário. Cubra novas variáveis sensíveis no `EnvironmentSanitizer`.
 - Toda integração que guarda ou envia credencial precisa de testes que provem que ela não aparece no estado salvo, em erros nem em outro destino. Siga `ConnectorSecretTests`, `AzureDevOpsSecretTests` e `PublicationPrivacyTests`.
 
-### Antes de cada commit e envio
+### Antes de cada commit
 
-- Confirme que `git config core.hooksPath` responde `scripts/hooks`. Se não, rode `scripts/install-hooks.sh`. O hook `pre-commit` barra segredos reconhecidos e arquivos protegidos.
-- Confira o autor com `git var GIT_AUTHOR_IDENT`. Não use e-mail de trabalho: ele fica público no histórico.
-- Leia `git diff --cached`. As ferramentas não reconhecem nomes de empresas, projetos ou pessoas.
-- Não use `git commit --no-verify` nem `git add -f` em arquivo ignorado.
-- Não enfraqueça `.gitignore`, `.gitleaks.toml`, os hooks, `scripts/check-release.py` nem `.github/workflows/security.yml` para fazer uma verificação passar. Uma exceção nova exige autorização explícita do usuário e deve se limitar a um valor fictício em um arquivo.
-- Ao mexer nessas proteções, rode `python3 scripts/test-publication.py`, `python3 scripts/test-protected-files.py` e `python3 scripts/test-repository.py`.
+1. Confira `git status --short` e inclua apenas os arquivos e trechos da tarefa. Adicione novos arquivos privados e saídas locais ao `.gitignore` antes de gerá-los. Confira se `git ls-files -ci --exclude-from=.gitignore` retorna vazio.
+2. Verifique localmente as identidades de autor e de quem cria o commit. Use o e-mail `noreply` do GitHub ou um endereço que o titular autorizou para divulgação pública. Aplique a mesma regra ao criar tags anotadas.
+3. Confirme que `git config core.hooksPath` aponta para `scripts/hooks` e que o hook é executável. Se necessário, rode `scripts/install-hooks.sh`. Execute `scripts/hooks/pre-commit` sobre o índice final. Ele verifica arquivos protegidos e roda o Gitleaks com os valores ocultos.
+4. Revise localmente `git diff --cached`, a mensagem e os arquivos binários. Procure também dados pessoais e internos que os detectores podem deixar passar. Se o índice mudar, repita as verificações.
+
+### Antes de enviar commits, tags ou abrir um PR
+
+- Confira o destino, as referências e **cada commit a enviar**, inclusive mensagens, autores, arquivos removidos depois e metadados de tags. Revise o histórico localmente, por exemplo com `git log --format=fuller -p origin/main..HEAD` quando a base for `origin/main`. No primeiro envio, revise todo o histórico que será publicado.
+- Execute `gitleaks git --redact --config .gitleaks.toml --log-opts="--all"` antes do envio. A verificação do GitHub Actions ocorre depois que o conteúdo chega ao GitHub. Revise também o texto e os anexos de issues, PRs e releases antes de publicá-los.
+
+### Preservação das proteções
+
+- Não use `--no-verify`, desative hooks ou force a inclusão de arquivos ignorados no projeto. Não enfraqueça `.gitignore`, `.gitleaks.toml`, `scripts/check-release.py`, testes, hooks ou workflows de segurança e distribuição para liberar uma alteração.
+- Uma exceção de detecção exige autorização explícita do usuário e deve se limitar a um valor sintético específico em um único arquivo. Nunca ignore uma pasta, uma categoria de segredos ou um alerta sem investigar.
+- Ao alterar as proteções, rode `python3 scripts/test-publication.py`, `python3 scripts/test-protected-files.py` e `python3 scripts/test-repository.py`. Para mudanças na distribuição, rode também `python3 scripts/test-package-dmg.py`. Siga o TDD para cobrir novos riscos.
 
 ### Distribuição e GitHub Actions
 
-- Publique o app somente a partir de `scripts/build-release.sh` e `scripts/package-dmg.sh`, que recusam caminhos locais e credenciais. Não distribua compilações antigas ou de Debug.
-- Nos fluxos, leia segredos só de `secrets`, na etapa que precisa deles, e nunca os imprima. Mantenha as permissões mínimas e as actions fixadas pelo SHA do commit. Não execute código de pull requests de terceiros com acesso a segredos.
+- Gere a versão do commit revisado com `scripts/build-release.sh` e `scripts/package-dmg.sh`. Exija a verificação da assinatura e a inspeção por `scripts/check-release.py` no app e no DMG montado. Confira que os anexos da release contêm somente o DMG gerado e seu arquivo SHA-256.
+- Use permissões mínimas e fixe as actions pelo SHA completo. Reserve os segredos do GitHub Actions à etapa que precisa deles. Nunca imprima seus valores, habilite rastreamento de comandos com segredos ou inclua material de assinatura em caches, logs ou artefatos. Remova os arquivos temporários mesmo em caso de falha.
+- Mantenha código de PRs não confiáveis isolado de segredos e permissões de escrita. Preserve a separação entre a compilação e o job que publica a release.
 
-### Se algo vazar
+### Se houver suspeita de exposição
 
-1. Pare e avise o usuário, sem repetir o valor na conversa, em logs ou em issues.
-2. Peça a revogação da credencial no provedor **antes** de limpar o repositório. Apagar o arquivo ou reescrever o histórico não desfaz a exposição.
+1. Interrompa o envio e avise o usuário em privado. Informe o tipo de dado, o local afetado e se houve publicação, sem reproduzir o valor.
+2. Se uma credencial foi exposta, peça a revogação e a substituição no provedor **antes** da limpeza. Verifique também logs, artefatos, comentários e releases afetados. Apagar o arquivo não desfaz a exposição.
 3. Só reescreva o histórico ou force um envio com autorização explícita do usuário.
 4. Corrija a causa e acrescente um teste ou uma regra que barre a repetição.
 
