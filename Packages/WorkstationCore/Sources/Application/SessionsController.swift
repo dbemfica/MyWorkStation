@@ -70,6 +70,14 @@ public final class SessionsController {
     }
     /// Pontos de restauração dos arquivos antes e depois de cada turno (Git); `nil` desliga.
     @ObservationIgnored public var checkpointPort: (any WorkspaceCheckpointPort)?
+    /// Leitura detalhada de cards, por serviço conectado.
+    @ObservationIgnored public var refinementCards: @MainActor (ConnectorID) -> (any RefinementCardPort)? = { _ in nil }
+    /// Conta conectada em cada serviço de cards; `nil` quando desconectado.
+    @ObservationIgnored public var refinementAccount: @MainActor (ConnectorID) -> String? = { _ in nil }
+    /// Card lido sem os comentários, à espera da escolha do usuário. Fica só em memória.
+    @ObservationIgnored var cardsAwaitingChoice: [SessionID: RefinementCard] = [:]
+    /// Turnos de refinamentos cancelados: o que ainda chegar deles não pede decisão, e a fila não anda.
+    @ObservationIgnored var abandonedRuns: Set<SessionID> = []
     /// Chamado ao fim de cada turno concluído (ex.: gerar o título da sessão).
     @ObservationIgnored public var onTurnCompleted: ((SessionID) -> Void)?
     /// Avisos para o sistema (fim, falha, aprovação, retorno de adiamento).
@@ -138,6 +146,8 @@ public final class SessionsController {
         guard let p = projection(id) else { return false }
         return (p.hasDraft || !p.info.draftAttachments.isEmpty)
             && !p.info.status.isActive && p.info.status != .paused && !p.isRunning
+            // O card ainda não chegou ao agente: a mensagem sairia sem ele.
+            && !(p.info.isRefining && p.info.refinement?.hasStarted == false)
     }
 
     // MARK: Projetos
@@ -293,6 +303,8 @@ public final class SessionsController {
     public func deleteSession(_ id: SessionID) {
         runTasks[id]?.cancel()
         runTasks[id] = nil
+        cardsAwaitingChoice[id] = nil
+        abandonedRuns.remove(id)
         endStream(id)
         if let session = session(id) { closeAgents(of: session) }
         sessions.removeAll { $0.id == id }
@@ -802,7 +814,8 @@ public final class SessionsController {
                 guard caps.goal else { return note("Este agente não oferece objetivos (/goal).") }
                 // O objetivo faz o agente trabalhar até cumprir.
                 if s.isPlanning, goal != .clear, goal != .pause {
-                    return note("Saia do planejamento com /plan off antes de usar um objetivo.")
+                    return note(s.isRefining ? "Aprove ou cancele o refinamento antes de usar um objetivo."
+                                             : "Saia do planejamento com /plan off antes de usar um objetivo.")
                 }
                 if goal == .pause || goal == .resume {
                     guard caps.goalPause else {
@@ -832,7 +845,7 @@ public final class SessionsController {
     /// Liga ou desliga o modo de planejamento dos próximos turnos. Recusa ligar num agente sem o recurso.
     @discardableResult
     public func setPlanning(_ id: SessionID, _ on: Bool) -> Bool {
-        guard let s = info(id), !on || runtimeCapabilities(s.selection.providerID).planMode else { return false }
+        guard let s = info(id), !on || runtimeCapabilities(s.selection.providerID).planMode, on || !s.isRefining else { return false }
         if s.isPlanning != on { mutate(id) { $0.isPlanning = on } }
         return true
     }
@@ -841,7 +854,7 @@ public final class SessionsController {
     @discardableResult
     public func implementPlan(_ id: SessionID) -> Bool {
         guard runTasks[id] == nil, let s = session(id), !s.status.isActive, s.status != .paused,
-              s.planProposal?.isPending == true, let plan = s.planText else { return false }
+              !s.isRefining, s.planProposal?.isPending == true, let plan = s.planText else { return false }
         mutate(id) { $0.isPlanning = false }
         guard startTurn(id, text: "Implemente o plano aprovado.", context: [], approvedPlan: plan) else {
             mutate(id) { $0.isPlanning = s.isPlanning }
@@ -861,6 +874,11 @@ public final class SessionsController {
         case .toggle: !s.isPlanning
         case .off: false
         case .request: true
+        }
+        if s.isRefining, !turnsOn {
+            clearDraft()
+            onCommandUI?(id, .confirmRefinementCancel)
+            return .local
         }
         guard setPlanning(id, turnsOn) else {
             clearDraft()
@@ -984,6 +1002,7 @@ public final class SessionsController {
                                        permissionMode: s.permissionMode)
         request.attachments = message.attachmentList
         request.isPlanning = s.isPlanning
+        request.refusesEdits = s.isRefining
         userMessage.attachmentList = message.attachmentList
         mutate(id) { s in
             // O texto do agente depois da orientação vai para uma mensagem nova, abaixo dela.
@@ -1011,8 +1030,9 @@ public final class SessionsController {
         }
     }
 
-    private func startTurn(_ id: SessionID, text: String, context: [ContextItem], command: AgentCommand? = nil,
-                           attachments: [Attachment] = [], approvedPlan: String? = nil) -> Bool {
+    /// `refining` é o card lido, no primeiro turno do refinamento.
+    func startTurn(_ id: SessionID, text: String, context: [ContextItem], command: AgentCommand? = nil,
+                   attachments: [Attachment] = [], approvedPlan: String? = nil, refining card: RefinementCard? = nil) -> Bool {
         guard var s = session(id) else { return false }
         guard let runtime = runtimeResolver(s.selection.providerID) else {
             mutate(id) {
@@ -1032,7 +1052,8 @@ public final class SessionsController {
         if s.isPlanning, command == nil, !runtime.runtimeCapabilities.planMode {
             mutate(id) {
                 $0.lastError = NormalizedError(code: "plan-unsupported", message: "Este agente não oferece o modo de planejamento.",
-                                               recovery: "Use /plan off para sair do planejamento ou escolha outro agente.")
+                                               recovery: s.isRefining ? "Escolha outro agente ou cancele o refinamento."
+                                                   : "Use /plan off para sair do planejamento ou escolha outro agente.")
             }
             return false
         }
@@ -1053,6 +1074,14 @@ public final class SessionsController {
             // A conversa seguiu sem o plano.
             s.planProposal = nil
         }
+        if s.isRefining, command == nil {
+            if let instructions = card.map({ RefinementInstructions.start(card: $0) }) ?? refinementInstructions(s) {
+                providerText += "\n\n" + instructions
+            }
+            if card != nil { s.refinement?.startMessageID = userMessage.id }
+            s.refinement?.move(to: .refining)
+            s.refinement?.error = nil
+        }
         var request = AgentTurnRequest(sessionID: id, providerSessionRef: s.providerSessionRef, text: providerText,
                                        selection: s.selection, context: context, workingDirectory: s.workingDirectory,
                                        permissionMode: mode, command: command,
@@ -1060,6 +1089,7 @@ public final class SessionsController {
                                        forkThroughRunID: s.providerSessionRef == nil ? s.forkSourceRunID : nil)
         request.attachments = attachments
         request.isPlanning = s.isPlanning
+        request.refusesEdits = s.isRefining
         request.promptSuggestions = promptSuggestionsEnabled && runtime.runtimeCapabilities.promptSuggestion
         if request.promptSuggestions { suggestionRuns.insert(id) } else { suggestionRuns.remove(id) }
         s.promptSuggestion = nil
@@ -1090,7 +1120,10 @@ public final class SessionsController {
             var recorded = false
             if let (dir, port) = checkpointing,
                let before = try? await port.checkpoint(at: dir, ref: AuxiliaryText.checkpointRef(id, message: userMessageID, after: false)) {
-                self?.mutate(id) { $0.recordCheckpoint(FileCheckpoint(messageID: userMessageID, directory: dir, before: before)) }
+                self?.mutate(id) {
+                    $0.recordCheckpoint(FileCheckpoint(messageID: userMessageID, directory: dir, before: before))
+                    if $0.refinement?.startMessageID == userMessageID { $0.refinement?.baseline = before }
+                }
                 recorded = true
             }
             let stream = immediate ?? runtime.startTurn(request)
@@ -1121,6 +1154,7 @@ public final class SessionsController {
                let after = try? await port.checkpoint(at: dir, ref: AuxiliaryText.checkpointRef(id, message: userMessageID, after: true)) {
                 self?.mutate(id) { $0.completeCheckpoint(messageID: userMessageID, after: after) }
             }
+            await self?.compareProject(id)
             self?.finishRun(id, userMessageID: userMessageID)
         }
         return true
@@ -1141,7 +1175,8 @@ public final class SessionsController {
             s.pendingApprovals.removeAll { $0.id == approval.id }
             s.resumeIfAnswered()
         }
-        await runtime.respond(to: approval, decision: decision)
+        // A autorização dada na análise não pode valer na implementação.
+        await runtime.respond(to: approval, decision: s.isRefining && decision == .approveForSession ? .approve : decision)
     }
 
     /// Responde uma pergunta do agente. Resposta inválida ou repetida é ignorada.
@@ -1179,6 +1214,7 @@ public final class SessionsController {
         publishStream(id)
         mutate(id) { s in
             s.pendingQuestions.removeAll { $0.id == question.id }
+            if response == .dismissed, s.isRefining { s.refinement?.noteDismissed(question.questions.map(\.text)) }
             s.messages.append(Message(role: .system, text: question.record(of: response), runID: s.activeRunID))
             s.resumeIfAnswered()
         }
@@ -1374,6 +1410,24 @@ public final class SessionsController {
         func reopenPlanIfRefused() {
             if !wasAccepted, s.planProposal?.implementationMessageID == userMessageID { s.planProposal?.implementationMessageID = nil }
         }
+        let abandoned = abandonedRuns.contains(id)
+        /// Fora do refinamento, devolve o pedido como veio.
+        func restricted(_ approval: ApprovalRequest) -> ApprovalRequest {
+            guard s.isRefining || abandoned else { return approval }
+            var approval = approval
+            approval.allowsSessionApproval = false
+            return approval
+        }
+        func stopRefining(_ phase: RequirementRefinement.Phase, _ error: NormalizedError? = nil) {
+            guard s.refinement?.phase == .refining else { return }
+            if !wasAccepted, s.refinement?.latestRevision != nil, s.planProposal != nil {
+                s.refinement?.move(to: .reviewing) // O pedido de ajuste nem chegou: a revisão continua esperando a decisão.
+                return
+            }
+            if !wasAccepted, s.refinement?.startMessageID == userMessageID { s.refinement?.startMessageID = nil }
+            s.refinement?.move(to: phase)
+            s.refinement?.error = error
+        }
         func closeAgentMessage(_ state: Message.State) {
             if let mid = agentMessageID, let i = s.messages.firstIndex(where: { $0.id == mid }), s.messages[i].state == .streaming {
                 s.messages[i].state = state
@@ -1410,7 +1464,8 @@ public final class SessionsController {
             agentMessageID = nil
             s.messages.append(Message(role: .agent, text: text, selection: selection, runID: s.activeRunID))
             s.status = .awaitingAction
-        case .approvalRequested(let approval):
+        case .approvalRequested(let request):
+            let approval = restricted(request)
             s.pendingApprovals.append(approval)
             s.status = .awaitingAction
             notices.append(.approval(approval, session: s))
@@ -1436,7 +1491,8 @@ public final class SessionsController {
             case .activityCompleted(var update):
                 if update.state == nil || update.state == .running { update.state = .completed }
                 s.updateActivity(update)
-            case .approvalRequested(var approval):
+            case .approvalRequested(let request):
+                var approval = restricted(request)
                 approval.subagentID = subagentID
                 s.pendingApprovals.append(approval)
                 s.status = .awaitingAction
@@ -1463,7 +1519,12 @@ public final class SessionsController {
         case .planProposed(let text):
             closeAgentMessage(.completed)
             agentMessageID = nil
-            s.proposePlan(text, selection: selection)
+            if s.isRefining {
+                s.receiveRefinementPlan(text, selection: selection)
+            } else {
+                s.proposePlan(text, selection: selection)
+                if abandoned { s.planProposal = nil }
+            }
         case .sessionInfo(let info):
             s.runtimeInfo = (s.runtimeInfo ?? RuntimeSessionInfo()).merged(with: info)
         case .goalUpdated(let goal):
@@ -1489,6 +1550,9 @@ public final class SessionsController {
             setUserState(.completed)
             s.pendingQuestions.removeAll(where: \.isBlocking)
             if s.status != .awaitingAction || s.pendingApprovals.isEmpty { s.status = .completed }
+            if s.refinement?.phase == .refining {
+                s.noteRefinementReply(s.messages.last { $0.role == .agent && $0.runID == s.activeRunID }?.text)
+            }
             s.activeRunID = nil
             s.runStartedAt = nil
         case .failed(let error):
@@ -1499,6 +1563,7 @@ public final class SessionsController {
             reopenPlanIfRefused()
             s.status = .failed
             s.lastError = error
+            stopRefining(.failed, error)
             notices.append(SessionNotice(sessionID: id, kind: .failed, title: "Falhou: \(s.title)", body: error.message))
             s.activeRunID = nil
             s.runStartedAt = nil
@@ -1510,7 +1575,10 @@ public final class SessionsController {
             s.closeRunningActivities(runID: s.activeRunID, state: .declined)
             setUserState(accepted ? .completed : .cancelled)
             reopenPlanIfRefused()
-            s.status = .paused
+            // No refinamento, quem retoma é o cartão: a sessão continua utilizável, e a fila espera.
+            if s.isRefining { abandonedRuns.insert(id) }
+            s.status = s.isRefining || abandoned ? .available : .paused
+            stopRefining(.interrupted)
             s.activeRunID = nil
             s.runStartedAt = nil
             s.pendingApprovals = []
@@ -1544,6 +1612,7 @@ public final class SessionsController {
         streamingMessage[id] = nil
         endStream(id)
         pendingCancel.remove(id)
+        let holdsQueue = abandonedRuns.remove(id) != nil
         mutate(id) { s in
             if let index = s.messages.firstIndex(where: { $0.id == userMessageID }),
                s.messages[index].turnTiming?.outcome == nil {
@@ -1552,6 +1621,7 @@ public final class SessionsController {
                 s.activeRunID = nil
             }
             s.runStartedAt = nil
+            if s.refinement?.phase == .refining { s.refinement?.move(to: .interrupted) }
             s.pendingQuestions.removeAll(where: \.isBlocking)
             if s.status == .running || (s.status == .awaitingAction && s.pendingApprovals.isEmpty && s.activeRunID == nil) {
                 s.status = .completed
@@ -1564,6 +1634,7 @@ public final class SessionsController {
             reportDelegationResult(id)
         }
         // A fila só anda depois de um turno concluído; após falha ou interrupção, espera o usuário.
+        guard !holdsQueue else { return }
         // Comandos locais (ex.: `/clear`) rodam na hora e a fila segue para o próximo item.
         while let s = session(id), s.status == .completed || s.status == .available, runTasks[id] == nil,
               let next = s.queuedMessages.first {

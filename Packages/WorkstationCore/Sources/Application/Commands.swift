@@ -240,4 +240,6 @@ public enum CommandCatalog {
 /// Pedido de interface que um comando faz ao app.
 public enum CommandUIAction: Hashable, Sendable {
     case openModelPicker
+    /// Sair do planejamento encerra o refinamento: a tela confirma antes.
+    case confirmRefinementCancel
 }

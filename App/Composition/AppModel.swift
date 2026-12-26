@@ -79,6 +79,8 @@ final class AppModel {
     @ObservationIgnored let browsers = BrowserStore()
     /// Sessão aguardando a confirmação de exclusão.
     var sessionToDelete: AgentSession?
+    /// Sessão aguardando a confirmação de sair do refinamento.
+    var refinementToCancel: SessionID?
     /// Folha aberta para a sessão selecionada: mudanças, commit, PR ou nova sessão em worktree.
     var workspaceSheet: WorkspaceSheet?
     /// Imagem da conversa aberta em tamanho maior.
@@ -223,9 +225,11 @@ final class AppModel {
             notifier = SessionNotifier { [weak self] id in self?.openSession(id) }
         }
         sessions.onNotice = { [weak self] notice in self?.deliver(notice) }
-        sessions.onCommandUI = { [weak self] _, action in
+        connectRefinement()
+        sessions.onCommandUI = { [weak self] id, action in
             switch action {
             case .openModelPicker: self?.isModelPickerPresented = true
+            case .confirmRefinementCancel: self?.refinementToCancel = id
             }
         }
         tools.onChange = { [weak self] in

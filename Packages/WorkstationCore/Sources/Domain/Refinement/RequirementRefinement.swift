@@ -133,6 +133,21 @@ public struct RequirementRefinement: Hashable, Sendable, Codable, Identifiable {
         if phase == .implementing { move(to: .finished) } else { move(to: .interrupted) }
     }
 
+    /// Sem o texto do card nem as revisões, para as telas que só mostram o estado.
+    public var summary: RequirementRefinement {
+        var copy = self
+        copy.snapshot = nil
+        copy.revisions = []
+        copy.dismissedQuestions = []
+        copy.changes = nil
+        return copy
+    }
+
+    /// Guarda as perguntas dispensadas, sem repetir.
+    public mutating func noteDismissed(_ questions: [String]) {
+        for question in questions where !dismissedQuestions.contains(question) { dismissedQuestions.append(question) }
+    }
+
     mutating func restore(phase: Phase) { self.phase = phase }
 
     mutating func addRevision(messageID: UUID, issues: [SpecificationIssue], at date: Date = Date()) {
