@@ -13,7 +13,7 @@ struct SettingsPresentationTests {
 
     @Test("o menu traz todas as seções, com nome e ícone próprios")
     func sections() {
-        #expect(SettingsSection.allCases.map(\.title) == ["Conectores", "Projetos", "Aparência", "Chat", "Sessão e Git", "Ferramentas", "Ditado", "Desenvolvimento"])
+        #expect(SettingsSection.allCases.map(\.title) == ["Conectores", "Projetos", "Aparência", "Chat", "Sessão e Git", "Ferramentas", "Ditado", "Desenvolvimento", "Aplicativo"])
         #expect(Set(SettingsSection.allCases.map(\.symbol)).count == SettingsSection.allCases.count)
     }
 

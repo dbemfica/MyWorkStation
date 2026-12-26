@@ -60,11 +60,12 @@ O repositório é público. Trate qualquer conteúdo enviado como permanentement
 
 - Não use `--no-verify`, desative hooks ou force a inclusão de arquivos ignorados no projeto. Não enfraqueça `.gitignore`, `.gitleaks.toml`, `scripts/check-release.py`, testes, hooks ou workflows de segurança e distribuição para liberar uma alteração.
 - Uma exceção de detecção exige autorização explícita do usuário e deve se limitar a um valor sintético específico em um único arquivo. Nunca ignore uma pasta, uma categoria de segredos ou um alerta sem investigar.
-- Ao alterar as proteções, rode `python3 scripts/test-publication.py`, `python3 scripts/test-protected-files.py` e `python3 scripts/test-repository.py`. Para mudanças na distribuição, rode também `python3 scripts/test-package-dmg.py`. Siga o TDD para cobrir novos riscos.
+- Ao alterar as proteções, rode `python3 scripts/test-publication.py`, `python3 scripts/test-protected-files.py` e `python3 scripts/test-repository.py`. Para mudanças na distribuição, rode também `python3 scripts/test-package-dmg.py` e, depois de compilar, `python3 scripts/test-appcast.py`. Siga o TDD para cobrir novos riscos.
 
 ### Distribuição e GitHub Actions
 
-- Gere a versão do commit revisado com `scripts/build-release.sh` e `scripts/package-dmg.sh`. Exija a verificação da assinatura e a inspeção por `scripts/check-release.py` no app e no DMG montado. Confira que os anexos da release contêm somente o DMG gerado e seu arquivo SHA-256.
+- Gere a versão do commit revisado com `scripts/build-release.sh` e `scripts/package-dmg.sh`. Exija a verificação da assinatura e a inspeção por `scripts/check-release.py` no app e no DMG montado. Gere o `appcast.xml` com `scripts/generate-appcast.sh`, que confere as assinaturas com a chave pública do app. Confira que os anexos da release contêm somente o DMG gerado, seu arquivo SHA-256 e o `appcast.xml` assinado.
+- A chave privada das atualizações fica só no Keychain do responsável e no segredo `SPARKLE_PRIVATE_KEY`. Passe-a apenas pela entrada padrão, nunca por argumento, arquivo ou log.
 - Use permissões mínimas e fixe as actions pelo SHA completo. Reserve os segredos do GitHub Actions à etapa que precisa deles. Nunca imprima seus valores, habilite rastreamento de comandos com segredos ou inclua material de assinatura em caches, logs ou artefatos. Remova os arquivos temporários mesmo em caso de falha.
 - Mantenha código de PRs não confiáveis isolado de segredos e permissões de escrita. Preserve a separação entre a compilação e o job que publica a release.
 
