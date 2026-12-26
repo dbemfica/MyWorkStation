@@ -38,10 +38,18 @@ O app fica em `build/Release/`. Para trabalhar no Xcode, rode `xcodegen generate
 
 ## Publicar uma versão
 
-1. Atualize `CFBundleShortVersionString` e `CFBundleVersion` em `project.yml`, rode `xcodegen generate` e faça o commit. O `CFBundleVersion` precisa aumentar a cada versão: é ele que o app compara ao buscar atualizações.
-2. Crie e envie a tag com a mesma versão, como `v0.1.0`.
-3. O fluxo [release.yml](.github/workflows/release.yml) testa, compila, gera o DMG e o `appcast.xml` e cria um **rascunho** em Releases.
-4. Baixe o DMG do rascunho, teste e publique. O app só encontra a versão depois da publicação, e ela precisa estar marcada como a mais recente (**Latest**).
+Com a [chave das atualizações](#chave-das-atualizações) configurada e a `main` local limpa, rode:
+
+```bash
+scripts/release.sh
+```
+
+1. O script sugere a próxima versão a partir da última tag e mostra a descrição da release, que você pode editar.
+2. Depois da sua confirmação, ele atualiza `CFBundleShortVersionString` e `CFBundleVersion`, faz o commit, cria a tag e envia tudo ao GitHub.
+3. A tag aciona o fluxo [release.yml](.github/workflows/release.yml), que testa, compila, gera o DMG e o `appcast.xml` e cria um **rascunho** em Releases. O script espera e aplica a descrição aprovada.
+4. Baixe o DMG do rascunho, teste e confirme a publicação. O app só encontra a versão depois disso, e ela precisa estar marcada como a mais recente (**Latest**).
+
+Use `scripts/release.sh --dry-run` para só ver a versão e a descrição. Se interromper a espera, retome com `scripts/release.sh --finish v<versão>`.
 
 Para ensaiar sem criar uma versão, execute o fluxo manualmente em **Actions**: o DMG fica como artefato da execução. No Mac, use `scripts/build-release.sh` e depois `scripts/package-dmg.sh`.
 
