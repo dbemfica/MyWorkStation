@@ -9,7 +9,7 @@ enum CopilotQuota {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = ["--headless", "--stdio", "--no-auto-update"]
-        process.environment = environment
+        process.environment = EnvironmentSanitizer.sanitize(environment)
         let input = Pipe(), output = Pipe()
         process.standardInput = input
         process.standardOutput = output
