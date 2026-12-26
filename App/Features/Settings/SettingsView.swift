@@ -18,6 +18,7 @@ struct SettingsView: View {
                 case .tools: ToolsSettingsSection(padding: padding)
                 case .dictation: DictationSettingsSection(padding: padding)
                 case .development: DevelopmentSettingsSection(padding: padding)
+                case .application: ApplicationSettingsSection(padding: padding)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

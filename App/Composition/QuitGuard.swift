@@ -18,6 +18,7 @@ final class QuitGuard: NSObject, NSApplicationDelegate {
         Task {
             let quits = await model.prepareToQuit(ask: ask)
             isWaiting = false
+            if !quits { model.updates.quitCancelled() }
             reply(quits)
         }
         return .terminateLater

@@ -18,7 +18,7 @@ struct SettingsE2ETests {
             try await app.wait("conectores") { app.button("Conectar Serviço simulado") }
             #expect(app.button("Ocultar sessões") == nil)
 
-            for title in ["Aparência", "Chat", "Sessão e Git", "Ferramentas", "Ditado", "Desenvolvimento", "Conectores"] {
+            for title in ["Aparência", "Chat", "Sessão e Git", "Ferramentas", "Ditado", "Desenvolvimento", "Aplicativo", "Conectores"] {
                 try await app.press(title)
                 try await app.wait("seção \(title)") { heading(title, in: app) }
                 #expect((app.button("Conectar Serviço simulado") != nil) == (title == "Conectores"))
