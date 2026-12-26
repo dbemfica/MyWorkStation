@@ -139,7 +139,9 @@ public struct RefinementCard: Hashable, Sendable {
     }
 
     /// FNV-1a de 64 bits: estável entre execuções, ao contrário de `Hasher`.
+    /// Espaços nas pontas não contam: tirar o bloco do app pode mudar só eles.
     static func digest(_ text: String) -> String {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
         for byte in text.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3 }
         return String(hash, radix: 16) + ":\(text.utf8.count)"

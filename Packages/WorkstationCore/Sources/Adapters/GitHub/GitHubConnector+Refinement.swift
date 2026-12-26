@@ -20,7 +20,7 @@ extension GitHubConnector: RefinementCardPort {
         } catch is CancellationError {
             throw CancellationError()
         } catch {}
-        let body = json["body"]?.string ?? ""
+        let body = CardBlock.removing(from: json["body"]?.string ?? "", format: .markdown)
         var reference = reference
         reference.title = json["title"]?.string ?? reference.title
         reference.link = json["url"]?.string.flatMap(URL.init(string:)) ?? reference.link
@@ -41,5 +41,27 @@ extension GitHubConnector: RefinementCardPort {
             let label = match.1.map(String.init) ?? ""
             return .init(name: label.isEmpty ? String(match.2.split(separator: "/").last ?? match.2) : label, type: nil, size: nil)
         }
+    }
+}
+
+extension GitHubConnector: RefinementCardWritingPort {
+    public func cardSource(_ reference: RefinementCardReference) async throws -> RefinementCardSource {
+        let repository = reference.scope ?? ""
+        let issue = try await issue(repository: repository, number: reference.number)
+        var isPublic: Bool?
+        do {
+            isPublic = try await ghJSON(["repo", "view", repository, "--json", "isPrivate"], scope: repository)["isPrivate"]?.bool.map { !$0 }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {}
+        return RefinementCardSource(reference: reference, original: issue.body ?? "", format: .markdown, version: "", isPublic: isPublic)
+    }
+
+    /// O `gh` não grava com condição: entre a última releitura e a gravação, uma edição de outra pessoa pode ser
+    /// sobrescrita. O intervalo é de instantes, e o histórico de edições do GitHub guarda o texto anterior.
+    public func write(_ text: String, to source: RefinementCardSource) async throws {
+        let current = try await issue(repository: source.reference.scope ?? "", number: source.reference.number)
+        guard current.body ?? "" == source.original else { throw WorkError.conflict }
+        try await updateIssue(current, IssueEdit(title: current.title, body: text, labels: current.labels.map(\.name)))
     }
 }

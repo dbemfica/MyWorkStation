@@ -120,6 +120,14 @@ O My Workstation é um app nativo para macOS 26, escrito em Swift 6 com SwiftUI 
 - Os dados pertencem à conta que os leu: trocar de conta ou desconectar os apaga da memória e do `dashboard.json`. Uma falha mantém os últimos.
 - Para incluir um conector, implemente `DashboardSourcePort`. Contagens, raias, prazos e ordem ficam em `DashboardSummary`, no `Domain`.
 
+## Refinamento de requisitos
+
+- Comportamento e limites em [docs/refinamento-de-requisitos.md](docs/refinamento-de-requisitos.md). Atualize o documento quando eles mudarem.
+- As fases e as transições ficam em `RequirementRefinement`, no `Domain`. Enquanto `isRefining`, todo turno sai em planejamento e com `refusesEdits`. A sessão só deixa o planejamento por aprovação ou cancelamento.
+- O texto do card é dado de terceiros: vai ao agente delimitado por `RefinementInstructions` e nunca é registrado em log.
+- Todo texto gravado no card passa por `CardBlock`. Um bloco danificado bloqueia a gravação.
+- Para incluir um serviço, implemente `RefinementCardPort` e, para gravar, `RefinementCardWritingPort`.
+
 ## Desempenho
 
 Digitar atualiza só o editor. A resposta em andamento atualiza só a própria mensagem. Toda funcionalidade nova preserva isso.

@@ -39,6 +39,9 @@ struct RefinementPanel: View {
             if let approval = refinement.approval {
                 caption("Revisão \(approval.revision) aprovada em \(approval.date.formatted(date: .abbreviated, time: .shortened))")
             }
+            if let publication = refinement.publication {
+                caption("Revisão \(publication.revision) gravada no card em \(publication.date.formatted(date: .abbreviated, time: .shortened))")
+            }
         }
     }
 
@@ -53,8 +56,14 @@ struct RefinementPanel: View {
             }
             caption("Revisão \(revision.number) · \(revision.date.formatted(date: .abbreviated, time: .shortened))")
             if !revision.isValid { section("O que falta", revision.issues.map(\.message)) }
-            Button("Copiar especificação") { model.copySpecification(revision, in: projection.id) }
-                .buttonStyle(WSButtonStyle(variant: .secondary))
+            FlowLayout(spacing: Size.space2) {
+                Button("Copiar especificação") { model.copySpecification(revision, in: projection.id) }
+                    .buttonStyle(WSButtonStyle(variant: .secondary))
+                if model.canPublishRefinement(projection.id) {
+                    Button("Atualizar card original") { Task { await model.openRefinementPublishing(projection.id) } }
+                        .buttonStyle(WSButtonStyle(variant: .secondary))
+                }
+            }
             RefinementSpecification(sessionID: projection.id, messageID: revision.messageID).id(revision.messageID)
         } else {
             Text("A especificação aparece aqui quando o agente a entregar.").type(Typo.body).foregroundStyle(Palette.textSecondary)

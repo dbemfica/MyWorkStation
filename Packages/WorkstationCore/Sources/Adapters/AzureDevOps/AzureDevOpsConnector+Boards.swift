@@ -69,11 +69,11 @@ extension AzureDevOpsConnector: WorkItemDetailPort {
         return HTMLText.plain(text.replacing(/<li[^>]*>/.ignoresCase(), with: "• ").replacing(/<\/(li|h[1-6]|tr)>/.ignoresCase(), with: "\n"))
     }
 
-    private static func set(_ field: String, _ value: String) -> JSONValue {
+    static func set(_ field: String, _ value: String) -> JSONValue {
         ["op": "add", "path": .string("/fields/\(field)"), "value": .string(value)]
     }
 
-    private func write(_ method: String, _ path: String, in project: String, _ patch: [JSONValue]) async throws -> JSONValue {
+    func write(_ method: String, _ path: String, in project: String, _ patch: [JSONValue]) async throws -> JSONValue {
         try await request(method, path, in: project, body: .array(patch), contentType: "application/json-patch+json", scope: .work, isWrite: true)
     }
 

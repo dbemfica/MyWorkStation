@@ -190,6 +190,10 @@ private struct RefinementReview: View {
                 }
                 button("Continuar refinando") { model.continueRefining(id) }
                     .help("Escreva no compositor o que mudar na especificação")
+                if model.canPublishRefinement(id) {
+                    button("Atualizar card original") { Task { await model.openRefinementPublishing(id) } }
+                        .help("Mostra a prévia do que será gravado na descrição do card")
+                }
                 button("Ver refinamento") { model.showRefinement(id) }
                 button("Copiar especificação") { model.copySpecification(revision, in: id) }
                 button("Cancelar refinamento") { model.refinementToCancel = id }

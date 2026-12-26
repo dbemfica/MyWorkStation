@@ -81,6 +81,10 @@ final class AppModel {
     var sessionToDelete: AgentSession?
     /// Sessão aguardando a confirmação de sair do refinamento.
     var refinementToCancel: SessionID?
+    /// Folha aberta para gravar a especificação no card.
+    var refinementPublisher: RefinementPublisher?
+    /// Gravações sem resposta, por card, até a conferência no serviço.
+    @ObservationIgnored var uncertainPublications: [String: UncertainPublication] = [:]
     /// Folha aberta para a sessão selecionada: mudanças, commit, PR ou nova sessão em worktree.
     var workspaceSheet: WorkspaceSheet?
     /// Imagem da conversa aberta em tamanho maior.

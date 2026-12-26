@@ -69,6 +69,26 @@ extension AppFlowTests {
         }
     }
 
+    /// Só a tela montada liga o botão do cartão à folha, e a prévia calculada ao botão que grava.
+    @Test("atualizar o card mostra a prévia e só grava depois da confirmação")
+    func updatesTheCardFromTheSheet() async throws {
+        try await HeadlessApp.run { app in
+            let sessions = app.model.sessions
+            let id = try await pickIssue(app)
+            let service = try #require(app.model.composition.simulatedGitHub)
+            try await app.press("Refinar antes de executar")
+            try await app.waitUntil("aprovação disponível") { app.button("Aprovar e implementar") != nil && sessions.canApproveRefinement(id) }
+            try await app.press("Atualizar card original")
+            try await app.wait("aviso de repositório público") { app.text(containing: "O repositório é público") }
+            try await app.wait("linha da diferença") { app.text(containing: "Entrou: ### Requisitos funcionais") }
+            #expect(service.writes.isEmpty)
+            try await app.press("Gravar no card")
+            try await app.waitUntil("gravação") { sessions.session(id)?.refinement?.publication?.revision == 1 }
+            #expect(service.writes.count == 1)
+            try await app.waitUntil("folha fechada") { app.element(id: "refinement-publishing") == nil }
+        }
+    }
+
     @Test("digitar não refaz o cartão nem a aba do refinamento")
     func typingDoesNotRefreshTheRefinement() async throws {
         try await HeadlessApp.run { app in

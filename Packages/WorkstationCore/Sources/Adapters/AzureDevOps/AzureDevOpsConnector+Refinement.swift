@@ -30,16 +30,47 @@ extension AzureDevOpsConnector: RefinementCardPort {
         var reference = reference
         reference.title = item.title
         reference.link = item.url ?? reference.link
-        let text = Self.descriptionFields.lazy.compactMap { fields?[$0]?.string }.map(Self.plainText).first { !$0.isEmpty }
+        let field = Self.descriptionField(fields, kind: item.kind)
+        let text = Self.plainText(CardBlock.removing(from: fields?[field]?.string ?? "", format: Self.format(of: field, in: json)))
         let attachments = (json["relations"]?.array ?? []).filter { $0["rel"]?.string == "AttachedFile" }.map {
             RefinementCard.Attachment(name: $0["attributes"]?["name"]?.string ?? "sem nome", type: nil,
                                       size: $0["attributes"]?["resourceSize"]?.number.map { Int($0) })
         }
-        var card = RefinementCard(reference: reference, title: item.title, text: text ?? "",
+        var card = RefinementCard(reference: reference, title: item.title, text: text,
                                   criteria: fields?[Self.criteriaField]?.string.map(Self.plainText)?.nonEmpty, state: item.state, type: item.kind,
                                   version: item.revision.map(String.init) ?? "", comments: comments, attachments: attachments,
                                   totalComments: list?["totalCount"]?.number.map { max(Int($0), comments.count) })
         card.limits.commentsUnavailable = list == nil
         return card
+    }
+}
+
+extension AzureDevOpsConnector: RefinementCardWritingPort {
+    /// Campo com texto; sem nenhum, o que o formulário do tipo mostra.
+    static func descriptionField(_ fields: JSONValue?, kind: String) -> String {
+        descriptionFields.first { !plainText(fields?[$0]?.string ?? "").isEmpty } ?? descriptionFields[kind == "Bug" ? 1 : 0]
+    }
+
+    /// Só os campos já convertidos para Markdown aparecem em `multilineFieldsFormat`. A documentação não garante que
+    /// comentários HTML sobrevivam à gravação, por isso os marcadores ficam à vista.
+    static func format(of field: String, in json: JSONValue) -> CardBlock.Format {
+        let formats = json["multilineFieldsFormat"]?.objectValues ?? [:]
+        let value = formats.first { $0.key.caseInsensitiveCompare(field) == .orderedSame }?.value.string
+        return value?.caseInsensitiveCompare("Markdown") == .orderedSame ? .visibleMarkdown : .html
+    }
+
+    public func cardSource(_ reference: RefinementCardReference) async throws -> RefinementCardSource {
+        let json = try await get("wit/workitems/\(reference.number)", in: try checkedProject(reference.scope ?? ""), scope: .work)
+        guard let item = workItem(json), item.number == reference.number, let revision = item.revision else { throw Self.unexpected }
+        let field = Self.descriptionField(json["fields"], kind: item.kind)
+        return RefinementCardSource(reference: reference, original: json["fields"]?[field]?.string ?? "", format: Self.format(of: field, in: json),
+                                    field: field, version: String(revision))
+    }
+
+    /// O teste de `/rev` faz o serviço recusar a gravação inteira se o card mudou.
+    public func write(_ text: String, to source: RefinementCardSource) async throws {
+        guard let revision = Double(source.version), let field = source.field, Self.descriptionFields.contains(field) else { throw Self.unexpected }
+        _ = try await write("PATCH", "wit/workitems/\(source.reference.number)", in: try checkedProject(source.reference.scope ?? ""),
+                            [["op": "test", "path": "/rev", "value": .number(revision)], Self.set(field, text)])
     }
 }

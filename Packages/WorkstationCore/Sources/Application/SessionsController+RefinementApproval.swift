@@ -93,6 +93,13 @@ extension SessionsController {
         return true
     }
 
+    /// O card já tem o bloco desta revisão. A fase não muda: publicar não depende de aprovar.
+    public func notePublication(_ id: SessionID, refinement: UUID, revision: Int) {
+        guard let current = session(id)?.refinement, current.id == refinement,
+              current.revisions.contains(where: { $0.number == revision }) else { return }
+        mutate(id) { $0.refinement?.publication = .init(revision: revision, date: now()) }
+    }
+
     /// Dispensa o aviso da última conferência.
     public func clearRefinementCheck(_ id: SessionID) {
         if refinementChecks[id] != .reading { refinementChecks[id] = nil }
