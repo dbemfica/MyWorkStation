@@ -46,7 +46,7 @@ public struct PseudoTerminal: TerminalPort {
         env["MW_TERMINAL"] = "1"
         let name = (shell as NSString).lastPathComponent
         let argv: [String] = ["-\(name)"] // login shell: lê o perfil do usuário
-        let envp = env.map { "\($0.key)=\($0.value)" }
+        let envp = EnvironmentSanitizer.sanitize(env).map { "\($0.key)=\($0.value)" }
 
         var pid: pid_t = 0
         let status = withCStrings(argv) { cArgs in

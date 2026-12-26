@@ -41,7 +41,7 @@ public actor ACPAgentConnector: WorkstationConnector, AgentRuntimePort, Connecto
                 openTerminal: @escaping @Sendable ([String]) -> Void) {
         self.init(provider, locator: locator, runner: runner, launch: { executable, arguments, directory, extra in
             if let transportFactory { return try transportFactory(executable, arguments, directory) }
-            let environment = EnvironmentSanitizer.sanitize(ProcessInfo.processInfo.environment).merging(extra) { $1 }
+            let environment = ProcessInfo.processInfo.environment.merging(extra) { $1 }
             return try ProcessLineTransport(executable: executable, arguments: arguments, workingDirectory: directory, environment: environment)
         }, openTerminal: openTerminal)
     }
