@@ -50,5 +50,19 @@
 	<string>O My Workstation usa o microfone somente enquanto você dita uma tarefa. O áudio é transcrito no Mac e descartado.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>O ditado usa o reconhecimento de fala da Apple executado neste Mac para transformar sua fala em texto editável.</string>
+	<key>SUAutomaticallyUpdate</key>
+	<false/>
+	<key>SUEnableAutomaticChecks</key>
+	<false/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/dbemfica/MyWorkStation/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string></string>
+	<key>SURequireFeedBundleIdentifier</key>
+	<true/>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
 </dict>
 </plist>

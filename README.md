@@ -20,6 +20,10 @@ Para conferir o download, baixe também o arquivo `.sha256` e rode na mesma past
 shasum -a 256 -c MyWorkstation-*.dmg.sha256
 ```
 
+## Atualizar
+
+Abra **Configurações → Aplicativo** e clique em **Buscar atualizações**. O app baixa e prepara a versão nova; para concluir, clique em **Reiniciar e atualizar**. Nenhuma busca é feita sem o seu clique. As versões até a 0.1.1 não têm esse recurso e precisam ser atualizadas pelo DMG.
+
 ## Compilar
 
 Requer Xcode 27 e XcodeGen.
@@ -34,12 +38,22 @@ O app fica em `build/Release/`. Para trabalhar no Xcode, rode `xcodegen generate
 
 ## Publicar uma versão
 
-1. Atualize `CFBundleShortVersionString` e `CFBundleVersion` em `project.yml`, rode `xcodegen generate` e faça o commit.
+1. Atualize `CFBundleShortVersionString` e `CFBundleVersion` em `project.yml`, rode `xcodegen generate` e faça o commit. O `CFBundleVersion` precisa aumentar a cada versão: é ele que o app compara ao buscar atualizações.
 2. Crie e envie a tag com a mesma versão, como `v0.1.0`.
-3. O fluxo [release.yml](.github/workflows/release.yml) testa, compila, gera o DMG e cria um **rascunho** em Releases.
-4. Baixe o DMG do rascunho, teste e publique.
+3. O fluxo [release.yml](.github/workflows/release.yml) testa, compila, gera o DMG e o `appcast.xml` e cria um **rascunho** em Releases.
+4. Baixe o DMG do rascunho, teste e publique. O app só encontra a versão depois da publicação, e ela precisa estar marcada como a mais recente (**Latest**).
 
 Para ensaiar sem criar uma versão, execute o fluxo manualmente em **Actions**: o DMG fica como artefato da execução. No Mac, use `scripts/build-release.sh` e depois `scripts/package-dmg.sh`.
+
+### Chave das atualizações
+
+O app só instala atualizações assinadas com a chave do projeto. Configure uma única vez, depois de compilar:
+
+1. Rode `build/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys`. A chave privada fica no seu Keychain, e o comando mostra a chave pública.
+2. Copie a chave pública para `SUPublicEDKey`, em `project.yml`, e rode `xcodegen generate`.
+3. Exporte a chave privada com a opção `-x` para um arquivo fora do repositório, cadastre o conteúdo no segredo `SPARKLE_PRIVATE_KEY` do GitHub Actions, guarde uma cópia num gerenciador de senhas e apague o arquivo.
+
+Não perca essa chave: sem ela e sem um certificado Developer ID, os apps já instalados não aceitam mais atualizações.
 
 ### Assinar e notarizar
 

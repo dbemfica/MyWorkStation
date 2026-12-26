@@ -46,6 +46,9 @@ public final class ShellCommandsController {
         sessions.onUserCommandsRemoved = { [weak self] ids in ids.forEach { self?.stop($0) } }
     }
 
+    /// Comandos em execução agora.
+    public var runningCount: Int { entries.count }
+
     /// Roda o comando do rascunho, mesmo com o agente trabalhando. Anexos e contexto ficam para a próxima mensagem.
     @discardableResult
     public func runDraft(_ id: SessionID) -> Bool {

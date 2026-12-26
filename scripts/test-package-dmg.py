@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import plistlib
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -46,6 +47,42 @@ class PackageDMGTests(unittest.TestCase):
             self.assertEqual(os.readlink(mount / "Applications"), "/Applications")
             signature = subprocess.run(["codesign", "-dvv", mount / "Exemplo.app"], capture_output=True, text=True).stderr
             self.assertIn("Signature=adhoc", signature)
+        finally:
+            subprocess.run(["hdiutil", "detach", mount], check=True, capture_output=True)
+
+    def test_signs_nested_updater_components(self):
+        framework = self.app / "Contents/Frameworks/Sparkle.framework"
+        version = framework / "Versions/B"
+        (version / "Resources").mkdir(parents=True)
+        for link, target in (("Versions/Current", "B"), ("Sparkle", "Versions/Current/Sparkle"),
+                             ("Resources", "Versions/Current/Resources")):
+            (framework / link).symlink_to(target)
+        info = {"CFBundleExecutable": "Sparkle", "CFBundleIdentifier": "test.sparkle", "CFBundlePackageType": "FMWK"}
+        (version / "Resources/Info.plist").write_bytes(plistlib.dumps(info))
+        shutil.copy(self.exe, version / "Sparkle")
+        shutil.copy(self.exe, version / "Autoupdate")
+        nested = {"Autoupdate": version / "Autoupdate"}
+        for name in ("XPCServices/Installer.xpc", "XPCServices/Downloader.xpc", "Updater.app"):
+            bundle = version / name
+            (bundle / "Contents/MacOS").mkdir(parents=True)
+            shutil.copy(self.exe, bundle / "Contents/MacOS/Exemplo")
+            (bundle / "Contents/Info.plist").write_bytes(plistlib.dumps(
+                {"CFBundleExecutable": "Exemplo", "CFBundleIdentifier": "test." + bundle.stem.lower(),
+                 "CFBundlePackageType": "APPL" if name.endswith("app") else "XPC!"}))
+            nested[name] = bundle
+        for path in nested.values():
+            subprocess.run(["codesign", "--remove-signature", path], check=True, capture_output=True)
+        result = self.package()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        mount = self.root / "volume"
+        mount.mkdir()
+        subprocess.run(["hdiutil", "attach", self.out / "MyWorkstation-9.8.7.dmg", "-nobrowse", "-readonly", "-mountpoint", mount],
+                       check=True, capture_output=True)
+        try:
+            for name in nested:
+                with self.subTest(name=name):
+                    path = mount / "Exemplo.app/Contents/Frameworks/Sparkle.framework/Versions/B" / name
+                    self.assertEqual(subprocess.run(["codesign", "--verify", "--strict", path], capture_output=True).returncode, 0)
         finally:
             subprocess.run(["hdiutil", "detach", mount], check=True, capture_output=True)
 

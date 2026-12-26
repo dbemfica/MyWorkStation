@@ -16,6 +16,22 @@ class RepositoryTests(unittest.TestCase):
                 self.assertIn(f"- path: {name}\n        buildPhase: resources", project)
         self.assertIn("Microsoft Corporation", (ROOT / "THIRD_PARTY_NOTICES.md").read_text())
 
+    def test_updates_are_manual_and_signed(self):
+        with (ROOT / "App/Resources/Info.plist").open("rb") as file:
+            info = plistlib.load(file)
+        for key in ("SUEnableAutomaticChecks", "SUAutomaticallyUpdate"):
+            self.assertIs(info[key], False, key)
+        for key in ("SUVerifyUpdateBeforeExtraction", "SURequireSignedFeed", "SURequireFeedBundleIdentifier"):
+            self.assertIs(info[key], True, key)
+        self.assertTrue(info["SUFeedURL"].startswith("https://"))
+        self.assertIn("Sparkle", (ROOT / "THIRD_PARTY_NOTICES.md").read_text())
+
+    def test_update_key_reaches_only_its_step(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        self.assertEqual(workflow.count("secrets.SPARKLE_PRIVATE_KEY"), 1)
+        step = next(part for part in workflow.split("\n      - ") if "secrets.SPARKLE_PRIVATE_KEY" in part)
+        self.assertIn("| scripts/generate-appcast.sh", step)
+
     def test_documents_point_to_existing_files(self):
         for name in ("README.md", "AGENTS.md", "SECURITY.md"):
             text = (ROOT / name).read_text()

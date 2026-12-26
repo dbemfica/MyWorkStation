@@ -49,7 +49,14 @@ else
     app_options=()
 fi
 if [[ -d "$app/Contents/Frameworks" ]]; then
-    for item in "$app/Contents/Frameworks/"*; do "${sign[@]}" "$item"; done
+    for item in "$app/Contents/Frameworks/"*; do
+        # O Sparkle leva executáveis próprios, que a assinatura do framework não refaz.
+        for nested in XPCServices/Installer.xpc XPCServices/Downloader.xpc Autoupdate Updater.app; do
+            nested="$item/Versions/Current/$nested"
+            if [[ -e "$nested" ]]; then "${sign[@]}" --preserve-metadata=entitlements "$nested"; fi
+        done
+        "${sign[@]}" "$item"
+    done
 fi
 "${sign[@]}" ${app_options[@]+"${app_options[@]}"} "$app"
 

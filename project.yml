@@ -19,6 +19,9 @@ packages:
   MSAL:
     url: https://github.com/AzureAD/microsoft-authentication-library-for-objc
     exactVersion: 2.19.2
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.11.1
 targets:
   MyWorkstation:
     type: application
@@ -44,6 +47,7 @@ targets:
       - package: WorkstationCore
         product: TestSupport
       - package: MSAL
+      - package: Sparkle
     info:
       path: App/Resources/Info.plist
       properties:
@@ -63,6 +67,14 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: local.myworkstation.app.msal
             CFBundleURLSchemes: [msauth.local.myworkstation.app]
+        # Atualização do app: só busca quando a pessoa pede. A chave pública vazia desliga o recurso.
+        SUFeedURL: https://github.com/dbemfica/MyWorkStation/releases/latest/download/appcast.xml
+        SUPublicEDKey: ""
+        SUEnableAutomaticChecks: false
+        SUAutomaticallyUpdate: false
+        SUVerifyUpdateBeforeExtraction: true
+        SURequireSignedFeed: true
+        SURequireFeedBundleIdentifier: true
         LSApplicationQueriesSchemes: [msauthv2, msauthv3]
     settings:
       configs:
@@ -96,6 +108,7 @@ targets:
       - package: WorkstationCore
         product: TestSupport
       - package: MSAL
+      - package: Sparkle
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: local.myworkstation.tests

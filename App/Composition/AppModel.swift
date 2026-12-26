@@ -56,6 +56,8 @@ final class AppModel {
     let dictation: DictationController
     let tools: ToolsController
     let operations = OperationsController()
+    /// Atualização do app, só a pedido.
+    let updates: AppUpdateController
     /// Arquivos, mudanças e Git da sessão (Fase 5).
     let workspace: SessionWorkspaceController
     let images: ImageAttachmentStore
@@ -138,6 +140,7 @@ final class AppModel {
 
         let composition = AppComposition(preferences: prefs, uiTesting: options.uiTesting, git: options.git, simulatedAzure: options.simulatedAzure)
         self.composition = composition
+        self.updates = AppUpdateController(port: composition.updater)
         self.gitHub = Self.makeGitHub(composition: composition, repository: prefs.gitHubRepository)
         let connectors = ConnectorsController(registry: composition.registry,
                                               enabled: Set(prefs.enabledConnectors.map(ConnectorID.init)))

@@ -13,6 +13,10 @@ final class AppComposition {
     let registry: ConnectorRegistry
     /// `gh` em memória dos testes; `nil` no app real.
     let simulatedGitHub: SimulatedGitHubCLI?
+    /// Nos testes é um `FakeAppUpdater`: o Sparkle nunca é iniciado.
+    let updater: any AppUpdatePort
+    /// Versão e build instalados, como "0.1.1 (2)".
+    let appVersion: String
 
     init(preferences: Preferences, uiTesting: Bool = false, git simulatedGit: (any LocalGitPort)? = nil, simulatedAzure: Bool = false) {
         self.uiTesting = uiTesting
@@ -20,6 +24,9 @@ final class AppComposition {
         self.simulatedGitHub = simulatedGitHub
         git = GitController(git: simulatedGit ?? (uiTesting ? LocalGit(runner: GitUITestRunner()) : LocalGit()))
         let info = Bundle.main.infoDictionary ?? [:]
+        updater = uiTesting ? FakeAppUpdater() : SparkleUpdater()
+        appVersion = uiTesting ? "1.0.0 (1)"
+            : "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))"
         let teams: TeamsConnector = uiTesting
             // Teste de interface: Graph e login simulados, com um ID de registro fictício.
             ? TeamsConnector(http: SimulatedGraphHTTP(), tokens: SimulatedTokenProvider(),
