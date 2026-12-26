@@ -15,6 +15,11 @@ class ModelPickerDesktopIconsTest(unittest.TestCase):
         self.assertIn("Color(red: 217.0 / 255, green: 119.0 / 255, blue: 87.0 / 255)", picker)
         self.assertIn("asset == \"AnthropicMark\" ? claudeOrange : .white", picker)
 
+    def test_claude_mark_is_always_desktop_orange(self):
+        picker = (ROOT / "App/Features/ModelPicker/ModelPickerView.swift").read_text()
+        self.assertIn('if asset == "AnthropicMark" { return "ClaudeDesktopMark" }', picker)
+        self.assertIn("if usesDesktopMark || asset == \"AnthropicMark\" {", picker)
+
     def test_desktop_marks_are_in_asset_catalog(self):
         catalog = ROOT / "App/Resources/Assets.xcassets"
         for name in ("ClaudeDesktopMark", "CopilotDesktopMark"):
