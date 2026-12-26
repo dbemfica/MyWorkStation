@@ -14,7 +14,7 @@ public struct LocalShellCommand: ShellCommandPort {
     static func arguments(shell: String, command: String) -> [String] { [shell, "-l", "-c", command] }
 
     func childEnvironment(directory: String) -> [String: String] {
-        environment.merging(["TERM": "dumb", "PWD": directory, "MW_TERMINAL": "1"]) { $1 }
+        EnvironmentSanitizer.sanitize(environment.merging(["TERM": "dumb", "PWD": directory, "MW_TERMINAL": "1"]) { $1 })
     }
 
     public func start(_ command: String, directory: String, shell: String) async throws -> any ShellExecution {

@@ -8,6 +8,7 @@ if grep -rnE 'XCUIApplication|CGEvent|NSPasteboard\.general|bundle\.ui-testing' 
     exit 1
 fi
 python3 design-system/gerar_tokens.py --check
+python3 scripts/test-credential-storage.py
 python3 scripts/test-model-picker-logos.py
 python3 scripts/test-model-picker-desktop-icons.py
 python3 scripts/test-model-picker-openai-mark.py

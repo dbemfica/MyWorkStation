@@ -22,4 +22,5 @@ jobs:
       - run: python3 scripts/test-publication.py
       - run: python3 scripts/test-protected-files.py
       - run: python3 scripts/test-repository.py
+      - run: python3 scripts/test-credential-storage.py
       - run: scripts/hooks/pre-commit

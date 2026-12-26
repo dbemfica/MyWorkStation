@@ -157,7 +157,7 @@ public final class ProcessLineTransport: LineTransport, @unchecked Sendable {
         self.continuation = continuation
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
-        process.environment = environment
+        process.environment = EnvironmentSanitizer.sanitize(environment)
         if let workingDirectory { process.currentDirectoryURL = URL(fileURLWithPath: workingDirectory) }
         process.standardInput = input
         process.standardOutput = output

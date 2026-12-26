@@ -51,7 +51,7 @@ public struct ProcessRunner: CommandRunning {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
-        process.environment = environment.merging(extra) { _, new in new }
+        process.environment = EnvironmentSanitizer.sanitize(environment.merging(extra) { _, new in new })
         if let workingDirectory { process.currentDirectoryURL = URL(fileURLWithPath: workingDirectory) }
         let out = Pipe(), err = Pipe()
         process.standardOutput = out
