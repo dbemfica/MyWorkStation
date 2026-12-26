@@ -197,6 +197,13 @@ extension AgentSession {
         refinement?.move(to: .awaitingReply)
     }
 
+    /// O agente não aceitou o pedido de implementar: a revisão volta a esperar a decisão, em planejamento.
+    public mutating func reopenApproval(_ messageID: UUID) {
+        guard refinement?.phase == .reviewing, refinement?.approval?.messageID == messageID else { return }
+        refinement?.approval = nil
+        isPlanning = true
+    }
+
     /// Numa cópia da conversa ficam as revisões mantidas, sem aprovação nem publicação.
     public mutating func forkRefinement(keeping messages: Set<UUID>) {
         guard refinement?.hasStarted == true else {

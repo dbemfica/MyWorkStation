@@ -77,7 +77,7 @@ struct SidePanelView: View {
                 }
             }
             Menu {
-                ForEach(state.addableTools) { tab in
+                ForEach(model.panelTools(for: session.id)) { tab in
                     Button(tab.title, systemImage: tab.symbol) { model.panels.open(tab, in: session.id) }
                 }
                 Divider()
@@ -141,6 +141,7 @@ struct SidePanelView: View {
         case .pullRequest: PullRequestPanelView(session: session)
         case .linkedItems: LinkedItemsPanelView(session: session)
         case .device: DevicePanelView(sessionID: session.id)
+        case .refinement: if let projection = model.sessions.projection(session.id) { RefinementPanel(projection: projection) }
         case .session(let other): SessionSideView(sessionID: other, compact: true)
         }
     }

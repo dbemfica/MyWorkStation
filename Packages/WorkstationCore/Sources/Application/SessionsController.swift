@@ -76,6 +76,8 @@ public final class SessionsController {
     @ObservationIgnored public var refinementAccount: @MainActor (ConnectorID) -> String? = { _ in nil }
     /// Card lido sem os comentários, à espera da escolha do usuário. Fica só em memória.
     @ObservationIgnored var cardsAwaitingChoice: [SessionID: RefinementCard] = [:]
+    /// Última conferência do card antes de aprovar.
+    public internal(set) var refinementChecks: [SessionID: RefinementCheck] = [:]
     /// Turnos de refinamentos cancelados: o que ainda chegar deles não pede decisão, e a fila não anda.
     @ObservationIgnored var abandonedRuns: Set<SessionID> = []
     /// Chamado ao fim de cada turno concluído (ex.: gerar o título da sessão).
@@ -304,6 +306,7 @@ public final class SessionsController {
         runTasks[id]?.cancel()
         runTasks[id] = nil
         cardsAwaitingChoice[id] = nil
+        refinementChecks[id] = nil
         abandonedRuns.remove(id)
         endStream(id)
         if let session = session(id) { closeAgents(of: session) }
@@ -1074,11 +1077,12 @@ public final class SessionsController {
             // A conversa seguiu sem o plano.
             s.planProposal = nil
         }
-        if s.isRefining, command == nil {
+        let refines = s.isRefining && approvedPlan == nil
+        if refines, command == nil {
             if let instructions = card.map({ RefinementInstructions.start(card: $0) }) ?? refinementInstructions(s) {
                 providerText += "\n\n" + instructions
             }
-            if card != nil { s.refinement?.startMessageID = userMessage.id }
+            if card != nil, s.refinement?.startMessageID == nil { s.refinement?.startMessageID = userMessage.id }
             s.refinement?.move(to: .refining)
             s.refinement?.error = nil
         }
@@ -1089,7 +1093,7 @@ public final class SessionsController {
                                        forkThroughRunID: s.providerSessionRef == nil ? s.forkSourceRunID : nil)
         request.attachments = attachments
         request.isPlanning = s.isPlanning
-        request.refusesEdits = s.isRefining
+        request.refusesEdits = refines
         request.promptSuggestions = promptSuggestionsEnabled && runtime.runtimeCapabilities.promptSuggestion
         if request.promptSuggestions { suggestionRuns.insert(id) } else { suggestionRuns.remove(id) }
         s.promptSuggestion = nil
@@ -1108,6 +1112,7 @@ public final class SessionsController {
         }
         replace(s)
 
+        refinementChecks[id] = nil
         let userMessageID = userMessage.id
         let usedSelection = request.selection
         runRuntimes[id] = runtime
@@ -1408,7 +1413,9 @@ public final class SessionsController {
         let wasAccepted = accepted
         /// O agente nem recebeu o pedido de implementar: o plano volta a esperar a decisão.
         func reopenPlanIfRefused() {
-            if !wasAccepted, s.planProposal?.implementationMessageID == userMessageID { s.planProposal?.implementationMessageID = nil }
+            guard !wasAccepted, s.planProposal?.implementationMessageID == userMessageID else { return }
+            s.planProposal?.implementationMessageID = nil
+            s.reopenApproval(userMessageID)
         }
         let abandoned = abandonedRuns.contains(id)
         /// Fora do refinamento, devolve o pedido como veio.
@@ -1445,6 +1452,7 @@ public final class SessionsController {
                 s.pendingHandoff = false
             }
             setUserState(.completed)
+            if s.refinement?.approval?.messageID == userMessageID { s.refinement?.move(to: .implementing) }
             if let sent = s.messages.first(where: { $0.id == userMessageID }) { s.referencePicks.subtract(sent.contextSnapshot.map(\.id)) }
             s.draft = s.draft.trimmingCharacters(in: .whitespacesAndNewlines) == s.messages.first(where: { $0.id == userMessageID })?.text ? "" : s.draft
             if let text = s.messages.first(where: { $0.id == userMessageID })?.text { s.promptHistory.append(text) }
@@ -1621,7 +1629,15 @@ public final class SessionsController {
                 s.activeRunID = nil
             }
             s.runStartedAt = nil
-            if s.refinement?.phase == .refining { s.refinement?.move(to: .interrupted) }
+            switch s.refinement?.phase {
+            case .refining?: s.refinement?.move(to: .interrupted)
+            case .implementing?: s.refinement?.move(to: .finished)
+            // O agente encerrou sem aceitar o pedido de implementar.
+            case .reviewing?:
+                if s.refinement?.approval?.messageID == userMessageID { s.planProposal?.implementationMessageID = nil }
+                s.reopenApproval(userMessageID)
+            default: break
+            }
             s.pendingQuestions.removeAll(where: \.isBlocking)
             if s.status == .running || (s.status == .awaitingAction && s.pendingApprovals.isEmpty && s.activeRunID == nil) {
                 s.status = .completed

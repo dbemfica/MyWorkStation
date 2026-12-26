@@ -40,6 +40,16 @@ enum RefinementInstructions {
         """, dismissed(refinement)].compactMap { $0 }.joined(separator: "\n\n")
     }
 
+    /// Turno que implementa a revisão aprovada.
+    static func implementation(_ card: RefinementCardReference, specification: String) -> String {
+        """
+        [My Workstation] O usuário aprovou a especificação abaixo, do card \(identity(card)) (\(card.originName)). \
+        Implemente o que ela descreve, siga as regras do projeto e confira cada critério de aceite.
+
+        \(specification)
+        """
+    }
+
     /// Diferente a cada turno, para o texto do card não conseguir imitar o fim do bloco.
     static func marker() -> String { String(UUID().uuidString.prefix(8)) }
 

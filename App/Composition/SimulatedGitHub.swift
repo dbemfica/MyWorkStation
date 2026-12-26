@@ -103,7 +103,7 @@ final class SimulatedGitHubCLI: CommandRunning, @unchecked Sendable {
             return json(issues.filter { $0.isOpen == open }.map(\.json))
         case "issue view":
             guard let index else { return CommandResult(exitCode: 1, stdout: "", stderr: "HTTP 404") }
-            return json(issues[index].json)
+            return json(issues[index].json.merging(["comments": [[String: Any]]()]) { $1 })
         case "issue create":
             let labels = args.indices.filter { args[$0] == "--label" }.map { args[$0 + 1] }
             let new = (issues.map(\.number).max() ?? 0) + 1

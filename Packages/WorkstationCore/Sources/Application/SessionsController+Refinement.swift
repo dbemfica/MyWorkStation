@@ -171,6 +171,7 @@ extension SessionsController {
     public func cancelRefinement(_ id: SessionID) {
         guard let s = session(id), s.isRefining else { return }
         cardsAwaitingChoice[id] = nil
+        refinementChecks[id] = nil
         let running = isRunning(id)
         if running { abandonedRuns.insert(id) }
         mutate(id) { s in
@@ -178,6 +179,7 @@ extension SessionsController {
             s.planProposal = nil
             s.refinement?.move(to: .cancelled)
             s.refinement?.error = nil
+            s.refinement?.approval = nil
             if s.refinement?.hasStarted == true { s.messages.append(Message(role: .system, text: "Refinamento cancelado.")) }
         }
         if running { Task { await cancel(id) } }
