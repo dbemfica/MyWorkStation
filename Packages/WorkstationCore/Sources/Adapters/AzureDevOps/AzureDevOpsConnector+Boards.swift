@@ -59,8 +59,7 @@ extension AzureDevOpsConnector: WorkItemDetailPort {
         let json = try await get("wit/workitems/\(item.number)", in: try checkedProject(item.scope), scope: .work)
         guard var current = workItem(json) else { throw Self.unexpected }
         if json["fields"]?["System.TeamProject"] == nil { current.scope = item.scope }
-        // Em alguns processos, o texto do bug fica nos passos de reprodução.
-        let text = ["System.Description", "Microsoft.VSTS.TCM.ReproSteps"].lazy
+        let text = Self.descriptionFields.lazy
             .compactMap { json["fields"]?[$0]?.string }.map(Self.plainText).first { !$0.isEmpty }
         return WorkItemDetail(item: current, description: text, iterationPath: json["fields"]?["System.IterationPath"]?.string)
     }

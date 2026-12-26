@@ -82,6 +82,11 @@ public protocol WorkItemDetailPort: Sendable {
     func detail(of item: WorkItem) async throws -> WorkItemDetail
 }
 
+/// Leitura detalhada do card que vai ser refinado. Falha só nos comentários marca `limits.commentsUnavailable`.
+public protocol RefinementCardPort: Sendable {
+    func refinementCard(_ reference: RefinementCardReference) async throws -> RefinementCard
+}
+
 public protocol AutomationsPort: Sendable {
     func listPipelines(scope: String) async throws -> [Pipeline]
     func listRuns(scope: String) async throws -> [PipelineRun]

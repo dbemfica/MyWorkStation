@@ -380,6 +380,10 @@ public final class GitHubConnector: WorkstationConnector, ConnectorConfigurable,
             return .failed(NormalizedError(code: "github-session", message: "A sessão do GitHub expirou.",
                                            recovery: "Use Reconectar em Configurações."))
         }
+        if text.contains("error connecting to") || text.contains("no such host") || text.contains("could not resolve host")
+            || text.contains("network is unreachable") {
+            return .failed(NormalizedError(code: "github-offline", message: "Sem conexão com o GitHub.", recovery: "Verifique a rede e tente de novo."))
+        }
         if text.contains("could not resolve") || text.contains("http 404") {
             return .failed(NormalizedError(code: "github-not-found", message: "Não encontrado\(scope.map { ": \($0)" } ?? "")."))
         }

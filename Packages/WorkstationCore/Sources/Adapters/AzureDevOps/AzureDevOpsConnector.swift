@@ -299,10 +299,11 @@ public final class AzureDevOpsConnector: WorkstationConnector, ConnectorConfigur
     }
 
     func request(_ method: String, _ path: String, in project: String? = nil, query: [(String, String)] = [], body: JSONValue? = nil,
-                 contentType: String = "application/json", scope: AzureScope, isWrite: Bool = false) async throws -> JSONValue {
+                 contentType: String = "application/json", scope: AzureScope, version: String = AzureDevOpsClient.version, isWrite: Bool = false) async throws -> JSONValue {
         let client = try client()
         do {
-            return try await client.json(method, apiPath(path, in: project), query: query, body: body, contentType: contentType, isWrite: isWrite)
+            return try await client.json(method, apiPath(path, in: project), query: query, body: body, contentType: contentType,
+                                         version: version, isWrite: isWrite)
         } catch let e as AzureFailure { throw Self.workError(e, scope: scope) }
     }
 
