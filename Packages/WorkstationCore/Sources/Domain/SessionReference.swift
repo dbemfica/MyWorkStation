@@ -90,7 +90,7 @@ public enum SessionReferences {
     }
 
     /// O item do menu `#` guarda o título como "#482 Título".
-    private static func reference(from item: ContextItem) -> SessionReference? {
+    static func reference(from item: ContextItem) -> SessionReference? {
         let kind: RepositoryReference.Kind
         switch item.kind {
         case .workItem: kind = .workItem

@@ -353,6 +353,7 @@ public final class SessionsController {
         mutate(id, .info) { s in
             s.draft = entries[next].text
             s.context = entries[next].contextSnapshot
+            s.referencePicks = []
             s.promptSuggestion = nil
         }
         return true
@@ -369,12 +370,14 @@ public final class SessionsController {
             mutate(id, .info) { s in
                 s.draft = entries[next].text
                 s.context = entries[next].contextSnapshot
+                s.referencePicks = []
             }
         } else {
             historyCursor[id] = nil
             mutate(id, .info) { s in
                 s.draft = ""
                 s.context = []
+                s.referencePicks = []
             }
         }
         return true
@@ -404,6 +407,7 @@ public final class SessionsController {
             guard let removed = s.rewind(toBefore: messageID) else { return }
             s.draft = removed.text
             s.context = removed.contextSnapshot
+            s.referencePicks = []
             s.providerSessionRef = nil
             s.forkSourceRef = nil
             s.forkSourceRunID = nil
@@ -463,6 +467,7 @@ public final class SessionsController {
         mutate(id) { s in
             s.draft = ""
             s.context = []
+            s.referencePicks = []
         }
         onStashChange?()
         return true
@@ -477,6 +482,7 @@ public final class SessionsController {
         mutate(id) { s in
             s.draft = entry.text
             s.context = entry.context
+            s.referencePicks = []
         }
         onStashChange?()
         return true
@@ -507,15 +513,29 @@ public final class SessionsController {
     public static let handoffBudget = 12_000
 
     public func addContext(_ id: SessionID, _ item: ContextItem) {
-        mutate(id) { s in
-            if !s.context.contains(where: { $0.source == item.source && $0.externalID == item.externalID && $0.kind == item.kind && item.externalID != nil }) {
-                s.context.append(item)
-            }
-        }
+        mutate(id) { Self.include(item, in: &$0) }
+    }
+
+    /// Item escolhido no menu `#`: além de entrar no contexto, pode ser refinado até o próximo envio aceito.
+    public func pickReference(_ id: SessionID, _ item: ContextItem) {
+        mutate(id) { $0.referencePicks.insert(Self.include(item, in: &$0)) }
+    }
+
+    /// Acrescenta o item, se ainda não estiver lá, e devolve o ID do que ficou no contexto.
+    @discardableResult
+    private static func include(_ item: ContextItem, in s: inout AgentSession) -> UUID {
+        if let known = s.context.first(where: {
+            $0.source == item.source && $0.externalID == item.externalID && $0.kind == item.kind && item.externalID != nil
+        }) { return known.id }
+        s.context.append(item)
+        return item.id
     }
 
     public func removeContext(_ id: SessionID, _ itemID: UUID) {
-        mutate(id) { $0.context.removeAll { $0.id == itemID } }
+        mutate(id) {
+            $0.context.removeAll { $0.id == itemID }
+            $0.referencePicks.remove(itemID)
+        }
     }
 
     /// Muda a seleção para o próximo envio. Execuções iniciadas conservam a configuração recebida.
@@ -614,6 +634,7 @@ public final class SessionsController {
         mutate(id) {
             $0.draft = ""
             $0.draftAttachments = []
+            $0.referencePicks.subtract(message.context.map(\.id))
         }
         if SlashCommand.parse(message.text) != nil {
             enqueue(id, message)
@@ -752,6 +773,8 @@ public final class SessionsController {
                 s.contextUsage = nil
                 s.plan = nil
                 s.planProposal = nil
+                if s.isRefining { s.isPlanning = s.refinement?.wasPlanning ?? false }
+                s.refinement = nil
                 s.goal = nil
                 s.pendingQuestions = []
                 s.messages.append(Message(role: .system, text: "Nova sessão", marker: .newProviderSession))
@@ -878,6 +901,8 @@ public final class SessionsController {
         copy.messages = Array(s.messages[...last])
         let kept = Set(copy.messages.map(\.id))
         copy.planProposal = s.planProposal?.keeping(kept)
+        copy.refinement = s.refinement
+        copy.forkRefinement(keeping: kept)
         copy.activities = s.activities.filter { item in item.state != .running && (item.afterMessageID.map(kept.contains) ?? true) }
         let runs = Set(copy.messages.compactMap(\.runID)), owners = Set(copy.activities.compactMap(\.subagentID))
         copy.subagents = s.subagents.filter { info in
@@ -1366,6 +1391,7 @@ public final class SessionsController {
                 s.pendingHandoff = false
             }
             setUserState(.completed)
+            if let sent = s.messages.first(where: { $0.id == userMessageID }) { s.referencePicks.subtract(sent.contextSnapshot.map(\.id)) }
             s.draft = s.draft.trimmingCharacters(in: .whitespacesAndNewlines) == s.messages.first(where: { $0.id == userMessageID })?.text ? "" : s.draft
             if let text = s.messages.first(where: { $0.id == userMessageID })?.text { s.promptHistory.append(text) }
             s.status = .running
