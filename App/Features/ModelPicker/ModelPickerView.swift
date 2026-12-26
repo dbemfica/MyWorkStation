@@ -252,6 +252,8 @@ struct ModelProviderIcon: View {
     }
 
     private var imageName: String {
+        // A marca do Claude sempre usa a variante de desktop, pintada no laranja oficial.
+        if asset == "AnthropicMark" { return "ClaudeDesktopMark" }
         guard usesDesktopMark else { return asset }
         return switch asset {
         case "OpenAIMark": "ChatGPTModelMark"
@@ -264,7 +266,7 @@ struct ModelProviderIcon: View {
     private let claudeOrange = Color(red: 217.0 / 255, green: 119.0 / 255, blue: 87.0 / 255)
 
     var body: some View {
-        if usesDesktopMark {
+        if usesDesktopMark || asset == "AnthropicMark" {
             mark.foregroundStyle(asset == "AnthropicMark" ? claudeOrange : .white)
         } else {
             mark
