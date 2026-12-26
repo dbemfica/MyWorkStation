@@ -1,0 +1,29 @@
+name: Testes (PR)
+
+# Valida a abertura e as atualizações do PR, sem executar novamente após o merge.
+# O workflow de versão executa a mesma suíte antes de compilar o DMG.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Suíte macOS
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: brew install xcodegen
+      - run: scripts/test.sh
+        timeout-minutes: 30

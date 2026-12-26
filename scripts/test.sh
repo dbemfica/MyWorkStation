@@ -7,6 +7,7 @@ if grep -rnE 'XCUIApplication|CGEvent|NSPasteboard\.general|bundle\.ui-testing' 
     echo "Teste que sequestra o computador: veja \"Testes e verificação\" em AGENTS.md." >&2
     exit 1
 fi
+python3 scripts/test-ci-workflows.py
 python3 design-system/gerar_tokens.py --check
 python3 scripts/test-credential-storage.py
 python3 scripts/test-model-picker-logos.py
