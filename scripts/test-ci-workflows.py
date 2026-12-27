@@ -42,6 +42,41 @@ class CIWorkflowTests(unittest.TestCase):
             "  push:\n    branches: ['**']\n  pull_request:\n  workflow_dispatch:\n",
         )
 
+    def test_security_does_not_wait_for_a_macos_runner(self):
+        # A fila de runners macOS já derrubou o job antes do primeiro passo. Nada nele depende do macOS.
+        workflow = (ROOT / "security.yml").read_text()
+        self.assertEqual(re.findall(r"runs-on: (.+)", workflow), ["ubuntu-24.04"])
+        self.assertNotIn("brew", workflow)
+
+    def test_security_checks_gitleaks_before_using_it(self):
+        workflow = (ROOT / "security.yml").read_text()
+        self.assertRegex(workflow, r"GITLEAKS_VERSION: \d+\.\d+\.\d+\n")
+        self.assertRegex(workflow, r"GITLEAKS_SHA256: [0-9a-f]{64}\n")
+        commands = ["set -euo pipefail", "curl ", "sha256sum --check --strict", "tar -x", '>> "$GITHUB_PATH"', "- run: gitleaks git "]
+        for command in commands:
+            self.assertEqual(workflow.count(command), 1, command)
+        positions = [workflow.index(command) for command in commands]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_security_keeps_every_check_and_minimal_permissions(self):
+        workflow = (ROOT / "security.yml").read_text()
+        self.assertEqual(re.findall(r"^      - run: (.+)$", workflow, re.M), [
+            'gitleaks git --no-banner --redact --config .gitleaks.toml --log-opts="--all"',
+            "python3 scripts/test-publication.py",
+            "python3 scripts/test-protected-files.py",
+            "python3 scripts/test-repository.py",
+            "python3 scripts/test-credential-storage.py",
+            "scripts/hooks/pre-commit",
+        ])
+        self.assertEqual(re.findall(r"permissions:\n((?: +.+\n)+)", workflow), ["  contents: read\n"])
+        self.assertIn("fetch-depth: 0", workflow)
+        self.assertIn("persist-credentials: false", workflow)
+        self.assertNotIn("secrets.", workflow)
+        # Nenhuma etapa pode ser pulada nem falhar em silêncio.
+        self.assertNotRegex(workflow, r"continue-on-error|\bif:")
+        for action in re.findall(r"uses: (\S+)", workflow):
+            self.assertRegex(action, r"@[0-9a-f]{40}$")
+
 
 if __name__ == "__main__":
     unittest.main()

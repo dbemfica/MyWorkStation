@@ -57,7 +57,7 @@ struct DashboardWeekPanel: View {
                 }
             }
             HStack(spacing: Size.space2) {
-                signal("Com prazo hoje", summary.dueToday, .warning, hint: "Ir para Meu plano", action: showPlan)
+                signal("Com prazo hoje", summary.dueToday, .warning, hint: DashboardLabels.planHint, action: showPlan)
                 signal("Para eu revisar", summary.reviews.count, .approval, hint: "Ir para Aguardando minha revisão", action: showReviews)
             }
             .frame(maxHeight: .infinity, alignment: .bottom)
