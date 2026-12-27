@@ -93,6 +93,29 @@ struct AppUpdateAppTests {
         #expect(!shown.message.contains(secret) && shown.recovery?.contains(secret) == false)
     }
 
+    @Test("um erro do servidor não culpa a conexão", arguments: [404, 503])
+    func serverError(status: Int) {
+        // O Sparkle só informa o código HTTP no texto do erro mais interno, dentro de dois erros genéricos.
+        let shown = SparkleUpdater.normalized(downloadError(causedBy: NSError(domain: SUSparkleErrorDomain, code: 2001, userInfo: [
+            NSLocalizedDescriptionKey: "A network error occurred while downloading https://exemplo.test/appcast.xml. x (\(status))"])))
+        #expect(shown.message == "A atualização não está disponível no momento.")
+        #expect(shown.recovery == "O servidor respondeu com o erro \(status). Tente de novo mais tarde.")
+    }
+
+    @Test("uma falha de rede continua pedindo para conferir a conexão")
+    func networkError() {
+        let shown = SparkleUpdater.normalized(downloadError(causedBy: NSError(
+            domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet, userInfo: [NSLocalizedDescriptionKey: "offline (404)"])))
+        #expect(shown.message == "Não foi possível baixar a atualização.")
+        #expect(shown.recovery?.contains("conexão") == true)
+    }
+
+    private func downloadError(causedBy cause: NSError) -> NSError {
+        (0..<2).reduce(cause) { inner, _ in
+            NSError(domain: SUSparkleErrorDomain, code: 2001, userInfo: [NSLocalizedDescriptionKey: "x", NSUnderlyingErrorKey: inner])
+        }
+    }
+
     @Test("sem chave pública, a busca avisa em vez de iniciar o Sparkle")
     func missingKey() {
         let (updater, states) = make()
