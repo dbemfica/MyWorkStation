@@ -84,7 +84,7 @@ struct ComposerTools: View {
             IconButton(symbol: "paperclip", label: "Anexar arquivos ou imagens") {
                 model.chooseAttachments(for: session.id)
             }
-            .help("Anexar arquivos ou imagens (também dá para colar ou arrastar)")
+            .help("Anexar arquivos ou imagens (também dá para colar ou arrastar para a conversa)")
             DictationControls(session: session)
         }
     }

@@ -3,7 +3,7 @@ import AppKit
 import Domain
 import Application
 
-/// O que foi colado ou arrastado para o compositor e não é texto comum.
+/// O que foi colado no compositor ou arrastado para a conversa e não é texto comum.
 enum ComposerPaste {
     case files([URL])
     case image(Data)
@@ -38,7 +38,7 @@ struct ComposerTextView: NSViewRepresentable {
     /// Posição do cursor a aplicar depois de uma troca de texto feita pelo menu.
     var pendingCursor: Binding<Int?> = .constant(nil)
     var font = FontPreferences()
-    /// Arquivos, imagens e textos grandes colados ou arrastados; devolve `true` quando virou anexo.
+    /// Arquivos, imagens e textos grandes colados, ou texto grande arrastado; devolve `true` quando virou anexo.
     var onPaste: (ComposerPaste) -> Bool = { _ in false }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -81,7 +81,6 @@ struct ComposerTextView: NSViewRepresentable {
         textView.placeholder = placeholder
         textView.setAccessibilityLabel(accessibilityLabel)
         textView.setAccessibilityIdentifier("composer")
-        textView.registerForDraggedTypes([.fileURL, .png, .tiff])
         textView.string = text
         applyTypography(to: textView)
         scroll.documentView = textView
@@ -321,8 +320,24 @@ final class SubmitTextView: NSTextView {
         super.paste(sender)
     }
 
+    /// Só texto e links: arquivos e imagens arrastados são da conversa inteira (`AttachmentDropView`).
+    /// O `NSTextView` ainda usa os nomes antigos dos tipos.
+    private static let textDragTypes: Set<NSPasteboard.PasteboardType> = [
+        .string, .URL, .init("public.url"), .init("NSStringPboardType"), .init("Apple URL pasteboard type"), .init("WebURLsWithTitlesPboardType"),
+    ]
+
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+        super.acceptableDragTypes.filter(Self.textDragTypes.contains)
+    }
+
+    /// O AppKit só registra os tipos com a view na janela, e deixaria para depois do primeiro foco.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { updateDragTypeRegistration() }
+    }
+
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        if let paste = Self.attachment(from: sender.draggingPasteboard, largeTextOnly: true),
+        if let paste = Self.attachment(from: sender.draggingPasteboard, largeTextOnly: true), case .largeText = paste,
            coordinator?.parent.onPaste(paste) == true { return true }
         return super.performDragOperation(sender)
     }
