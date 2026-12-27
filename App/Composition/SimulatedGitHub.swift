@@ -40,6 +40,23 @@ final class SimulatedGitHubCLI: CommandRunning, @unchecked Sendable {
         set { lock.withLock { _failure = newValue } }
     }
 
+    /// Resposta que se perde no caminho: a gravação pode ter valido ou não.
+    enum LostWrite { case beforeApplying, afterApplying }
+    private var _lostWrite: LostWrite?
+    var losesNextWrite: LostWrite? {
+        get { lock.withLock { _lostWrite } }
+        set { lock.withLock { _lostWrite = newValue } }
+    }
+
+    /// Edição feita por outra pessoa no serviço.
+    func edit(_ number: Int, body: String) {
+        lock.withLock {
+            guard let index = issues.firstIndex(where: { $0.number == number }) else { return }
+            issues[index].body = body
+            issues[index].updated = "2026-12-04T10:00:00Z"
+        }
+    }
+
     private static func pullRequest(_ detailed: Bool) -> [String: Any] {
         var json: [String: Any] = [
             "number": 42, "title": "Evitar refresh duplicado", "author": ["login": "pessoa-simulada"], "headRefName": "fix/token",
@@ -75,7 +92,12 @@ final class SimulatedGitHubCLI: CommandRunning, @unchecked Sendable {
     """
 
     func run(_ executable: String, _ arguments: [String], workingDirectory: String?, timeout: Double) async throws -> CommandResult {
-        lock.withLock { respond(arguments) }
+        try lock.withLock {
+            guard arguments.prefix(2) == ["issue", "edit"], let lost = _lostWrite else { return respond(arguments) }
+            _lostWrite = nil
+            if lost == .afterApplying { _ = respond(arguments) } else { _writes.append(arguments) }
+            throw CommandError.timedOut(seconds: timeout)
+        }
     }
 
     private func value(_ flag: String, _ args: [String]) -> String? {
@@ -96,6 +118,7 @@ final class SimulatedGitHubCLI: CommandRunning, @unchecked Sendable {
             return json(["hosts": ["github.com": [["state": "success", "active": true, "login": "pessoa-simulada"]]]])
         case "repo list":
             return json(["exemplo/simulado", "exemplo/outro"].map { ["nameWithOwner": $0, "name": $0.split(separator: "/")[1], "isPrivate": false] as [String: Any] })
+        case "repo view": return json(["isPrivate": false])
         case "label list": return json(["bug", "cli"].map { ["name": $0, "color": "888888"] })
         case "issue list":
             guard value("-R", args) == Self.repository else { return json([Any]()) }
@@ -103,7 +126,7 @@ final class SimulatedGitHubCLI: CommandRunning, @unchecked Sendable {
             return json(issues.filter { $0.isOpen == open }.map(\.json))
         case "issue view":
             guard let index else { return CommandResult(exitCode: 1, stdout: "", stderr: "HTTP 404") }
-            return json(issues[index].json)
+            return json(issues[index].json.merging(["comments": [[String: Any]]()]) { $1 })
         case "issue create":
             let labels = args.indices.filter { args[$0] == "--label" }.map { args[$0 + 1] }
             let new = (issues.map(\.number).max() ?? 0) + 1

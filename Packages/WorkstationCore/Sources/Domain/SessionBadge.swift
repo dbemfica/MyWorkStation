@@ -62,6 +62,7 @@ extension AgentSession {
         if !pendingApprovals.isEmpty { return SessionBadge(kind: .approval) }
         if status == .awaitingAction { return SessionBadge(kind: .input) }
         if status != .failed, pendingQuestions.isEmpty, awaitsPlanDecision { return SessionBadge(kind: .plan) }
+        if !status.isActive, refinement?.phase == .awaitingReply { return SessionBadge(kind: .input) }
         if let connection { return SessionBadge(kind: connection == .connecting ? .connecting : .offline) }
         if status == .running {
             if activeRunID == nil { return SessionBadge(kind: .preparing, since: runStartedAt) }

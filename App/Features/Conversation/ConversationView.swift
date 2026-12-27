@@ -242,7 +242,11 @@ struct ThreadView: View {
                                  subagentName: thread.subagentName(for: approval.subagentID))
                 }
                 ForEach(thread.questions) { QuestionCard(sessionID: projection.id, request: $0) }
-                if thread.planDecision != nil { PlanDecisionCard(projection: projection) }
+                if projection.info.isRefining {
+                    RefinementCardView(projection: projection)
+                } else if thread.planDecision != nil {
+                    PlanDecisionCard(projection: projection)
+                }
                 Color.clear.frame(height: 1)
                     .onGeometryChange(for: Bool.self) { geometry in
                         geometry.bounds(of: .scrollView).map { $0.maxY + ScrollFollow.tolerance >= 0 } ?? false
@@ -349,12 +353,31 @@ private struct ThreadFollower: View {
         let thread = projection.thread
         Color.clear
             .onChange(of: News(content: timeline.shownRevision, requests: thread.approvals.map(\.id) + thread.questions.map(\.id)
-                                + (thread.planDecision.map { [$0.uuidString] } ?? []),
+                                + (thread.planDecision.map { [$0.uuidString] } ?? []) + refinementNews,
                                plan: thread.plan, late: late.arrivals, turnFiles: late.turnFiles)) { old, new in
                 onChange(new.isNews(since: old))
             }
+            .onChange(of: projection.info.refinement?.phase) { _, phase in announce(phase) }
             .onChange(of: timeline.commandStates) { old, new in announce(old: old, new: new) }
             .accessibilityHidden(true)
+    }
+
+    /// O cartão cresce a cada fase e a cada conferência do card.
+    private var refinementNews: [String] {
+        guard let refinement = projection.info.refinement, refinement.isActive else { return [] }
+        let check = switch model.sessions.refinementChecks[projection.id] {
+        case nil, .reading?: ""
+        case .changed?: "mudou"
+        case .newComments?: "comentários"
+        case .failed?: "falhou"
+        }
+        return [refinement.phase.rawValue, check]
+    }
+
+    private func announce(_ phase: RequirementRefinement.Phase?) {
+        guard let phase else { return }
+        let text = RefinementText.title(phase, replyIsQuestion: projection.info.refinement?.replyIsQuestion == true)
+        AccessibilityNotification.Announcement(text).post()
     }
 
     private func announce(old: [String: ActivityItem.State], new: [String: ActivityItem.State]) {
@@ -648,6 +671,11 @@ struct ApprovalCard: View {
             Text(LocalizedStringKey(approval.summary)).type(Typo.body).foregroundStyle(Palette.text).textSelection(.enabled)
             if let detail = approval.detail {
                 Text(detail).type(Typo.codeBlock, monospaced: true).foregroundStyle(Palette.textSecondary).textSelection(.enabled)
+            }
+            if model.sessions.info(sessionID)?.isRefining == true {
+                Label("A sessão está em refinamento. Se aprovado, este comando pode alterar arquivos do projeto.", systemImage: "exclamationmark.triangle")
+                    .type(Typo.caption).foregroundStyle(Palette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: Size.space2) {
                 Button("Aprovar") { Task { await model.sessions.respond(sessionID, approval: approval, decision: .approve) } }

@@ -13,6 +13,8 @@ public struct AgentTurnRequest: Hashable, Sendable {
     /// Só planejar, sem alterar o projeto. Fora do planejamento, o adaptador restaura o modo normal de forma explícita:
     /// algumas CLIs mantêm o planejamento ao retomar a sessão.
     public var isPlanning: Bool = false
+    /// Recusar sozinho os pedidos de edição de arquivos, inclusive os de subagentes. Usado no refinamento de requisitos.
+    public var refusesEdits: Bool = false
     /// Comando nativo do provedor (compactar, objetivo); `nil` é uma mensagem comum.
     public var command: AgentCommand?
     /// Sem sessão própria ainda: bifurcar esta sessão do provedor (`/fork`).

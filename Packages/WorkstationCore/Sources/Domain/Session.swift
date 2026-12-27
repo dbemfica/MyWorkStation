@@ -185,6 +185,10 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
     public var isPlanning: Bool
     /// Último plano proposto, até ser descartado ou substituído.
     public var planProposal: PlanProposal?
+    /// Refinamento de um card, até ser substituído ou encerrado.
+    public var refinement: RequirementRefinement?
+    /// Itens de `context` escolhidos no menu `#` desde o último envio aceito.
+    public var referencePicks: Set<UUID> = []
     /// Mensagens que esperam o fim do turno, na ordem de envio.
     public var queuedMessages: [QueuedMessage]
     /// Objetivo que o agente persegue entre turnos (`/goal`).
@@ -270,7 +274,7 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
         case id, title, project, projectID, workingDirectory, selection, status, messages, draft, context, promptHistory, subagents, subagentRuns
         case pendingApprovals, pendingQuestions, activeRunID, providerSessionRef, lastError, createdAt, updatedAt
         case activities, plan, usageRecords, contextUsage, runtimeInfo, permissionMode, queuedMessages
-        case isPlanning, planProposal
+        case isPlanning, planProposal, refinement, referencePicks
         case goal, forkSourceRef, forkSourceRunID, pendingHandoff, promptSuggestion
         case draftAttachments, fileCheckpoints, worktree, linkedPullRequest, linkedIssue
         case runStartedAt, lastVisitedAt
@@ -308,6 +312,8 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
         permissionMode = try c.decodeIfPresent(PermissionMode.self, forKey: .permissionMode) ?? .supervised
         isPlanning = try c.decodeIfPresent(Bool.self, forKey: .isPlanning) ?? false
         planProposal = try c.decodeIfPresent(PlanProposal.self, forKey: .planProposal)
+        refinement = try c.decodeIfPresent(RequirementRefinement.self, forKey: .refinement)
+        referencePicks = try c.decodeIfPresent(Set<UUID>.self, forKey: .referencePicks) ?? []
         queuedMessages = try c.decodeIfPresent([QueuedMessage].self, forKey: .queuedMessages) ?? []
         goal = try c.decodeIfPresent(SessionGoal.self, forKey: .goal)
         forkSourceRef = try c.decodeIfPresent(String.self, forKey: .forkSourceRef)
@@ -365,7 +371,9 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
         messages.removeSubrange(index...)
         activities.removeAll { $0.afterMessageID.map(gone.contains) ?? false }
         plan = nil
-        planProposal = planProposal?.keeping(Set(messages.map(\.id)))
+        let kept = Set(messages.map(\.id))
+        planProposal = planProposal?.keeping(kept)
+        keepRefinement(kept)
         return removed
     }
 

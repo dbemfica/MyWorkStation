@@ -48,6 +48,7 @@ struct RootView: View {
         .ignoresSafeArea()
         .modifier(WorkspaceSheetHost())
         .modifier(ImagePreviewHost())
+        .modifier(RefinementPublishingHost())
         .sheet(isPresented: Binding(get: { model.operations.awaitingConfirmation != nil },
                                     set: { if !$0 { model.operations.dismiss() } })) {
             if let request = model.operations.awaitingConfirmation { ConfirmationSheet(request: request) }

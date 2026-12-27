@@ -77,7 +77,7 @@ extension AppModel {
         case .pullRequest: .pullRequest
         case .workItem: .workItem
         }
-        sessions.addContext(id, ContextItem(kind: kind, source: item.source, title: "#\(item.number) \(item.title)",
+        sessions.pickReference(id, ContextItem(kind: kind, source: item.source, title: "#\(item.number) \(item.title)",
                                             externalID: item.url?.absoluteString ?? item.id, scope: item.repository))
     }
 }

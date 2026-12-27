@@ -448,6 +448,8 @@ actor ClaudeSessions {
         var interrupted = false
         /// O último turno terminou num plano à espera do usuário, e o processo continua em planejamento.
         var proposedPlan = false
+        /// O turno atual recusa pedidos de edição (refinamento de requisitos).
+        var refusesEdits = false
         var subagents: Set<String> = []
         /// Ferramentas de subagentes: id da ferramenta → id do subagente (`parent_tool_use_id`).
         var subagentTools: [String: String] = [:]
@@ -483,7 +485,9 @@ actor ClaudeSessions {
 
     func startTurn(_ request: AgentTurnRequest, continuation: Continuation, spawn: Spawn) throws {
         let config = [request.selection.modelID, request.selection.effort, request.workingDirectory, request.isPlanning ? "plan" : request.permissionMode.rawValue,
-                      request.promptSuggestions ? "suggestions" : nil]
+                      request.promptSuggestions ? "suggestions" : nil,
+                      // As autorizações "para a sessão" vivem no processo: as de antes não valem no refinamento.
+                      request.refusesEdits ? "refusesEdits" : nil]
         suggestions[request.sessionID] = nil
         var session = live[request.sessionID]
         if let existing = session, existing.config != config || existing.turn != nil || (existing.proposedPlan && !request.isPlanning) {
@@ -521,6 +525,7 @@ actor ClaudeSessions {
         session.accepted = false
         session.interrupted = false
         session.proposedPlan = false
+        session.refusesEdits = request.refusesEdits
         session.lastAssistantUUID = nil
         try session.transport.send(ClaudeLine.encode(ClaudeCodeConnector.userMessage(for: request)))
     }
@@ -791,6 +796,11 @@ actor ClaudeSessions {
             reply(["behavior": "deny", "message": "O plano foi guardado para revisão do usuário.", "interrupt": true], to: requestID, session: session)
             return
         }
+        if session.refusesEdits, Self.editTools.contains(request["tool_name"]?.string ?? "") {
+            reply(["behavior": "deny", "message": "Os requisitos ainda estão em refinamento: nenhum arquivo pode ser alterado antes da aprovação."],
+                  to: requestID, session: session)
+            return
+        }
         approvals[key] = PendingApproval(session: id, requestID: requestID, input: input, suggestions: request["permission_suggestions"] ?? .array([]))
         let approval = ApprovalRequest(id: key, runID: runID, summary: Self.summary(tool: request["tool_name"]?.string ?? "ferramenta", input: input),
                                        detail: request["description"]?.string ?? request["decision_reason"]?.string)
@@ -802,10 +812,12 @@ actor ClaudeSessions {
         }
     }
 
+    static let editTools: Set<String> = ["Edit", "Write", "MultiEdit", "NotebookEdit"]
+
     static func summary(tool: String, input: JSONValue) -> String {
         switch tool {
         case "Bash": "Executar `\(input["command"]?.string ?? "comando")`"
-        case "Edit", "Write", "MultiEdit", "NotebookEdit":
+        case _ where editTools.contains(tool):
             "Alterar \(input["file_path"]?.string ?? input["notebook_path"]?.string ?? "arquivo")"
         case "WebFetch": "Abrir \(input["url"]?.string ?? "página da web")"
         default: "Usar a ferramenta \(tool)"
