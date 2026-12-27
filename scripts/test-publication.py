@@ -1,6 +1,8 @@
 """Verificações locais com repositório descartável e credenciais sintéticas."""
+import base64
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -64,6 +66,29 @@ class PublicationTests(unittest.TestCase):
         result = self.run_tool(hook)
         self.assertEqual(result.returncode, 1)
         self.assertNotIn(token.encode(), result.stdout + result.stderr)
+
+    def test_only_the_public_update_key_is_allowed(self):
+        # A chave pública das atualizações vai dentro do app. A exceção cobre só esse valor, só no project.yml.
+        self.run_tool("git", "init", "-q")
+        shutil.copy(ROOT / ".gitleaks.toml", self.root)
+        project = (ROOT / "project.yml").read_text()
+        public = re.search(r'^ +SUPublicEDKey: "([^"]+)"$', project, re.M)[1]
+        other = base64.b64encode(bytes((i * 73 + 41) % 256 for i in range(32))).decode()
+        cases = [("project.yml", project, 0),
+                 ("project.yml", project.replace(public, other), 1),
+                 ("project.yml", project + f'\napi_key: "{other}"\n', 1),
+                 ("outro.yml", project, 1),
+                 ("pasta/project.yml", project, 1)]
+        for index, (name, content, status) in enumerate(cases):
+            with self.subTest(caso=index):
+                self.run_tool("git", "rm", "-rfq", "--cached", ".")
+                path = self.root / name
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(content)
+                self.run_tool("git", "add", name)
+                result = self.run_tool(ROOT / "scripts/hooks/pre-commit")
+                self.assertEqual(result.returncode, status)
+                self.assertFalse(other.encode() in result.stdout + result.stderr, "o valor apareceu na saída")
 
 
 if __name__ == "__main__":
