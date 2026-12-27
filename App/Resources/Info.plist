@@ -57,7 +57,7 @@
 	<key>SUFeedURL</key>
 	<string>https://github.com/dbemfica/MyWorkStation/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
-	<string></string>
+	<string>lomuODaq7BZAYMrz1u0yufyd9U6IL9/3szqYZZ+byXY=</string>
 	<key>SURequireFeedBundleIdentifier</key>
 	<true/>
 	<key>SURequireSignedFeed</key>

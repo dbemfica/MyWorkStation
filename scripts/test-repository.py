@@ -1,4 +1,5 @@
 """Confere o que acompanha o código público: avisos de licença, links internos e origem das marcas."""
+import base64
 from pathlib import Path
 import plistlib
 import re
@@ -25,6 +26,16 @@ class RepositoryTests(unittest.TestCase):
             self.assertIs(info[key], True, key)
         self.assertTrue(info["SUFeedURL"].startswith("https://"))
         self.assertIn("Sparkle", (ROOT / "THIRD_PARTY_NOTICES.md").read_text())
+
+    def test_update_public_key_is_configured(self):
+        # Sem a chave pública, o app não busca atualizações e o appcast não é gerado.
+        declared = re.search(r'^ +SUPublicEDKey: "([^"]*)"$', (ROOT / "project.yml").read_text(), re.M)
+        self.assertIsNotNone(declared)
+        with (ROOT / "App/Resources/Info.plist").open("rb") as file:
+            info = plistlib.load(file)
+        self.assertTrue(info["SUPublicEDKey"] == declared[1], "rode xcodegen generate")
+        size = len(base64.b64decode(declared[1], validate=True))
+        self.assertEqual(size, 32, "SUPublicEDKey precisa ser uma chave Ed25519 em Base64")
 
     def test_update_key_reaches_only_its_step(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()

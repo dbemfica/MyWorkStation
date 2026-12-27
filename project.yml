@@ -69,7 +69,7 @@ targets:
             CFBundleURLSchemes: [msauth.local.myworkstation.app]
         # Atualização do app: só busca quando a pessoa pede. A chave pública vazia desliga o recurso.
         SUFeedURL: https://github.com/dbemfica/MyWorkStation/releases/latest/download/appcast.xml
-        SUPublicEDKey: ""
+        SUPublicEDKey: "lomuODaq7BZAYMrz1u0yufyd9U6IL9/3szqYZZ+byXY="
         SUEnableAutomaticChecks: false
         SUAutomaticallyUpdate: false
         SUVerifyUpdateBeforeExtraction: true

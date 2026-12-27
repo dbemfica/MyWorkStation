@@ -15,3 +15,12 @@ condition = "AND"
 paths = ['''(^|/)Packages/WorkstationCore/Tests/AdaptersTests/ProcessInfrastructureTests\.swift$''']
 regexTarget = "secret"
 regexes = ['''^ghp_123456789012345678901234$''']
+
+# Chave pública das atualizações: acompanha o app e não é segredo. Só este valor, só no project.yml da raiz.
+[[allowlists]]
+description = "Chave pública SUPublicEDKey"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^project\.yml$''']
+regexTarget = "secret"
+regexes = ['''^lomuODaq7BZAYMrz1u0yufyd9U6IL9/3szqYZZ\+byXY=$''']
