@@ -17,6 +17,12 @@ struct DashboardTests {
 
     // MARK: Textos
 
+    @Test("a seção do plano diz o que mostra, e a dica usa o mesmo nome")
+    func planTitle() {
+        #expect(DashboardLabels.planTitle == "Minhas tarefas e PRs")
+        #expect(DashboardLabels.planHint == "Ir para Minhas tarefas e PRs")
+    }
+
     @Test("a semana mostra o mês uma vez só quando não muda")
     func weekLabel() {
         let same = DashboardWeek.containing(date("2026-12-23T10:00:00-03:00"), timeZone: zone)

@@ -1,14 +1,14 @@
 import SwiftUI
 import Domain
 
-/// Meu plano em três raias.
+/// Tarefas atribuídas à pessoa e PRs abertos por ela, em três raias.
 struct DashboardBoard: View {
     let summary: DashboardSummary
     let open: (DashboardSheet) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space3) {
-            Text("Meu plano").type(Typo.sectionTitle).foregroundStyle(Palette.textEmphasis).accessibilityAddTraits(.isHeader)
+            Text(DashboardLabels.planTitle).type(Typo.sectionTitle).foregroundStyle(Palette.textEmphasis).accessibilityAddTraits(.isHeader)
             HStack(alignment: .top, spacing: Size.space3) {
                 DashboardLane(title: "A fazer", color: Palette.textSecondary, items: summary.planned, today: summary.today, open: open)
                 DashboardLane(title: "Em andamento", color: Palette.accent, items: summary.active, isActive: true, today: summary.today, open: open)
