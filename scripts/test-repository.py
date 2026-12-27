@@ -47,9 +47,9 @@ class RepositoryTests(unittest.TestCase):
             with self.subTest(path=path.parent.name):
                 self.assertNotIn("<!--", path.read_text())
 
-    def test_release_test_step_fails_before_the_job_limit(self):
+    def test_suite_step_fails_before_the_job_limit(self):
         # Um teste travado não pode ocupar o runner até o limite do job inteiro.
-        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text()
         job = re.search(r"^    timeout-minutes: (\d+)$", workflow, re.M)
         step = re.search(r"^      - run: scripts/test\.sh\n        timeout-minutes: (\d+)$", workflow, re.M)
         self.assertIsNotNone(job)

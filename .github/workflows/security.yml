@@ -1,7 +1,9 @@
 name: Segurança
 
+# Roda em branches e PRs. O lançamento de uma tag não repete estas verificações.
 on:
   push:
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 

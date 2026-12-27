@@ -1,7 +1,7 @@
 name: Testes (PR)
 
 # Valida a abertura e as atualizações do PR, sem executar novamente após o merge.
-# O workflow de versão executa a mesma suíte antes de compilar o DMG.
+# O workflow de versão não executa a suíte: rode scripts/test.sh antes de lançar uma tag sem PR.
 on:
   pull_request:
     types: [opened, synchronize, reopened]

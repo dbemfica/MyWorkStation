@@ -1,6 +1,7 @@
 name: Versão (DMG)
 
 # Uma tag v* gera o DMG e um rascunho em Releases. A execução manual só gera o artefato.
+# Os testes e as verificações do repositório não rodam aqui: ficam nos workflows de PR e de segurança.
 on:
   push:
     tags: ['v*']
@@ -29,16 +30,9 @@ jobs:
             echo "::error::A tag $GITHUB_REF_NAME não corresponde à versão $version do app."
             exit 1
           fi
-      - run: brew install xcodegen gitleaks
-      - run: python3 scripts/test-publication.py
-      - run: python3 scripts/test-protected-files.py
-      - run: python3 scripts/test-repository.py
-      - run: python3 scripts/test-package-dmg.py
-      - run: scripts/test.sh
-        timeout-minutes: 30
+      - run: brew install xcodegen
       - run: scripts/build-release.sh
-      - run: python3 scripts/test-appcast.py
-      # Os segredos só entram depois dos testes e da compilação.
+      # Os segredos só entram depois da compilação.
       - name: Importar o certificado
         id: signing
         env:

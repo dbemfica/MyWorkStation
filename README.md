@@ -46,7 +46,7 @@ scripts/release.sh
 
 1. O script sugere a próxima versão a partir da última tag e mostra a descrição da release, que você pode editar.
 2. Depois da sua confirmação, ele atualiza `CFBundleShortVersionString` e `CFBundleVersion`, faz o commit, cria a tag e envia tudo ao GitHub.
-3. A tag aciona o fluxo [release.yml](.github/workflows/release.yml), que testa, compila, gera o DMG e o `appcast.xml` e cria um **rascunho** em Releases. O script espera e aplica a descrição aprovada.
+3. A tag aciona o fluxo [release.yml](.github/workflows/release.yml), que compila, gera o DMG e o `appcast.xml` e cria um **rascunho** em Releases, sem rodar os testes. Eles rodam nos PRs; se algo entrou na `main` sem PR, rode `scripts/test.sh` antes. O script espera e aplica a descrição aprovada.
 4. Baixe o DMG do rascunho, teste e confirme a publicação. O app só encontra a versão depois disso, e ela precisa estar marcada como a mais recente (**Latest**).
 
 Use `scripts/release.sh --dry-run` para só ver a versão e a descrição. Se interromper a espera, retome com `scripts/release.sh --finish v<versão>`.
