@@ -136,9 +136,13 @@ private struct GitGraphCell: View {
     let isMerge: Bool
 
     var body: some View {
-        Canvas { context, size in
-            func x(_ lane: Int) -> CGFloat { (CGFloat(lane) + 0.5) * Self.step }
-            func color(_ lane: Int) -> Color { Self.colors[lane % Self.colors.count] }
+        // O Canvas desenha fora do ator principal: captura os valores antes.
+        let colors = Self.colors
+        let step = Self.step
+        let sidebar = Palette.sidebar
+        return Canvas { context, size in
+            func x(_ lane: Int) -> CGFloat { (CGFloat(lane) + 0.5) * step }
+            func color(_ lane: Int) -> Color { colors[lane % colors.count] }
             let middle = size.height / 2
             func stroke(_ from: CGPoint, _ to: CGPoint, _ color: Color) {
                 var path = Path()
@@ -158,7 +162,7 @@ private struct GitGraphCell: View {
                 Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
             }
             if isHead { context.fill(circle(6), with: .color(color(row.lane).opacity(0.28))) }
-            context.fill(circle(isMerge ? 4 : 3.5), with: .color(isMerge ? Palette.sidebar : color(row.lane)))
+            context.fill(circle(isMerge ? 4 : 3.5), with: .color(isMerge ? sidebar : color(row.lane)))
             if isMerge { context.stroke(circle(3.5), with: .color(color(row.lane)), lineWidth: 1.8) }
         }
         .frame(width: CGFloat(min(Self.maximumLanes, laneCount)) * Self.step + 2)
