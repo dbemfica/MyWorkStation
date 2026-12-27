@@ -33,7 +33,7 @@ public struct PseudoTerminal: TerminalPort {
         posix_spawn_file_actions_adddup2(&actions, 0, 2)
         posix_spawn_file_actions_addclose(&actions, master)
         posix_spawn_file_actions_addclose(&actions, slave)
-        posix_spawn_file_actions_addchdir_np(&actions, directory)
+        posix_spawn_file_actions_addchdir(&actions, directory)
 
         var attributes: posix_spawnattr_t?
         posix_spawnattr_init(&attributes)
