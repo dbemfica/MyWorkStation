@@ -132,6 +132,19 @@ struct GitHubReferencesControllerTests {
         #expect(menu.cachedRepositories.isEmpty)
     }
 
+    /// A conta é informada pouco depois de a conexão valer: o menu aberto nesse intervalo não pode sumir.
+    @Test("o menu aberto enquanto a conexão termina continua aberto e relê com a conta")
+    func connectingKeepsTheOpenMenu() async {
+        let port = FakeReferences(open: ["exemplo/app": [item(1, "Alfa"), item(2, "Beta")]])
+        let menu = make(port)
+        menu.show("beta", in: "exemplo/app", for: id)
+        await settle { numbers(menu) == [2] }
+        menu.use(account: "ana")
+        await settle { numbers(menu) == [2] && port.calls.count == 2 }
+        menu.use(account: "bia")
+        #expect(menu.menu(for: id) == nil)
+    }
+
     @Test("o cache respeita o limite de bytes")
     func boundedCache() async {
         let menu = make(FakeReferences(open: ["exemplo/app": [item(1)]]), cacheLimit: 1)

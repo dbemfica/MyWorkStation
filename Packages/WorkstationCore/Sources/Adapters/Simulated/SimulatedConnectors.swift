@@ -59,6 +59,21 @@ public final class SimulatedAgentConnector: WorkstationConnector, AgentRuntimePo
         ]
     }
 
+    /// Especificação fictícia com as seções pedidas no refinamento; “incompleta” no pedido deixa uma pendência.
+    static func specification(for text: String) -> String {
+        let typed = text.components(separatedBy: "\n\n")[0]
+        return SpecificationSection.allCases.enumerated().map { index, section in
+            let content = switch section {
+            case .goal: "Atender ao pedido simulado: \(typed.prefix(80))"
+            case .functional: "- RF-001: alterar o projeto fictício (origem: card)"
+            case .acceptance: "- CA-01: o resultado fictício aparece (RF-001)"
+            case .blocking: typed.localizedCaseInsensitiveContains("incompleta") ? "- Qual resultado simulado usar?" : "Nenhuma"
+            default: "Conteúdo simulado."
+            }
+            return "## \(index + 1). \(section.title)\n\n\(content)"
+        }.joined(separator: "\n\n")
+    }
+
     public func startTurn(_ request: AgentTurnRequest) -> AsyncThrowingStream<AgentEvent, Error> {
         let runID = RunID(UUID().uuidString)
         let (stream, continuation) = AsyncThrowingStream<AgentEvent, Error>.makeStream()
@@ -101,7 +116,9 @@ public final class SimulatedAgentConnector: WorkstationConnector, AgentRuntimePo
                     return
                 }
             }
-            if request.text.localizedCaseInsensitiveContains("perguntar"), let self {
+            // As instruções do refinamento falam em perguntar: só vale o que o usuário escreveu.
+            let typed = request.refusesEdits ? request.text.components(separatedBy: "\n\n")[0] : request.text
+            if typed.localizedCaseInsensitiveContains("perguntar"), let self {
                 let question = QuestionRequest(id: UUID().uuidString, runID: runID, questions: [
                     UserQuestion(id: "banco", header: "Banco", text: "Qual banco simulado usar?", options: [
                         .init(id: "sqlite", label: "SQLite", detail: "Arquivo local, sem servidor."),
@@ -113,6 +130,12 @@ public final class SimulatedAgentConnector: WorkstationConnector, AgentRuntimePo
                     continuation.yield(.questionRequested(question))
                 }
                 if !Task.isCancelled { continuation.yield(.messageCompleted("Resposta simulada: \(question.record(of: response)).")) }
+            }
+            if request.refusesEdits, !Task.isCancelled {
+                continuation.yield(.planProposed(Self.specification(for: request.text)))
+                continuation.yield(.completed)
+                continuation.finish()
+                return
             }
             if request.isPlanning, !Task.isCancelled {
                 continuation.yield(.planProposed("## Plano simulado\n\n1. Analisar: \(request.text.prefix(80))\n2. Alterar o projeto fictício\n3. Conferir o resultado"))

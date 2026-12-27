@@ -167,6 +167,7 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Conne
                 let version = self.lock.withLock { self.resolved?.version.description }
                 let threadID = try await server.prepareThread(client, request: request, cliVersion: version)
                 await server.route(threadID: threadID, to: continuation)
+                await server.setRefusesEdits(request.refusesEdits, threadID: threadID)
                 switch request.command {
                 case .compact?:
                     // A compactação roda como um turno do servidor: `turn/started` e `turn/completed` chegam como notificações.
@@ -445,6 +446,8 @@ actor CodexServer {
     private var loadedThreads: Set<String> = []
     /// Threads que com certeza estão fora do planejamento; o modo persiste entre turnos e processos.
     private var normalThreads: Set<String> = []
+    /// Threads cujo turno atual recusa pedidos de edição (refinamento de requisitos).
+    private var editRefusingThreads: Set<String> = []
     private var routes: [String: AsyncThrowingStream<AgentEvent, Error>.Continuation] = [:]
     private var turnThreads: [String: String] = [:]
     private var acceptedThreads: Set<String> = []
@@ -545,6 +548,10 @@ actor CodexServer {
 
     func noteMode(threadID: String, planning: Bool) {
         if planning { normalThreads.remove(threadID) } else { normalThreads.insert(threadID) }
+    }
+
+    func setRefusesEdits(_ refuses: Bool, threadID: String) {
+        if refuses { editRefusingThreads.insert(threadID) } else { editRefusingThreads.remove(threadID) }
     }
 
     func route(threadID: String, to continuation: AsyncThrowingStream<AgentEvent, Error>.Continuation) {
@@ -675,6 +682,8 @@ actor CodexServer {
                 return
             }
             switch method {
+            case "item/fileChange/requestApproval" where editRefusingThreads.contains(threadID):
+                try? await client?.respond(to: id, result: ["decision": "decline"])
             case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
                 let key = UUID().uuidString
                 approvals[key] = (id, method)

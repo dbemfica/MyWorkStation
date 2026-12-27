@@ -10,7 +10,7 @@ import Domain
 public final class SessionProjection: Identifiable {
     public nonisolated let id: SessionID
 
-    /// Sessão sem rascunho, mensagens, atividades, histórico de prompts nem uso, que ficam vazios aqui. `updatedAt` é fixo.
+    /// Sessão sem rascunho, mensagens, atividades, histórico de prompts nem uso, que ficam vazios aqui, e com o refinamento resumido. `updatedAt` é fixo.
     public private(set) var info: AgentSession
     public private(set) var draft: String
     /// Há texto no rascunho, sem contar espaços.
@@ -29,6 +29,8 @@ public final class SessionProjection: Identifiable {
     public private(set) var lastTurnDuration: TimeInterval?
     /// Cards, issues e PRs que o usuário citou na conversa.
     public private(set) var references: [SessionReference]
+    /// Refinamento completo, para o cartão e a aba; `info` traz só um resumo.
+    public private(set) var refinement: RequirementRefinement?
     private var signals: SessionBadgeSignals
 
     /// Última mudança exata, para ordenar a lista sem publicar cada tecla.
@@ -69,7 +71,7 @@ public final class SessionProjection: Identifiable {
             checkpoints = session.fileCheckpoints
             approvals = session.pendingApprovals
             questions = session.pendingQuestions
-            planDecision = session.awaitsPlanDecision ? session.planProposal?.messageID : nil
+            planDecision = session.awaitsPlanDecision && !session.isRefining ? session.planProposal?.messageID : nil
             let lastRunID = session.messages.last { $0.runID != nil }?.runID ?? session.activities.last?.runID
             let isFinished = session.status == .completed && session.pendingQuestions.isEmpty
             plan = session.plan.flatMap { plan in
@@ -101,6 +103,7 @@ public final class SessionProjection: Identifiable {
         updatedAt = session.updatedAt
         references = SessionReferences.mentioned(in: session)
         referenceSource = ReferenceSource(session)
+        refinement = session.refinement
         signals = SessionBadgeSignals(session)
         self.hidesActivity = hidesActivity
         self.source = source
@@ -140,6 +143,7 @@ public final class SessionProjection: Identifiable {
             let mode = ShellDraft.mode(of: session.draft)
             if draftMode != mode { draftMode = mode }
         }
+        if refinement != session.refinement { refinement = session.refinement }
         syncUsage(session)
         syncDate(session)
         let signals = SessionBadgeSignals(session)
@@ -202,6 +206,7 @@ public final class SessionProjection: Identifiable {
         copy.promptHistory = []
         copy.usageRecords = []
         copy.contextUsage = nil
+        copy.refinement = session.refinement?.summary
         copy.updatedAt = session.createdAt
         return copy
     }

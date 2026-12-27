@@ -82,6 +82,40 @@ public protocol WorkItemDetailPort: Sendable {
     func detail(of item: WorkItem) async throws -> WorkItemDetail
 }
 
+/// Leitura detalhada do card que vai ser refinado. Falha só nos comentários marca `limits.commentsUnavailable`.
+public protocol RefinementCardPort: Sendable {
+    func refinementCard(_ reference: RefinementCardReference) async throws -> RefinementCard
+}
+
+/// Descrição do card como o serviço a guarda, sem conversão, para gravar o bloco do refinamento.
+public struct RefinementCardSource: Sendable, Hashable {
+    public var reference: RefinementCardReference
+    public var original: String
+    public var format: CardBlock.Format
+    /// Campo de onde veio a descrição, nos serviços que têm mais de um.
+    public var field: String?
+    public var version: String
+    /// O que for gravado fica público; `nil` quando não se sabe ou não se aplica.
+    public var isPublic: Bool?
+
+    public init(reference: RefinementCardReference, original: String, format: CardBlock.Format, field: String? = nil, version: String,
+                isPublic: Bool? = nil) {
+        self.reference = reference
+        self.original = original
+        self.format = format
+        self.field = field
+        self.version = version
+        self.isPublic = isPublic
+    }
+}
+
+/// Gravação da descrição do card. Título, estado, etiquetas, responsáveis e comentários não mudam.
+public protocol RefinementCardWritingPort: Sendable {
+    func cardSource(_ reference: RefinementCardReference) async throws -> RefinementCardSource
+    /// Lança `WorkError.conflict`, sem gravar, se a descrição mudou desde a leitura.
+    func write(_ text: String, to source: RefinementCardSource) async throws
+}
+
 public protocol AutomationsPort: Sendable {
     func listPipelines(scope: String) async throws -> [Pipeline]
     func listRuns(scope: String) async throws -> [PipelineRun]

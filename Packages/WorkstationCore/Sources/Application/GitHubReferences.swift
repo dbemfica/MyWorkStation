@@ -101,7 +101,10 @@ public final class ReferencesController {
     }
 
     public func show(_ text: String, in directory: String?, for session: SessionID) {
-        let query = ReferenceQuery(text)
+        show(ReferenceQuery(text), in: directory, for: session)
+    }
+
+    private func show(_ query: ReferenceQuery, in directory: String?, for session: SessionID) {
         if let opening, opening.session == session, opening.directory == directory {
             guard opening.query != query else { return }
             opening.query = query
@@ -137,9 +140,13 @@ public final class ReferencesController {
     /// Informa a conta conectada; `nil` quando não há conexão. Dados de uma conta não aparecem em outra.
     public func use(account: String?) {
         guard account != self.account else { return }
+        let isFirst = self.account == nil
         self.account = account
         cache = []
+        let previous = opening
         end()
+        // A conta chega pouco depois de a conexão valer. O menu aberto nesse intervalo recomeça, em vez de sumir.
+        if isFirst, let previous { show(previous.query, in: previous.directory, for: previous.session) }
     }
 
     private func end() {

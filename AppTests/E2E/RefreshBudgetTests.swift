@@ -21,13 +21,21 @@ extension AppFlowTests {
                                              selection: selection, runID: run))
                 open.activeRunID = run
             }
+            let card = RefinementCardReference(source: ConnectorID("github"), kind: .issue, number: 7, scope: "exemplo/app", title: "Card", link: nil)
+            var refinement = RequirementRefinement(card: card, account: nil, wasPlanning: false)
+            refinement.startMessageID = open.messages.first?.id
+            refinement.move(to: .refining)
+            open.refinement = refinement
+            open.isPlanning = true
             sessions.restore(sessions: [open, other], selected: open.id, favorites: [])
             app.model.panels.open(.linkedItems, in: open.id)
+            app.model.panels.open(.refinement, in: open.id)
             BodyCounter.counts = [:]
             try await app.press("Agentes")
             try await app.waitUntil("editor e conversa") { app.composer != nil && app.text(containing: "Resposta 9") != nil }
             // Os contadores existem e funcionam: a montagem passou por todas estas telas.
-            for view in ["RootView", "WorkspaceView", "SessionsSidebar", "ConversationView", "ThreadView", "MessageView", "ComposerView", "SidePanelView"] {
+            for view in ["RootView", "WorkspaceView", "SessionsSidebar", "ConversationView", "ThreadView", "MessageView", "ComposerView", "SidePanelView",
+                         "RefinementCardView", "RefinementPanel"] {
                 #expect((BodyCounter.counts?[view] ?? 0) > 0, "\(view) não foi contada")
             }
 

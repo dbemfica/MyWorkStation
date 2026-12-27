@@ -69,6 +69,10 @@ Sem os segredos abaixo, o DMG sai com assinatura ad hoc. O macOS bloqueia a prim
 
 O nome do titular do certificado fica visível na assinatura do app.
 
+## Refinar um card antes de executar
+
+Escolha uma issue do GitHub ou um card do Azure Boards no menu `#` e use **Refinar antes de executar**: o agente prepara uma especificação e só implementa depois da sua aprovação. Veja [como funciona e quais são os limites](docs/refinamento-de-requisitos.md).
+
 ## Privacidade e segurança
 
 Credenciais ficam no Keychain ou no login de cada ferramenta. Veja em [SECURITY.md](SECURITY.md) onde os dados locais são guardados e como relatar uma vulnerabilidade.

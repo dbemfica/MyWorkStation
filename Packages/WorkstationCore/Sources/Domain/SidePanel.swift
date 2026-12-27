@@ -5,6 +5,8 @@ import Foundation
 /// Aba do painel ao lado da conversa.
 public enum SidePanelTab: Hashable, Sendable, Codable, Identifiable {
     case diff, files, terminal, browser, pullRequest, linkedItems, device
+    /// Especificação do card em refinamento. Só é oferecida na sessão que tem um, fora de `tools`.
+    case refinement
     /// Outra sessão (chat lateral, subagente ou sessão comum) aberta ao lado, só para leitura e envio rápido.
     case session(SessionID)
 
@@ -20,6 +22,7 @@ public enum SidePanelTab: Hashable, Sendable, Codable, Identifiable {
         case .pullRequest: "pullRequest"
         case .linkedItems: "linkedItems"
         case .device: "device"
+        case .refinement: "refinement"
         case .session(let id): "session-\(id.rawValue.uuidString)"
         }
     }
@@ -33,6 +36,7 @@ public enum SidePanelTab: Hashable, Sendable, Codable, Identifiable {
         case .pullRequest: "PR"
         case .linkedItems: "Itens vinculados"
         case .device: "Dispositivo"
+        case .refinement: "Refinamento"
         case .session: "Chat lateral"
         }
     }
@@ -46,6 +50,7 @@ public enum SidePanelTab: Hashable, Sendable, Codable, Identifiable {
         case .pullRequest: "arrow.triangle.pull"
         case .linkedItems: "link"
         case .device: "iphone"
+        case .refinement: "text.magnifyingglass"
         case .session: "bubble.left.and.bubble.right"
         }
     }

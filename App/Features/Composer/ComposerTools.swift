@@ -143,7 +143,9 @@ struct ComposerTools: View {
     }
     private var sendHelp: String {
         if isShell { return "Executar no terminal, sem chamar o agente (Enter)" }
-        guard let action = submitAction else { return "Enviar (Enter)" }
+        guard let action = submitAction else {
+            return model.sessions.refinementOffer(session.id) == nil ? "Enviar (Enter)" : "Executar diretamente, sem refinar (Enter)"
+        }
         let other = model.sessions.pendingSubmitAction(session.id, alternate: true)
         let alternate = other == action ? "" : (other == .steer ? " ⌘ + Enter orienta o turno." : " ⌘ + Enter põe na fila.")
         return (action == .steer ? "Orientar o turno em andamento (Enter)." : "Colocar na fila (Enter); sai quando o turno terminar.") + alternate

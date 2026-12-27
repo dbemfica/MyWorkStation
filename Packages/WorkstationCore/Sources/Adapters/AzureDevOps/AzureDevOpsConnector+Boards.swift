@@ -59,8 +59,7 @@ extension AzureDevOpsConnector: WorkItemDetailPort {
         let json = try await get("wit/workitems/\(item.number)", in: try checkedProject(item.scope), scope: .work)
         guard var current = workItem(json) else { throw Self.unexpected }
         if json["fields"]?["System.TeamProject"] == nil { current.scope = item.scope }
-        // Em alguns processos, o texto do bug fica nos passos de reprodução.
-        let text = ["System.Description", "Microsoft.VSTS.TCM.ReproSteps"].lazy
+        let text = Self.descriptionFields.lazy
             .compactMap { json["fields"]?[$0]?.string }.map(Self.plainText).first { !$0.isEmpty }
         return WorkItemDetail(item: current, description: text, iterationPath: json["fields"]?["System.IterationPath"]?.string)
     }
@@ -70,11 +69,11 @@ extension AzureDevOpsConnector: WorkItemDetailPort {
         return HTMLText.plain(text.replacing(/<li[^>]*>/.ignoresCase(), with: "• ").replacing(/<\/(li|h[1-6]|tr)>/.ignoresCase(), with: "\n"))
     }
 
-    private static func set(_ field: String, _ value: String) -> JSONValue {
+    static func set(_ field: String, _ value: String) -> JSONValue {
         ["op": "add", "path": .string("/fields/\(field)"), "value": .string(value)]
     }
 
-    private func write(_ method: String, _ path: String, in project: String, _ patch: [JSONValue]) async throws -> JSONValue {
+    func write(_ method: String, _ path: String, in project: String, _ patch: [JSONValue]) async throws -> JSONValue {
         try await request(method, path, in: project, body: .array(patch), contentType: "application/json-patch+json", scope: .work, isWrite: true)
     }
 

@@ -57,10 +57,13 @@ struct ComposerView: View {
                 if isShell {
                     Pill(text: "Terminal", symbol: "terminal", tone: .warning)
                         .accessibilityIdentifier("composer-shell-badge")
+                } else if session.isRefining {
+                    RefiningBadge(sessionID: session.id)
                 } else if session.isPlanning {
                     PlanningBadge(sessionID: session.id)
                 }
                 inputField
+                RefinementOfferRow(sessionID: session.id)
                 ComposerTools(session: session, projection: projection, compact: compact)
                     .padding(.top, Size.space2)
             }
@@ -82,6 +85,7 @@ struct ComposerView: View {
                 .padding(.horizontal, Size.space1)
         }
         .onDisappear { updateSearch(for: nil) }
+        .modifier(RefinementCancelAlert())
     }
 
     private var isShell: Bool { projection.draftMode.isShell }
@@ -179,6 +183,12 @@ struct ComposerView: View {
         model.focusComposerToken += 1
     }
 
+    private func refiningHint(_ refinement: RequirementRefinement) -> String {
+        if !refinement.hasStarted { return "A mensagem sai quando o card for lido." }
+        return refinement.phase == .reviewing ? "Escreva o que mudar na especificação ou aprove no cartão."
+            : "Escreva para continuar o refinamento."
+    }
+
     private var submitAction: SendWhileRunning? { model.sessions.pendingSubmitAction(session.id) }
 
     private var dictationHint: String? {
@@ -216,6 +226,8 @@ struct ComposerView: View {
             } else if let question = session.pendingQuestions.first {
                 Text(question.acceptsReply && session.pendingQuestions.count == 1 ? "Escolha uma opção ou escreva e envie a sua resposta."
                         : "Responda no cartão. Enviar um texto dispensa a pergunta e orienta o agente.")
+            } else if session.isRefining, !session.status.isActive, let refinement = session.refinement {
+                Text(refiningHint(refinement))
             } else if session.awaitsPlanDecision {
                 Text(session.isPlanning ? "Escreva o que mudar no plano ou escolha Implementar no cartão."
                         : "Escolha Implementar no cartão. Uma mensagem nova deixa o plano de lado.")
