@@ -60,6 +60,9 @@ struct DashboardChip: Hashable {
 
 /// Textos do Dashboard, fora das views para serem testados.
 enum DashboardLabels {
+    static let planTitle = "Minhas tarefas e PRs"
+    static let planHint = "Ir para \(planTitle)"
+
     private static let locale = Locale(identifier: "pt_BR")
 
     private static func style(_ timeZone: TimeZone) -> Date.FormatStyle { Date.FormatStyle(locale: locale, timeZone: timeZone) }
