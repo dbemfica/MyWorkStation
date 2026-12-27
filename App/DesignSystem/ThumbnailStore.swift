@@ -34,7 +34,7 @@ final class ThumbnailStore {
     /// Bytes ocupados pelos bitmaps e pelos originais que servem de chave.
     var size: Int { images.size }
 
-    init(limit: Int, loader: @escaping Loader = { await Preparer.shared.make($0) }) {
+    init(limit: Int, loader: @escaping Loader = ThumbnailStore.prepare) {
         images = CostLimitedCache(limit: limit)
         sizes = CostLimitedCache(limit: limit / 4)
         self.loader = loader
@@ -72,6 +72,10 @@ final class ThumbnailStore {
     func removeAll() {
         images.removeAll()
         sizes.removeAll()
+    }
+
+    nonisolated private static func prepare(_ request: Request) async -> CGImage? {
+        await Preparer.shared.make(request)
     }
 
     /// Um ator: uma decodificação de cada vez.
