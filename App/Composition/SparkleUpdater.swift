@@ -90,10 +90,14 @@ final class SparkleUpdater: NSObject, AppUpdatePort {
             return NormalizedError(code: code, message: DiagnosticRedactor.redact(error.localizedDescription))
         }
         // A recusa da assinatura chega dentro de um erro genérico de instalação.
-        let causes = sequence(first: error) { $0.userInfo[NSUnderlyingErrorKey] as? NSError }.prefix(8)
+        let causes = Array(sequence(first: error) { $0.userInfo[NSUnderlyingErrorKey] as? NSError }.prefix(8))
         let rejected = causes.contains { cause in
             cause.domain == SUSparkleErrorDomain
                 && [SUError.signatureError, .validationError].contains { Int($0.rawValue) == cause.code }
+        }
+        if !rejected, let status = serverStatus(in: causes) {
+            return NormalizedError(code: code, message: "A atualização não está disponível no momento.",
+                                   recovery: "O servidor respondeu com o erro \(status). Tente de novo mais tarde.")
         }
         switch rejected ? .validationError : SUError(rawValue: OSStatus(error.code)) {
         case .runningFromDiskImageError, .runningTranslocated, .installationWriteNoPermissionError:
@@ -110,6 +114,14 @@ final class SparkleUpdater: NSObject, AppUpdatePort {
             return NormalizedError(code: code, message: "A instalação não foi concluída.",
                                    recovery: "Detalhe: \(DiagnosticRedactor.redact(error.localizedDescription))")
         }
+    }
+
+    /// Código HTTP recusado pelo Sparkle. Ele só vem no fim do texto do erro, como em "not found (404)".
+    private static func serverStatus(in causes: [NSError]) -> String? {
+        causes.lazy
+            .filter { $0.domain == SUSparkleErrorDomain && $0.code == Int(SUError.downloadError.rawValue) }
+            .compactMap { $0.localizedDescription.firstMatch(of: /\(([45]\d{2})\)$/).map { String($0.1) } }
+            .first
     }
 }
 
