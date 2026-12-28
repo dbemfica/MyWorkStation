@@ -248,6 +248,12 @@ public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, 
         await sessions.restart(sessionID)
     }
 
+    public func sessionSignals() -> AsyncStream<AgentSessionSignal> { sessions.signals.stream }
+
+    public func stopBackgroundTasks(sessionID: SessionID) async {
+        await sessions.stopTasks(sessionID)
+    }
+
     public func closeSession(sessionID: SessionID) async {
         await sessions.close(sessionID)
     }
@@ -458,6 +464,12 @@ actor ClaudeSessions {
         var model: String?
         /// A CLI tem comando em segundo plano (um servidor, por exemplo), que morreria com ela.
         var hasBackgroundWork = false
+        /// Tarefas em segundo plano da sessão, sem as da própria CLI.
+        var tasks: [BackgroundTask] = []
+        /// O turno em andamento foi aberto pelo agente, não por uma mensagem do usuário.
+        var isOwnTurn = false
+        /// Mensagem que chegou durante um turno do agente e sai quando ele terminar.
+        var held: (request: AgentTurnRequest, spawn: Spawn)?
         /// Espera que fecha o processo da sessão parada.
         var idle: Task<Void, Never>?
         /// Última mensagem do assistente na conversa principal: ponto de retorno do turno.
@@ -472,6 +484,7 @@ actor ClaudeSessions {
 
     private struct PendingApproval { let session: SessionID; let requestID: String; let input: JSONValue; let suggestions: JSONValue }
 
+    nonisolated let signals = AsyncStream<AgentSessionSignal>.makeStream()
     private let idleLimit: Duration
     private var live: [SessionID: Live] = [:]
     private var suggestions: [SessionID: String] = [:]
@@ -483,7 +496,19 @@ actor ClaudeSessions {
     private struct PendingQuestion { let session: SessionID; let requestID: String; let input: JSONValue }
     private var questions: [String: PendingQuestion] = [:]
 
-    func startTurn(_ request: AgentTurnRequest, continuation: Continuation, spawn: Spawn) throws {
+    /// `acceptedRun` é a execução de uma mensagem que esperou o turno do agente: o app já a conhece.
+    func startTurn(_ request: AgentTurnRequest, continuation: Continuation, acceptedRun: RunID? = nil, spawn: @escaping Spawn) throws {
+        if let existing = live[request.sessionID], existing.turn != nil, existing.isOwnTurn, existing.held == nil {
+            // O restante do turno do agente segue nesta execução, e a mensagem sai no fim dele.
+            existing.turn?.finish()
+            existing.turn = continuation
+            existing.runID = RunID(UUID().uuidString)
+            existing.accepted = false
+            existing.held = (request, spawn)
+            suggestions[request.sessionID] = nil
+            accept(existing)
+            return
+        }
         let config = [request.selection.modelID, request.selection.effort, request.workingDirectory, request.isPlanning ? "plan" : request.permissionMode.rawValue,
                       request.promptSuggestions ? "suggestions" : nil,
                       // As autorizações "para a sessão" vivem no processo: as de antes não valem no refinamento.
@@ -521,13 +546,76 @@ actor ClaudeSessions {
         session.idle?.cancel()
         session.idle = nil
         session.turn = continuation
-        session.runID = RunID(UUID().uuidString)
-        session.accepted = false
+        session.isOwnTurn = false
+        session.runID = acceptedRun ?? RunID(UUID().uuidString)
+        session.accepted = acceptedRun != nil
         session.interrupted = false
         session.proposedPlan = false
         session.refusesEdits = request.refusesEdits
         session.lastAssistantUUID = nil
         try session.transport.send(ClaudeLine.encode(ClaudeCodeConnector.userMessage(for: request)))
+    }
+
+    /// O agente voltou a trabalhar sem um pedido: abre um turno para o que ele fizer.
+    private func openOwnTurn(_ id: SessionID, _ session: Live) {
+        let (events, continuation) = AsyncThrowingStream<AgentEvent, Error>.makeStream()
+        session.idle?.cancel()
+        session.idle = nil
+        session.turn = continuation
+        session.isOwnTurn = true
+        session.runID = RunID(UUID().uuidString)
+        session.accepted = false
+        session.interrupted = false
+        session.lastAssistantUUID = nil
+        accept(session)
+        signals.continuation.yield(.turnStarted(id, events: events))
+    }
+
+    /// Envia a mensagem que esperou o turno do agente.
+    private func release(_ held: (request: AgentTurnRequest, spawn: Spawn), continuation: Continuation, runID: RunID?) {
+        do {
+            try startTurn(held.request, continuation: continuation, acceptedRun: runID, spawn: held.spawn)
+        } catch {
+            live[held.request.sessionID]?.turn = nil
+            continuation.yield(.failed((error as? NormalizedError)
+                ?? NormalizedError(code: "claude", message: DiagnosticRedactor.redact(String(describing: error)))))
+            continuation.finish()
+        }
+    }
+
+    // MARK: Tarefas em segundo plano
+
+    /// A CLI manda a lista viva inteira a cada mudança (2.1.203 ou mais nova).
+    private func tasksChanged(_ message: JSONValue, session: Live, id: SessionID) {
+        let all = message["tasks"]?.array ?? []
+        session.hasBackgroundWork = !all.isEmpty
+        let started = Dictionary(session.tasks.map { ($0.id, $0.startedAt) }, uniquingKeysWith: { first, _ in first })
+        // `ambient` marca o que não faz parte do trabalho da sessão: segura o processo, mas não aparece.
+        publish(all.compactMap { task in
+            guard task["ambient"]?.bool != true, let taskID = task["task_id"]?.string else { return nil }
+            return BackgroundTask(id: taskID, title: task["description"]?.string ?? "Tarefa em segundo plano",
+                                  startedAt: started[taskID] ?? Date())
+        }, session: session, id: id)
+        if all.isEmpty {
+            if session.turn == nil { closeWhenIdle(id, session) }
+        } else {
+            session.idle?.cancel()
+            session.idle = nil
+        }
+    }
+
+    private func publish(_ tasks: [BackgroundTask], session: Live, id: SessionID) {
+        guard session.tasks != tasks else { return }
+        session.tasks = tasks
+        signals.continuation.yield(.backgroundTasksChanged(id, tasks))
+    }
+
+    func stopTasks(_ id: SessionID) {
+        guard let session = live[id] else { return }
+        for task in session.tasks {
+            try? session.transport.send(ClaudeLine.encode(["type": "control_request", "request_id": .string(UUID().uuidString),
+                                                           "request": ["subtype": "stop_task", "task_id": .string(task.id)]]))
+        }
     }
 
     func steer(runID: RunID, message: JSONValue) throws {
@@ -616,6 +704,7 @@ actor ClaudeSessions {
         session.reader?.cancel()
         session.idle?.cancel()
         session.transport.close()
+        publish([], session: session, id: id)
         if let turn = session.turn {
             turn.yield(error.map { .failed($0) } ?? .cancelled)
             turn.finish()
@@ -651,9 +740,14 @@ actor ClaudeSessions {
             if let suggestion = message["suggestion"]?.string, !suggestion.isEmpty { suggestions[id] = suggestion }
             return
         }
+        if type == "system", message["subtype"]?.string == "background_tasks_changed" {
+            tasksChanged(message, session: session, id: id)
+            return
+        }
+        let isMain = message["parent_tool_use_id"]?.isNull ?? true
+        if session.turn == nil, isMain, type == "assistant" || type == "stream_event" { openOwnTurn(id, session) }
         guard let turn = session.turn else { return }
         accept(session)
-        let isMain = message["parent_tool_use_id"]?.isNull ?? true
         switch type {
         case "system":
             if message["subtype"]?.string == "init" {
@@ -739,8 +833,13 @@ actor ClaudeSessions {
             }
         case "result":
             if let usage = ClaudeMapping.usage(message, model: session.model) { turn.yield(.usageUpdated(usage)) }
+            let held = session.interrupted ? nil : session.held
+            let runID = session.runID
             if session.interrupted {
                 turn.yield(.cancelled)
+            } else if held != nil {
+                // Fim do turno do agente dentro da execução do usuário, que continua com a mensagem dele.
+                if let uuid = session.lastAssistantUUID { turn.yield(.checkpoint(uuid)) }
             } else if !session.proposedPlan, message["is_error"]?.bool == true || (message["subtype"]?.string ?? "success") != "success" {
                 let detail = message["result"]?.string ?? (message["errors"]?.array ?? []).compactMap(\.string).joined(separator: "\n")
                 turn.yield(.failed(NormalizedError(code: "claude-turn-failed",
@@ -749,7 +848,9 @@ actor ClaudeSessions {
                 if let uuid = session.lastAssistantUUID { turn.yield(.checkpoint(uuid)) }
                 turn.yield(.completed)
             }
-            turn.finish()
+            if held == nil { turn.finish() }
+            session.held = nil
+            session.isOwnTurn = false
             session.turn = nil
             session.runID = nil
             session.subagents = []
@@ -757,7 +858,7 @@ actor ClaudeSessions {
             session.silentTools = []
             approvals = approvals.filter { $0.value.session != id }
             questions = questions.filter { $0.value.session != id }
-            closeWhenIdle(id, session)
+            if let held { release(held, continuation: turn, runID: runID) } else { closeWhenIdle(id, session) }
         default:
             break
         }
@@ -766,6 +867,7 @@ actor ClaudeSessions {
     private func handleControl(_ message: JSONValue, session: Live, id: SessionID) {
         guard let requestID = message["request_id"]?.string else { return }
         let request = message["request"] ?? .null
+        if session.turn == nil, request["subtype"]?.string == "can_use_tool" { openOwnTurn(id, session) }
         guard request["subtype"]?.string == "can_use_tool", let turn = session.turn, let runID = session.runID else {
             // Pedidos que este cliente não implementa são recusados de forma explícita.
             try? session.transport.send(ClaudeLine.encode(["type": "control_response", "response": [
