@@ -603,14 +603,29 @@ public final class SessionsController {
 
     // MARK: Envio
 
+    /// Mensagens enviadas pelo campo cujo texto já saiu dele. Se o turno falhar ou for interrompido
+    /// antes do aceite, o texto volta ao campo (ou ao rascunho guardado, se o campo já tem outro texto).
+    private var draftHandoffs: Set<UUID> = []
+
     /// Inicia o envio do rascunho. Retorna `false` se o envio foi bloqueado
     /// (vazio, já pendente, pausado ou agente indisponível).
     @discardableResult
     public func send(_ id: SessionID) -> Bool {
         guard canSend(id), let s = session(id) else { return false }
         let attachments = s.draftAttachments
-        let outcome = dispatch(id, text: s.draft.trimmingCharacters(in: .whitespacesAndNewlines), context: s.context,
-                               attachments: attachments)
+        let typed = s.draft
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isCommand = SlashCommand.parse(text) != nil
+        // Texto comum sai do campo já: a mensagem entra na conversa no mesmo instante, sem esperar o agente.
+        if !isCommand { mutate(id) { $0.draft = "" } }
+        let outcome = dispatch(id, text: text, context: s.context, attachments: attachments)
+        if !isCommand {
+            if outcome == .rejected {
+                mutate(id) { restoreDraft(&$0, text: typed) }
+            } else if outcome == .turn, let message = session(id)?.messages.last(where: { $0.role == .user }) {
+                draftHandoffs.insert(message.id)
+            }
+        }
         if outcome == .turn, !attachments.isEmpty {
             mutate(id) { s in s.draftAttachments.removeAll { item in attachments.contains { $0.id == item.id } } }
         }
@@ -619,6 +634,18 @@ public final class SessionsController {
             mutate(id) { $0.pendingQuestions = [] }
         }
         return outcome != .rejected
+    }
+
+    /// Devolve ao campo um texto recusado ou interrompido antes do aceite. Se o usuário já digitou outra coisa,
+    /// o texto vai para o rascunho guardado (⌘S), para não se perder.
+    private func restoreDraft(_ s: inout AgentSession, text: String) {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if s.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            s.draft = text
+            return
+        }
+        stash.add(StashedDraft(text: text, context: [], sessionTitle: s.title))
+        onStashChange?()
     }
 
     /// Pode enviar agora ou, com o agente trabalhando, pôr na fila ou orientar o turno.
@@ -1411,6 +1438,12 @@ public final class SessionsController {
             }
         }
         let wasAccepted = accepted
+        /// Antes do aceite, o texto enviado pelo campo volta a ele.
+        func returnDraftIfRefused() {
+            guard !wasAccepted, draftHandoffs.remove(userMessageID) != nil,
+                  let text = s.messages.first(where: { $0.id == userMessageID })?.text else { return }
+            restoreDraft(&s, text: text)
+        }
         /// O agente nem recebeu o pedido de implementar: o plano volta a esperar a decisão.
         func reopenPlanIfRefused() {
             guard !wasAccepted, s.planProposal?.implementationMessageID == userMessageID else { return }
@@ -1443,6 +1476,7 @@ public final class SessionsController {
         switch event {
         case .accepted(let runID, let ref):
             accepted = true
+            draftHandoffs.remove(userMessageID)
             s.activeRunID = runID
             if let i = s.messages.firstIndex(where: { $0.id == userMessageID }) { s.messages[i].runID = runID }
             if let ref {
@@ -1568,6 +1602,7 @@ public final class SessionsController {
             closeAgentMessage(.failed)
             s.closeRunningActivities(runID: s.activeRunID, state: .failed)
             setUserState(accepted ? .completed : .failed)
+            returnDraftIfRefused()
             reopenPlanIfRefused()
             s.status = .failed
             s.lastError = error
@@ -1582,6 +1617,7 @@ public final class SessionsController {
             closeAgentMessage(.cancelled)
             s.closeRunningActivities(runID: s.activeRunID, state: .declined)
             setUserState(accepted ? .completed : .cancelled)
+            returnDraftIfRefused()
             reopenPlanIfRefused()
             // No refinamento, quem retoma é o cartão: a sessão continua utilizável, e a fila espera.
             if s.isRefining { abandonedRuns.insert(id) }

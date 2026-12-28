@@ -80,6 +80,24 @@ struct SessionsControllerTests {
         #expect(runtime.requests.count == 1)
     }
 
+    @Test func sendEmptiesFieldAtOnceAndKeepsTextInTheTurnUntilAccepted() async {
+        // O campo esvazia no mesmo instante em que a mensagem entra na conversa, sem esperar o runtime.
+        let runtime = FakeAgentRuntime(providerID: codex)
+        let controller = makeController(runtime: runtime)
+        let a = controller.createSession(project: "Portal")
+        controller.setSelection(a, AgentSelection(providerID: codex, modelID: "gpt-5.5", effort: "high"))
+        controller.updateDraft(a, "Revise o item")
+        #expect(controller.send(a))
+        #expect(controller.session(a)?.draft == "")
+        #expect(controller.session(a)?.messages.last?.text == "Revise o item")
+        await runtime.waitForRequests(1)
+        #expect(runtime.requests.first?.text == "Revise o item")
+        runtime.emit(.accepted(runID: RunID("r1"), providerSessionRef: "t1"))
+        runtime.emit(.completed)
+        await controller.waitUntilIdle(a)
+        #expect(controller.session(a)?.draft == "")
+    }
+
     @Test func failureBeforeAcceptancePreservesDraftAndShowsError() async {
         let runtime = FakeAgentRuntime(providerID: codex)
         let controller = makeController(runtime: runtime)
