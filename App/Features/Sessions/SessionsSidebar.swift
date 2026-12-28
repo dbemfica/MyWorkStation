@@ -6,7 +6,6 @@ import Application
 struct SessionsSidebar: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
-    @State private var subagentToShow: SubagentRef?
 
     var body: some View {
         let _ = BodyCounter.hit("SessionsSidebar")
@@ -46,9 +45,6 @@ struct SessionsSidebar: View {
             }
         }
         .background(Palette.sidebar)
-        .sheet(item: $subagentToShow) { ref in
-            SubagentSheet(ref: ref)
-        }
         .alert("Excluir sessão?", isPresented: Binding(
             get: { model.sessionToDelete != nil },
             set: { if !$0 { model.sessionToDelete = nil } }
@@ -159,9 +155,6 @@ struct SessionsSidebar: View {
                     if model.canOpenGit(session) { Button("Ver no Git") { Task { await model.openGit(for: session.id) } } }
                     Button("Excluir sessão") { model.sessionToDelete = session }
                 }
-                ForEach(session.subagents) { sub in
-                    SubagentRow(subagent: sub) { subagentToShow = SubagentRef(session: session.id, subagent: sub.id) }
-                }
             }
         }
     }
@@ -235,32 +228,5 @@ struct SessionRow: View {
         } else {
             Image(systemName: "person.crop.circle").font(.system(size: 15)).accessibilityHidden(true)
         }
-    }
-}
-
-struct SubagentRow: View {
-    let subagent: SubagentInfo
-    var onOpen: () -> Void = {}
-    var body: some View {
-        Button(action: onOpen) { content }
-            .clickableCursor()
-            .buttonStyle(.plain)
-            .help("Abrir \(subagent.title) só para leitura")
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Subagente: \(subagent.title), \(subagent.status.label)")
-            .accessibilityHint("Abre a atividade do subagente só para leitura")
-            .accessibilityAddTraits(.isButton)
-    }
-
-    private var content: some View {
-        HStack(spacing: Size.space2) {
-            Image(systemName: "arrow.turn.down.right").font(.system(size: 10)).foregroundStyle(Palette.textSecondary)
-            StatusGlyph(symbol: subagent.status.symbol, tone: subagent.status.tone)
-            Text(subagent.title).type(Typo.metadata).foregroundStyle(Palette.textSecondary).lineLimit(1)
-            Spacer(minLength: 0)
-        }
-        .padding(.leading, 28)
-        .padding(.vertical, 3)
-        .contentShape(Rectangle())
     }
 }
