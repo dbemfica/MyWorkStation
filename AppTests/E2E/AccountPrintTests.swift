@@ -123,4 +123,41 @@ struct AccountPrintTests {
             try await shoot("seletor-conta-fixa")
         }
     }
+
+    @Test func usage() async throws {
+        try await run(size: CGSize(width: 1280, height: 1500)) { app, work, shoot in
+            let model = app.model
+            func windows(_ session: Double, _ week: Double) -> [UsageLimitWindow] {
+                [UsageLimitWindow(id: "5h", label: "Sessão (5 horas)", usedFraction: session, resetsAt: Date().addingTimeInterval(2.5 * 3_600)),
+                 UsageLimitWindow(id: "7d", label: "Semana", usedFraction: week, resetsAt: Date().addingTimeInterval(3.2 * 86_400))]
+            }
+            let setups = model.accounts.accounts(of: ConnectorID("codex")).map(\.ref)
+            (model.accounts.connector(AgentAccountRef(work.providerID, .main)) as? FakeAccountAgent)?.setUsage(windows: windows(0.30, 0.18))
+            (model.accounts.connector(work) as? FakeAccountAgent)?.setUsage(windows: windows(0.70, 0.91))
+            (model.accounts.connector(AgentAccountRef(ConnectorID("codex"), .main)) as? FakeAccountAgent)?.setUsage(windows: windows(0.05, 0.42))
+            (model.accounts.connector(setups[1]) as? FakeAccountAgent)?.setUsage(windows: windows(0, 0.12))
+            (model.accounts.connector(AgentAccountRef(ConnectorID("github-copilot"), .main)) as? FakeAccountAgent)?.setUsage(windows: [
+                UsageLimitWindow(id: "dia", label: "Dia", usedFraction: 0.24, resetsAt: Date().addingTimeInterval(9 * 3_600)),
+                UsageLimitWindow(id: "mes", label: "Requisições no mês", usedFraction: 0.56, resetsAt: Date().addingTimeInterval(12 * 86_400))])
+            // Dois turnos sintéticos, um em cada conta do Claude.
+            for (ref, title, tokens) in [(AgentAccountRef(work.providerID, .main), "Organizar anotações", 1_200),
+                                         (work, "Revisar relatório de exemplo", 800)] {
+                let agent = try #require(model.accounts.connector(ref) as? FakeAccountAgent)
+                let id = model.sessions.createSession()
+                model.sessions.setSelection(id, AgentSelection(providerID: ref.providerID, accountID: ref.accountID, modelID: ref.isMain ? "opus" : "sonnet"))
+                model.sessions.updateDraft(id, title)
+                #expect(model.sessions.send(id))
+                try await app.waitUntil("turno enviado") { !agent.runtime.requests.isEmpty }
+                agent.runtime.emit(.usageUpdated(TokenUsage(inputTokens: tokens - 100, outputTokens: 100, costUSD: 0.01)))
+                agent.runtime.emit(.completed)
+                await model.sessions.waitUntilIdle(id)
+            }
+            model.connectors.navigate(to: .usage)
+            await model.refreshUsage()
+            try await shoot("uso-todas")
+            app.window.contentView = NSHostingView(rootView: UsageView(padding: 24, filter: .account(work))
+                .background(Palette.canvas).environment(model).preferredColorScheme(.dark))
+            try await shoot("uso-filtro-empresa")
+        }
+    }
 }

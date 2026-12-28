@@ -17,6 +17,7 @@ extension AppModel {
             guard let self else { return }
             Task { await self.reloadCatalog() }
         }
+        accounts.onIdentityChange = { [weak self] ref in self?.sessions.forgetUsage(ref) }
         guard !uiTesting else { return }
         // O login pode ter mudado no Terminal enquanto o app estava em segundo plano.
         accountWatch = Task { [weak self] in

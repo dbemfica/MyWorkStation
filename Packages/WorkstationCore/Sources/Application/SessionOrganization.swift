@@ -70,14 +70,20 @@ extension SessionsController {
     // MARK: Uso
 
     /// Uso agregado das sessões, refeito só quando muda o consumo, um título, um agente, a lista ou o calendário.
-    public func usageReport(calendar: Calendar = .current) -> UsageReport {
+    public func usageReport(calendar: Calendar = .current, filter: UsageReport.Filter = .all) -> UsageReport {
         let sources = sessionIDs.compactMap { projection($0) }.map { projection in
             UsageReport.Source(id: projection.id, title: projection.info.title, providerID: projection.info.selection.providerID,
                                records: projection.usageRecords)
         }
-        if let known = knownUsageReport, known.calendar == calendar, known.sources == sources { return known.report }
-        let report = UsageReport(sources: sources, calendar: calendar)
-        knownUsageReport = (sources, calendar, report)
+        var reports: [UsageReport.Filter: UsageReport] = [:]
+        if let known = knownUsageReport, known.calendar == calendar, known.sources == sources {
+            if let report = known.reports[filter] { return report }
+            // Guarda só o geral e o filtro aberto.
+            reports = known.reports.filter { $0.key == .all }
+        }
+        let report = UsageReport(sources: sources, calendar: calendar, filter: filter)
+        reports[filter] = report
+        knownUsageReport = (sources, calendar, reports)
         usageReportBuilds += 1
         return report
     }

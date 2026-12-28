@@ -20,7 +20,7 @@ public final class SessionsController {
     @ObservationIgnored var searchIndex = SessionSearchIndex()
     /// Cresce quando pode ter mudado o texto de alguma conversa; rascunho e saída de comando ficam de fora.
     private var searchRevision = 0
-    @ObservationIgnored var knownUsageReport: (sources: [UsageReport.Source], calendar: Calendar, report: UsageReport)?
+    @ObservationIgnored var knownUsageReport: (sources: [UsageReport.Source], calendar: Calendar, reports: [UsageReport.Filter: UsageReport])?
     /// Relatórios de uso calculados de fato; usado pelos testes.
     @ObservationIgnored var usageReportBuilds = 0
     /// Preferência de esconder as ações na conversa.
@@ -44,9 +44,10 @@ public final class SessionsController {
     public var providerNotes: [ConnectorID: String] = [:]
     public private(set) var favorites: [String] = []
     /// Limites de uso da assinatura por provedor, com o horário da leitura.
-    public private(set) var usageLimits: [ConnectorID: (windows: [UsageLimitWindow], updatedAt: Date)] = [:]
-    public private(set) var accountTokens: [ConnectorID: [AccountTokenTotal]] = [:]
-    private var usageReadAttempts: Set<ConnectorID> = []
+    /// Cota e tokens de cada conta. Leia por `usage(of:)`.
+    var accountUsage: [AgentAccountRef: AccountUsage] = [:]
+    /// Número da leitura mais nova de cada conta: resposta de uma anterior é descartada.
+    @ObservationIgnored var usageReadings: [AgentAccountRef: Int] = [:]
     public var defaultProject = "Sem projeto"
     /// Modo de permissão das sessões novas (Configurações).
     public var defaultPermissionMode: PermissionMode = .supervised
@@ -1476,41 +1477,6 @@ public final class SessionsController {
 
     // MARK: Uso
 
-    /// Lê a cota e os tokens da conta dos provedores que informam sem chamar o modelo.
-    /// Consulta todos ao mesmo tempo: uma CLI lenta não segura as outras.
-    public func refreshUsageLimits(providers: [ConnectorID]) async {
-        await withTaskGroup(of: (ConnectorID, [UsageLimitWindow]?, [AccountTokenTotal]?).self) { group in
-            for provider in providers {
-                guard let runtime = runtime(for: provider) else { continue }
-                let capabilities = runtime.runtimeCapabilities
-                group.addTask {
-                    async let windows = capabilities.usageLimits ? runtime.usageLimits() : nil
-                    async let tokens = capabilities.accountTokens ? runtime.accountTokens() : nil
-                    return await (provider, windows, tokens)
-                }
-            }
-            for await (provider, windows, tokens) in group {
-                // Falha na leitura mantém o último valor lido, com o horário dele.
-                if let windows { usageLimits[provider] = (windows, Date()) }
-                if let tokens { accountTokens[provider] = tokens }
-                usageReadAttempts.insert(provider)
-            }
-        }
-    }
-
-    /// Por que não há cota para mostrar; `nil` quando há, ou antes da primeira leitura.
-    public func quotaNotice(_ provider: ConnectorID) -> String? {
-        if let entry = usageLimits[provider] { return entry.windows.isEmpty ? "O agente não informou limites para esta conta." : nil }
-        guard runtimeCapabilities(provider).usageLimits else { return "Este agente não informa a cota." }
-        return usageReadAttempts.contains(provider) ? "Não foi possível ler a cota agora." : nil
-    }
-
-    public func tokensNotice(_ provider: ConnectorID) -> String? {
-        if accountTokens[provider] != nil { return nil }
-        guard runtimeCapabilities(provider).accountTokens else { return "Este agente não informa o total de tokens da conta." }
-        return usageReadAttempts.contains(provider) ? "Não foi possível ler os tokens da conta agora." : nil
-    }
-
     public func runtimeCapabilities(_ provider: ConnectorID) -> AgentRuntimeCapabilities {
         runtimeCapabilities(AgentAccountRef(provider, .main))
     }
@@ -1588,7 +1554,7 @@ public final class SessionsController {
                                              date: Date(), usage: usage))
         case .usageLimitsUpdated(let windows):
             // A cota é da conta: não muda a sessão, a data dela nem o que é salvo.
-            if selection.account.isMain { usageLimits[selection.providerID] = (windows, Date()) }
+            noteUsageLimits(windows, for: selection.account)
             return true
         default:
             return false

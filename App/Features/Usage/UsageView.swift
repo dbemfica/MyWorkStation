@@ -6,15 +6,18 @@ import Application
 struct UsageView: View {
     @Environment(AppModel.self) private var model
     let padding: CGFloat
+    /// Conta escolhida no filtro de consumo.
+    @State var filter = UsageReport.Filter.all
     @State private var refreshing = false
 
     /// Muda com o fuso do sistema, que altera o agrupamento por dia.
     @State private var timeZone = TimeZone.current
 
-    private var report: UsageReport {
+
+    private func report(_ filter: UsageReport.Filter = .all) -> UsageReport {
         var calendar = Calendar.current
         calendar.timeZone = timeZone
-        return model.sessions.usageReport(calendar: calendar)
+        return model.sessions.usageReport(calendar: calendar, filter: filter)
     }
 
     var body: some View {
@@ -25,9 +28,17 @@ struct UsageView: View {
                         .buttonStyle(WSButtonStyle(variant: .secondary))
                         .disabled(refreshing)
                 }
-                let report = report
-                agents(report)
-                if report.isEmpty {
+                let all = report()
+                let filters = model.usageFilters(all)
+                // A opção pode sumir com a tela aberta, por exemplo quando a conta desconecta.
+                let current = filters.contains { $0.filter == filter } ? filter : .all
+                let report = current == .all ? all : report(current)
+                agents(all)
+                if !filters.isEmpty { filterPicker(filters, current: current) }
+                if report.isEmpty && current != .all {
+                    EmptyState(message: "Nenhum uso registrado nesta conta.", detail: "O uso aparece depois do primeiro turno feito com ela neste app.",
+                               symbol: "chart.bar")
+                } else if report.isEmpty {
                     EmptyState(message: "Ainda não há uso registrado.", detail: "O uso aparece depois do primeiro turno de uma sessão com um agente que informa tokens.",
                                symbol: "chart.bar")
                 } else {
@@ -45,10 +56,10 @@ struct UsageView: View {
                     section("Por sessão") {
                         ForEach(report.bySession.prefix(25)) { row in
                             Button {
-                                model.sessions.selectedSessionID = row.id
+                                model.sessions.selectedSessionID = row.sessionID
                                 model.connectors.navigate(to: .agents)
                             } label: {
-                                usageRow(title: row.title, subtitle: model.agentShortName(row.providerID), usage: row.usage,
+                                usageRow(title: row.title, subtitle: model.usageLabel(row.providerID, account: row.accountID), usage: row.usage,
                                          max: report.maxSessionTokens)
                                     .contentShape(Rectangle())
                             }
@@ -67,13 +78,13 @@ struct UsageView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange).receive(on: RunLoop.main)) { _ in timeZone = .current }
-        // Refaz a leitura quando um agente conecta com a tela aberta.
-        .task(id: model.usageAgents.map(\.id)) { await refresh() }
+        // Refaz a leitura quando uma conta conecta com a tela aberta.
+        .task(id: model.usageRefs) { await refresh() }
     }
 
     private func refresh() async {
         refreshing = true
-        await model.sessions.refreshUsageLimits(providers: model.usageAgents.map(\.id))
+        await model.refreshUsage()
         refreshing = false
     }
 
@@ -84,7 +95,7 @@ struct UsageView: View {
             VStack(alignment: .leading, spacing: Size.space3) {
                 section("Cota e consumo por agente") {
                     ForEach(model.usageAgents) { descriptor in
-                        agentUsage(descriptor, app: report.usage(of: descriptor.id))
+                        agentUsage(descriptor, report: report)
                     }
                 }
                 Text("GitHub e Azure DevOps não consomem tokens: a IA do GitHub é o GitHub Copilot, e a do Google é o Antigravity.")
@@ -93,31 +104,62 @@ struct UsageView: View {
         }
     }
 
-    private func agentUsage(_ descriptor: ConnectorDescriptor, app: TokenUsage) -> some View {
+    private func filterPicker(_ options: [UsageFilterOption], current: UsageReport.Filter) -> some View {
+        HStack(spacing: Size.space2) {
+            Text("Consumo neste app").type(Typo.bodyEmphasis)
+            Spacer()
+            Picker("Conta", selection: Binding(get: { current }, set: { filter = $0 })) {
+                ForEach(options) { Text($0.label).tag($0.filter) }
+            }
+            .clickableCursor()
+            .pickerStyle(.menu)
+            .fixedSize()
+            .accessibilityHint("Filtra totais, dias, modelos e sessões")
+        }
+    }
+
+    private func agentUsage(_ descriptor: ConnectorDescriptor, report: UsageReport) -> some View {
         let name = model.agentShortName(descriptor.id)
-        let entry = model.sessions.usageLimits[descriptor.id]
-        return VStack(alignment: .leading, spacing: Size.space2) {
-            HStack {
-                Text(name).type(Typo.bodyEmphasis)
-                Spacer()
-                if let entry {
-                    Text("Lido \(entry.updatedAt.formatted(.relative(presentation: .named)))").type(Typo.caption).foregroundStyle(Palette.textSecondary)
-                }
+        let accounts = model.usageAccounts(of: descriptor.id)
+        return VStack(alignment: .leading, spacing: Size.space3) {
+            // Com uma conta só, o nome do agente fica na própria linha dela.
+            if accounts.count > 1 { Text(name).type(Typo.bodyEmphasis) }
+            ForEach(accounts, id: \.ref) { account in
+                if accounts.count > 1 && account.ref != accounts.first?.ref { Divider() }
+                accountUsage(account.ref, title: accounts.count > 1 ? account.name : name,
+                             label: accounts.count > 1 ? "\(name), conta \(account.name)" : name, report: report)
             }
-            ForEach(entry?.windows ?? []) { window in
-                quotaRow(window, agent: name)
-            }
-            if let notice = model.sessions.quotaNotice(descriptor.id) { note(notice) }
-            if let totals = model.sessions.accountTokens[descriptor.id] {
-                note("Na conta: " + totals.map { "\($0.label.lowercased()) \(TokenFormat.short($0.tokens))" }.joined(separator: " · ") + " tokens")
-            }
-            if let notice = model.sessions.tokensNotice(descriptor.id) { note(notice) }
-            note(model.sessions.runtimeCapabilities(descriptor.id).tokenUsage
-                ? "Neste app: \(TokenFormat.short(app.totalTokens)) tokens"
-                : "Os tokens usados neste app ainda não são contados para este agente.")
+            if let old = model.unidentifiedUsageNote(descriptor.id, report: report) { note(old) }
         }
         .padding(Size.space3)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func accountUsage(_ ref: AgentAccountRef, title: String, label: String, report: UsageReport) -> some View {
+        let usage = model.sessions.usage(of: ref)
+        let connection = model.usageConnectionNote(ref)
+        return VStack(alignment: .leading, spacing: Size.space2) {
+            HStack {
+                Text(title).type(Typo.bodyEmphasis)
+                Spacer()
+                if usage.isLoading {
+                    Text("Atualizando…").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+                } else if let date = usage.windowsReadAt {
+                    Text("Lido \(date.formatted(.relative(presentation: .named)))").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+                }
+            }
+            ForEach(usage.windows ?? []) { window in
+                quotaRow(window, agent: label)
+            }
+            if let connection {
+                note(connection)
+            } else {
+                if let notice = model.sessions.quotaNotice(ref) { note(notice) }
+                if let totals = model.accountTokensNote(ref) { note(totals) }
+                if let notice = model.sessions.tokensNotice(ref) { note(notice) }
+            }
+            note(model.localUsageNote(ref, report: report))
+        }
     }
 
     private func note(_ text: String) -> some View {

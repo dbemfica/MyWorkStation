@@ -378,9 +378,6 @@ final class AppModel {
 
     var agentDescriptors: [ConnectorDescriptor] { visibleConnectors.filter { $0.kind == .agent } }
 
-    /// Agentes da tela Uso: consultar um desconectado abriria a CLI que o usuário desligou.
-    var usageAgents: [ConnectorDescriptor] { agentDescriptors.filter { connectors.states[$0.id]?.isEstablished == true } }
-
     func displayName(_ id: ConnectorID) -> String {
         connectors.descriptors.first { $0.id == id }?.displayName ?? id.rawValue
     }

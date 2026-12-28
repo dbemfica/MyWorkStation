@@ -13,6 +13,7 @@ public actor ACPAgentConnector: WorkstationConnector, AgentRuntimePort, AgentAcc
     public nonisolated var runtimeCapabilities: AgentRuntimeCapabilities {
         var capabilities = cli.runtimeCapabilities
         capabilities.activity = true
+        capabilities.accountTokensAreLocal = provider == .openCode
         capabilities.plan = true
         capabilities.tokenUsage = true
         capabilities.commands = true

@@ -103,6 +103,8 @@ public struct AgentRuntimeCapabilities: Hashable, Sendable {
     public var usageLimits: Bool
     /// Informa o total de tokens da conta, também fora deste app.
     public var accountTokens: Bool
+    /// Esse total vem do histórico local da CLI, e não do serviço.
+    public var accountTokensAreLocal = false
     /// Modos de permissão aceitos (vazio = só o modo padrão do provedor).
     public var permissionModes: [PermissionMode]
     /// Bifurcar a sessão do provedor (`/fork` leva o histórico ao agente).
