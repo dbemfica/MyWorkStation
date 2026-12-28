@@ -117,6 +117,8 @@ public struct AgentRuntimeCapabilities: Hashable, Sendable {
     public var textGeneration: Bool
     /// Modo de planejamento nativo (`/plan`).
     public var planMode: Bool
+    /// Aceita mais de uma conta, cada uma com a própria pasta. A tela oferece **Adicionar conta** por esta capacidade.
+    public var multipleAccounts: Bool
 
     public init(activity: Bool = false, tokenUsage: Bool = false, plan: Bool = false, steer: Bool = false, queue: Bool = false,
                 commands: Bool = false, rewind: Bool = false, compact: Bool = false, goal: Bool = false,
@@ -124,7 +126,8 @@ public struct AgentRuntimeCapabilities: Hashable, Sendable {
                 accountTokens: Bool = false,
                 permissionModes: [PermissionMode] = [], fork: Bool = false, goalPause: Bool = false,
                 skillMention: SkillMentionStyle? = nil, turnIsCheckpoint: Bool = false, textGeneration: Bool = false,
-                planMode: Bool = false) {
+                planMode: Bool = false, multipleAccounts: Bool = false) {
+        self.multipleAccounts = multipleAccounts
         self.planMode = planMode
         self.accountTokens = accountTokens
         self.textGeneration = textGeneration
