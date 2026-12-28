@@ -1,11 +1,13 @@
 #!/bin/bash
 # Publica uma versão a partir da main local: sugere o número, mostra a descrição, cria a tag e a release.
-# Uso: scripts/release.sh                      publica uma versão nova
+# Uso: scripts/release.sh                      publica uma versão nova, gerada neste Mac
 #      scripts/release.sh --dry-run            só mostra a versão sugerida e a descrição
 #      scripts/release.sh --finish v<versão>   retoma a release de uma tag já enviada
+#      scripts/release.sh --actions [...]      gera o DMG no GitHub Actions, em vez de neste Mac
 #
-# O DMG e o appcast são gerados pelo release.yml, que a tag aciona. O script espera o rascunho,
-# troca a descrição pela aprovada aqui e só publica com confirmação.
+# Uma versão nova só vai para o GitHub depois que o DMG e o appcast foram gerados e verificados aqui.
+# A release começa como rascunho e só é publicada com confirmação.
+# Para assinar com Developer ID, informe as variáveis descritas em scripts/package-dmg.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
@@ -21,23 +23,135 @@ confirm() {
     [[ "$answer" == [sS] || "$answer" == [sS][iI][mM] ]]
 }
 
-# Espera o rascunho do GitHub Actions, aplica a descrição guardada na tag e oferece a publicação.
-finish() {
-    local tag="$1" run="" draft notes header
-    for _ in $(seq 1 30); do
-        run="$(gh run list --workflow release.yml --event push --branch "$tag" --limit 1 \
-            --json databaseId --jq '.[0].databaseId // empty')"
-        [[ -z "$run" ]] || break
-        sleep 5
-    done
-    [[ -n "$run" ]] || fail "O fluxo da tag $tag não apareceu. Confira em Actions e rode scripts/release.sh --finish $tag."
-    echo "Gerando o DMG no GitHub Actions. Pode interromper e retomar com scripts/release.sh --finish $tag."
-    gh run watch "$run" --exit-status --interval 30 ||
-        fail "O fluxo não terminou com sucesso. Veja gh run view $run --log-failed e, depois, retome com scripts/release.sh --finish $tag."
+# A chave privada das atualizações fica no Keychain, onde o generate_keys do Sparkle a guardou.
+update_key=(security find-generic-password -s https://sparkle-project.org -a ed25519)
+has_update_key() { "${update_key[@]}" > /dev/null 2>&1; }
 
-    draft="$(gh release view "$tag" --json isDraft --jq .isDraft)"
-    [[ "$draft" == true ]] || fail "A release $tag já está publicada."
-    # Mantém os avisos do fluxo, como o de notarização, e troca só a lista de mudanças.
+# Compila a tag numa worktree temporária: nada do que está solto nesta pasta entra na versão.
+# Os três arquivos da release ficam em build/dist/<tag>.
+generate() (
+    tag="$1"
+    version="${tag#v}"
+    dist="$PWD/build/dist/$tag"
+    log="$PWD/build/release-$tag.log"
+    has_update_key || fail "A chave das atualizações não está no Keychain deste Mac. Veja \"Chave das atualizações\" no README."
+    mkdir -p .worktrees build/dist
+    source="$(mktemp -d "$PWD/.worktrees/versao-$tag.XXXXXX")"
+    clean() {
+        local status=$?
+        if [[ $status -ne 0 && -f "$source/build/release.log" ]]; then
+            cp "$source/build/release.log" "$log"
+            echo "Log da compilação: $log" >&2
+        fi
+        git worktree remove --force "$source" > /dev/null 2>&1 || rm -rf "$source"
+        git worktree prune
+    }
+    trap clean EXIT
+    git worktree add --quiet --detach "$source" "refs/tags/$tag"
+    [[ "$(plutil -extract CFBundleShortVersionString raw "$source/App/Resources/Info.plist")" == "$version" ]] ||
+        fail "A tag $tag não corresponde à versão do app."
+
+    echo "Gerando $tag neste Mac. A compilação leva alguns minutos."
+    "$source/scripts/build-release.sh"
+    "$source/scripts/package-dmg.sh"
+    echo "Assinando o appcast. Se o macOS pedir acesso à chave do Sparkle, escolha Permitir."
+    "${update_key[@]}" -w | "$source/scripts/generate-appcast.sh"
+
+    [[ "$(ls -A "$source/build/dist" | LC_ALL=C sort)" == "$(expected_assets "$version")" ]] ||
+        fail "A geração não produziu exatamente o DMG, o SHA-256 e o appcast.xml."
+    (cd "$source/build/dist" && shasum -a 256 -c "MyWorkstation-$version.dmg.sha256" > /dev/null)
+    rm -rf "$dist"
+    mv "$source/build/dist" "$dist"
+)
+
+expected_assets() { printf '%s\n' "MyWorkstation-$1.dmg" "MyWorkstation-$1.dmg.sha256" appcast.xml; }
+
+# Situação da release no GitHub: missing, published, partial ou complete. Falha se o GitHub não responder.
+release_state() {
+    local tag="$1" draft assets
+    draft="$(gh release list --limit 1000 --json tagName,isDraft --jq ".[] | select(.tagName == \"$tag\") | .isDraft")" || return 1
+    case "$draft" in
+        "") echo missing ;;
+        false) echo published ;;
+        true)
+            assets="$(gh release view "$tag" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')" || return 1
+            if [[ "$(LC_ALL=C sort <<< "$assets")" == "$(expected_assets "${tag#v}")" ]]; then
+                echo complete
+            else
+                echo partial
+            fi ;;
+        *) fail "Há mais de uma release para $tag. Apague os rascunhos repetidos no GitHub." ;;
+    esac
+}
+
+active_run() {
+    gh run list --workflow release.yml --branch "$1" --limit 20 --json databaseId,status \
+        --jq 'map(select(.status != "completed")) | .[0].databaseId // empty'
+}
+
+# Cria o rascunho com os arquivos gerados aqui, ou troca todos os de um rascunho incompleto.
+upload() {
+    local tag="$1" state="$2" notes asset assets files=() name
+    while IFS= read -r name; do files+=("build/dist/$tag/$name"); done < <(expected_assets "${tag#v}")
+    notes="Requer macOS 26 ou mais novo."
+    if [[ -z "${SIGN_IDENTITY:-}" ]]; then
+        notes+=$'\n\nEsta versão não é notarizada pela Apple. Na primeira abertura, use **Ajustes do Sistema → Privacidade e Segurança → Abrir Mesmo Assim**.'
+    fi
+    if [[ "$state" == missing ]]; then
+        gh release create "$tag" "${files[@]}" --verify-tag --draft --title "My Workstation $tag" --notes "$notes"
+        return
+    fi
+    # O DMG muda a cada geração. Apagar antes evita misturar arquivos de gerações diferentes.
+    assets="$(gh release view "$tag" --json assets --jq '.assets[].name')"
+    while IFS= read -r asset; do
+        if [[ -n "$asset" ]]; then gh release delete-asset "$tag" "$asset" --yes; fi
+    done <<< "$assets"
+    printf '%s\n' "$notes" | gh release edit "$tag" --notes-file - > /dev/null
+    gh release upload "$tag" "${files[@]}"
+}
+
+# Aciona o fluxo na tag, ou acompanha o que já estiver em andamento.
+run_actions() {
+    local tag="$1" run previous
+    run="$(active_run "$tag")"
+    if [[ -z "$run" ]]; then
+        previous="$(gh run list --workflow release.yml --branch "$tag" --limit 20 --json databaseId --jq 'map(.databaseId) | max // 0')"
+        gh workflow run release.yml --ref "$tag"
+        for _ in $(seq 1 30); do
+            run="$(gh run list --workflow release.yml --branch "$tag" --limit 20 --json databaseId \
+                --jq "map(.databaseId | select(. > $previous)) | max // empty")"
+            [[ -z "$run" ]] || break
+            sleep 5
+        done
+    fi
+    [[ -n "$run" ]] || fail "O fluxo da tag $tag não apareceu. Confira em Actions e rode scripts/release.sh --actions --finish $tag."
+    echo "Gerando o DMG no GitHub Actions. Pode interromper e retomar com scripts/release.sh --actions --finish $tag."
+    gh run watch "$run" --exit-status --interval 30 ||
+        fail "O fluxo não terminou com sucesso. Veja gh run view $run. Para gerar neste Mac: scripts/release.sh --finish $tag."
+}
+
+# Leva a tag já enviada até o rascunho completo, aplica a descrição guardada nela e oferece a publicação.
+# Com "generated" no segundo argumento, usa os arquivos que acabaram de ser gerados aqui.
+finish() {
+    local tag="$1" generated="${2:-}" state run remote notes header
+    remote="$(git ls-remote origin "refs/tags/$tag" | cut -f1)"
+    [[ -n "$remote" && "$remote" == "$(git rev-parse "refs/tags/$tag")" ]] ||
+        fail "A tag $tag não está em origin ou é diferente da local."
+    state="$(release_state "$tag")" || fail "Não foi possível consultar as releases no GitHub."
+    [[ "$state" != published ]] || fail "A release $tag já está publicada."
+    if [[ "$state" != complete ]]; then
+        if [[ $actions -eq 1 ]]; then
+            [[ "$state" == missing ]] || fail "O rascunho de $tag está incompleto. Rode scripts/release.sh --finish $tag para refazê-lo neste Mac."
+            run_actions "$tag"
+        else
+            run="$(active_run "$tag")"
+            [[ -z "$run" ]] || fail "O GitHub Actions já está gerando $tag. Cancele com gh run cancel $run ou acompanhe com scripts/release.sh --actions --finish $tag."
+            if [[ "$generated" != generated ]]; then generate "$tag"; fi
+            upload "$tag" "$state"
+        fi
+    fi
+
+    # Mantém os avisos do rascunho, como o de notarização, e troca só a lista de mudanças.
     header="$(gh release view "$tag" --json body --jq .body | tr -d '\r' |
         sed -e "/^## What's Changed/,\$d" -e "/^$heading/,\$d" -e '/^\*\*Full Changelog/,$d')"
     notes="$(git for-each-ref --format='%(contents:body)' "refs/tags/$tag")"
@@ -51,30 +165,42 @@ finish() {
     if confirm "Publicar $tag agora como a versão mais recente?"; then
         gh release edit "$tag" --draft=false --latest
     else
-        echo "O rascunho foi mantido. Para publicar depois: gh release edit $tag --draft=false --latest"
+        echo "O rascunho foi mantido. Para publicar depois: scripts/release.sh --finish $tag"
     fi
 }
 
 dry_run=0
-case "${1:-}" in
-    "") ;;
-    --dry-run) dry_run=1 ;;
-    --finish)
-        [[ "${2:-}" == v* ]] || fail "Informe a tag, como em: scripts/release.sh --finish v1.2.3"
-        git rev-parse -q --verify "refs/tags/$2" > /dev/null || fail "A tag $2 não existe neste clone."
-        finish "$2"
-        exit ;;
-    *) fail "Opção desconhecida: $1" ;;
-esac
+actions=0
+pending=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --dry-run) dry_run=1 ;;
+        --actions) actions=1 ;;
+        --finish)
+            pending="${2:-}"
+            [[ "$pending" == v* && "${pending#v}" =~ $semver ]] || fail "Informe a tag, como em: scripts/release.sh --finish v1.2.3"
+            shift ;;
+        *) fail "Opção desconhecida: $1" ;;
+    esac
+    shift
+done
+[[ $dry_run -eq 0 || -z "$pending" ]] || fail "Use --dry-run ou --finish, não os dois."
+
+for tool in gh xcodegen gitleaks; do
+    command -v "$tool" > /dev/null || fail "Instale $tool com brew install $tool."
+done
+gh auth status > /dev/null 2>&1 || fail "Entre no GitHub com gh auth login."
+
+if [[ -n "$pending" ]]; then
+    git rev-parse -q --verify "refs/tags/$pending" > /dev/null || fail "A tag $pending não existe neste clone."
+    finish "$pending"
+    exit
+fi
 
 # Condições para publicar. Na simulação, elas só geram avisos.
 problem() {
     if [[ $dry_run -eq 1 ]]; then echo "Aviso: $1" >&2; else fail "$1"; fi
 }
-for tool in gh xcodegen gitleaks; do
-    command -v "$tool" > /dev/null || fail "Instale $tool com brew install $tool."
-done
-gh auth status > /dev/null 2>&1 || fail "Entre no GitHub com gh auth login."
 git fetch --quiet --tags origin main
 [[ "$(git branch --show-current)" == main ]] || problem "Mude para a branch main."
 [[ -z "$(git status --porcelain)" ]] || problem "Há alterações sem commit na main."
@@ -83,8 +209,10 @@ git merge-base --is-ancestor origin/main HEAD || problem "A main local está atr
 if grep -Eq '^ +SUPublicEDKey: *(""|$)' project.yml; then
     problem "SUPublicEDKey está vazio em project.yml. Veja \"Chave das atualizações\" no README."
 fi
-if ! gh secret list --json name --jq '.[].name' | grep -x SPARKLE_PRIVATE_KEY > /dev/null; then
-    problem "O segredo SPARKLE_PRIVATE_KEY não está cadastrado: o fluxo da tag falharia. Veja o README."
+if [[ $actions -eq 0 ]]; then
+    has_update_key || problem "A chave das atualizações não está no Keychain deste Mac. Veja \"Chave das atualizações\" no README."
+elif ! gh secret list --json name --jq '.[].name' | grep -x SPARKLE_PRIVATE_KEY > /dev/null; then
+    problem "O segredo SPARKLE_PRIVATE_KEY não está cadastrado: o fluxo falharia. Veja o README."
 fi
 
 # Número da versão, a partir da maior tag.
@@ -134,9 +262,14 @@ done
 
 echo "Commits que irão para o GitHub, além do commit da versão:"
 git log --format='  %h %an <%ae> %s' origin/main..HEAD
-confirm "Criar o commit e a tag $tag e enviar a main para o GitHub?" || fail "Cancelado. Nada foi alterado."
+if [[ $actions -eq 1 ]]; then
+    question="Criar o commit e a tag $tag e enviar a main para o GitHub?"
+else
+    question="Criar o commit e a tag $tag, gerar o DMG neste Mac e, se der certo, enviar a main para o GitHub?"
+fi
+confirm "$question" || fail "Cancelado. Nada foi alterado."
 
-# Até o envio, qualquer falha desfaz o commit, a tag e a mudança de versão.
+# Até o envio, qualquer falha, inclusive na geração do DMG, desfaz o commit, a tag e a mudança de versão.
 start="$(git rev-parse HEAD)"
 undo() {
     git tag -d "$tag" > /dev/null 2>&1 || true
@@ -161,8 +294,11 @@ git add project.yml "$plist"
 git commit --quiet -m "chore(versão): atualiza o app para $version"
 { printf 'My Workstation %s\n\n' "$tag"; cat "$notes"; } | git tag -a "$tag" --cleanup=verbatim -F -
 gitleaks git --redact --no-banner --config .gitleaks.toml --log-opts="--all"
+if [[ $actions -eq 0 ]]; then generate "$tag"; fi
 trap 'rm -rf "$work"' EXIT
 
+resume="scripts/release.sh --finish $tag"
+if [[ $actions -eq 1 ]]; then resume="scripts/release.sh --actions --finish $tag"; fi
 git push --atomic origin main "refs/tags/$tag" ||
-    fail "O envio falhou. O commit e a tag estão prontos. Rode: git push --atomic origin main refs/tags/$tag e, depois, scripts/release.sh --finish $tag"
-finish "$tag"
+    fail "O envio falhou. O commit e a tag estão prontos. Rode: git push --atomic origin main refs/tags/$tag e, depois, $resume"
+finish "$tag" generated
