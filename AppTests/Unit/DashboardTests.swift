@@ -23,6 +23,13 @@ struct DashboardTests {
         #expect(DashboardLabels.planHint == "Ir para Minhas tarefas e PRs")
     }
 
+    @Test("o total da semana diz o que conta, no singular e no plural")
+    func workloadLabel() {
+        #expect(DashboardLabels.workload(0) == "tarefas e PRs")
+        #expect(DashboardLabels.workload(1) == "tarefa ou PR")
+        #expect(DashboardLabels.workload(37) == "tarefas e PRs")
+    }
+
     @Test("a semana mostra o mês uma vez só quando não muda")
     func weekLabel() {
         let same = DashboardWeek.containing(date("2026-12-23T10:00:00-03:00"), timeZone: zone)

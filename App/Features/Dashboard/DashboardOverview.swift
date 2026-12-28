@@ -39,7 +39,7 @@ struct DashboardWeekPanel: View {
             HStack {
                 VStack(alignment: .leading, spacing: Size.space1) {
                     Text(number(summary.workload)).type(hero).monospacedDigit().foregroundStyle(Palette.accent)
-                    Text(summary.workload == 1 ? "item no meu plano" : "itens no meu plano").type(Typo.bodyEmphasis).foregroundStyle(Palette.textEmphasis)
+                    Text(DashboardLabels.workload(summary.workload)).type(Typo.bodyEmphasis).foregroundStyle(Palette.textEmphasis)
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: Size.space4)
