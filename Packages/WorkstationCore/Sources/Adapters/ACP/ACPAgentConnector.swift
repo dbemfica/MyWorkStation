@@ -47,6 +47,7 @@ public actor ACPAgentConnector: WorkstationConnector, AgentRuntimePort, Connecto
     }
 
     init(_ provider: AgentCLI, locator: ExecutableLocator, runner: any CommandRunning,
+         timing: ACPBackgroundTiming = ACPBackgroundTiming(), watchExit: @escaping ProcessExit.Watcher = ProcessExit.watch,
          launch: @escaping ACPRuntime.TransportFactory, openTerminal: @escaping @Sendable ([String]) -> Void) {
         self.provider = provider
         descriptor = provider.descriptor
@@ -57,8 +58,9 @@ public actor ACPAgentConnector: WorkstationConnector, AgentRuntimePort, Connecto
                         modelPrefix: provider.descriptor.id.rawValue + "/", vendor: provider.descriptor.displayName,
                         permissions: provider.permissions, planning: provider.planning, goalEndsWithTurn: provider == .antigravity,
                         hiddenCommands: provider == .antigravity ? ["schedule"] : [], environment: provider.turnEnvironment(runner),
-                        textOnly: provider == .openCode ? ACPTextOnly(environment: OpenCodePermissions.textOnly) : nil),
-            transportFactory: launch)
+                        textOnly: provider == .openCode ? ACPTextOnly(environment: OpenCodePermissions.textOnly) : nil,
+                        answersAfterTurn: provider == .openCode),
+            timing: timing, watchExit: watchExit, transportFactory: launch)
     }
 
     public func apply(configuration: [String: String]) async {
@@ -114,6 +116,12 @@ public actor ACPAgentConnector: WorkstationConnector, AgentRuntimePort, Connecto
     public func generateText(_ request: TextGenerationRequest) async throws -> String {
         try await runtime.generateText(request, path: await cli.locate())
     }
+
+    public nonisolated func sessionSignals() -> AsyncStream<AgentSessionSignal> { runtime.signals.stream }
+    public func stopBackgroundTasks(sessionID: SessionID) async { await runtime.stopBackgroundTasks(sessionID: sessionID) }
+    public func closeSession(sessionID: SessionID) async { await runtime.closeSession(sessionID) }
+    /// Só há o que reiniciar quando o processo ficou aberto por causa de uma tarefa.
+    public func restartSession(sessionID: SessionID, providerSessionRef: String?) async { await runtime.stopBackgroundTasks(sessionID: sessionID) }
 
     public func cancelTurn(runID: RunID) async { await runtime.cancelTurn(runID: runID) }
 

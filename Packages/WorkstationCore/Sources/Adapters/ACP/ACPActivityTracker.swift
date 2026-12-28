@@ -23,6 +23,9 @@ struct ACPActivityTracker {
     /// A pessoa recusou a ação: a falha que a CLI informa depois é a recusa.
     mutating func decline(_ toolID: String) { declined.insert(toolID) }
 
+    /// Alguma ação ainda não terminou.
+    var isBusy: Bool { items.values.contains { $0.state == .running } }
+
     /// O que já se sabe da ação, com o que este aviso acrescenta.
     func known(_ tool: JSONValue) -> JSONValue {
         let new = (tool.objectValues ?? [:]).filter { !$0.value.isNull }
