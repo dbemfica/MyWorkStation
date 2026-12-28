@@ -63,6 +63,9 @@ enum DashboardLabels {
     static let planTitle = "Minhas tarefas e PRs"
     static let planHint = "Ir para \(planTitle)"
 
+    /// Legenda do total da semana, sem o número.
+    static func workload(_ count: Int) -> String { count == 1 ? "tarefa ou PR" : "tarefas e PRs" }
+
     private static let locale = Locale(identifier: "pt_BR")
 
     private static func style(_ timeZone: TimeZone) -> Date.FormatStyle { Date.FormatStyle(locale: locale, timeZone: timeZone) }
