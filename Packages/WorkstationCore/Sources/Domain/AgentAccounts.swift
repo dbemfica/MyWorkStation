@@ -34,6 +34,8 @@ public struct AgentAccount: Hashable, Sendable, Codable, Identifiable {
     public var identity: String?
     /// Pasta do perfil; `nil` no perfil padrão da CLI. Não muda depois do login, porque a credencial se prende ao caminho.
     public let folder: String?
+    /// Conectada pelo usuário; desconectar no app a deixa desligada também ao reabrir. Só vale nas contas com pasta.
+    public var isEnabled = false
     /// O vínculo foi removido. O registro fica para o histórico de uso continuar com nome.
     public var isRemoved: Bool
 
@@ -137,6 +139,11 @@ public struct AgentAccountBook: Hashable, Sendable, Codable {
     public mutating func setIdentity(_ identity: String?, of ref: AgentAccountRef) {
         guard account(ref)?.identity != identity else { return }
         update(ref) { $0.identity = identity }
+    }
+
+    public mutating func setEnabled(_ on: Bool, for ref: AgentAccountRef) {
+        guard !ref.isMain, account(ref)?.isEnabled != on else { return }
+        update(ref) { $0.isEnabled = on }
     }
 
     public mutating func setDefault(_ ref: AgentAccountRef) {

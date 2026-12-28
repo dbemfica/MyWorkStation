@@ -1,0 +1,126 @@
+import AppKit
+import SwiftUI
+import Testing
+import Domain
+import Application
+import TestSupport
+
+/// Gera imagens das contas por agente para revisão visual, com agentes e dados sintéticos. Só roda quando a pasta
+/// de saída é informada em `TEST_RUNNER_MW_PRINTS`.
+@MainActor
+@Suite("Prints das contas", .serialized, .enabled(if: ProcessInfo.processInfo.environment["MW_PRINTS"] != nil))
+struct AccountPrintTests {
+    private struct Setup {
+        let agents: [FakeAccountAgent]
+        init() {
+            func model(_ id: String, _ name: String, _ provider: String, _ vendor: String, _ isDefault: Bool = false) -> ModelDescriptor {
+                ModelDescriptor(id: id, providerID: ConnectorID(provider), displayName: name, vendor: vendor, efforts: ["low", "high"],
+                                defaultEffort: "high", speeds: [], isDefault: isDefault)
+            }
+            let claude = FakeAccountAgent(id: "claude-code", displayName: "Claude Code")
+            claude.runtime.models = [model("opus", "Opus", "claude-code", "Anthropic", true), model("sonnet", "Sonnet", "claude-code", "Anthropic"),
+                                     model("haiku", "Haiku", "claude-code", "Anthropic")]
+            let codex = FakeAccountAgent(id: "codex", displayName: "Codex")
+            codex.runtime.models = [model("gpt-codex", "GPT Codex", "codex", "OpenAI", true), model("gpt-mini", "GPT Mini", "codex", "OpenAI")]
+            let copilot = FakeAccountAgent(id: "github-copilot", displayName: "GitHub Copilot")
+            copilot.runtime.models = [model("auto", "Automático", "github-copilot", "GitHub", true)]
+            agents = [claude, codex, copilot]
+            claude.signIn("pessoal@exemplo.test")
+            codex.signIn("pessoal@exemplo.test")
+            copilot.signIn("pessoa-exemplo")
+        }
+    }
+
+    /// App com o Claude em duas contas e o Codex em duas.
+    private func run(size: CGSize = CGSize(width: 1280, height: 860),
+                     _ body: (HeadlessApp, AgentAccountRef, @MainActor (String) async throws -> Void) async throws -> Void) async throws {
+        let output = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["MW_PRINTS"]))
+        let setup = Setup()
+        try await HeadlessApp.run(size: size, agents: setup.agents) { app in
+            let model = app.model
+            for agent in setup.agents { await model.connectors.run(.connect, on: agent.providerID) }
+            @MainActor func add(_ name: String, _ identity: String, to agent: FakeAccountAgent) async throws -> AgentAccountRef {
+                let ref = try await model.accounts.add(to: agent.providerID, name: name)
+                (model.accounts.connector(ref) as? FakeAccountAgent)?.signIn(identity)
+                await model.accounts.run(.connect, on: ref)
+                return ref
+            }
+            let work = try await add("Empresa", "trabalho@exemplo.test", to: setup.agents[0])
+            _ = try await add("Projeto X", "projeto@exemplo.test", to: setup.agents[1])
+            await model.reloadCatalog()
+            @MainActor func shoot(_ name: String) async throws {
+                for _ in 0..<10 { try await Task.sleep(for: .milliseconds(30)); app.window.contentView?.layoutSubtreeIfNeeded() }
+                try app.snapshot(scale: 2).write(to: output.appendingPathComponent("contas-\(name).png"))
+            }
+            try await body(app, work, shoot)
+        }
+    }
+
+    @Test func settings() async throws {
+        try await run { app, work, shoot in
+            app.model.connectors.navigate(to: .settings)
+            app.model.settingsSection = .connectors
+            try await app.press("Detalhes de Claude Code")
+            try await shoot("config-lista")
+            (app.model.accounts.connector(work) as? FakeAccountAgent)?.signIn("outra@exemplo.test")
+            await app.model.accounts.recheck()
+            try await shoot("config-login-mudou")
+            try await app.press("Adicionar conta ao Claude Code")
+            try await shoot("config-adicionar")
+        }
+    }
+
+    @Test func tools() async throws {
+        try await run { app, _, shoot in
+            app.model.connectors.navigate(to: .settings)
+            app.model.settingsSection = .tools
+            try await shoot("ferramentas")
+        }
+    }
+
+    @Test func composer() async throws {
+        try await run { app, work, shoot in
+            let model = app.model
+            let id = try #require(model.sessions.selectedSessionID)
+            model.connectors.navigate(to: .agents)
+            model.sessions.setSelection(id, AgentSelection(providerID: work.providerID, accountID: work.accountID, modelID: "opus", effort: "high"))
+            try await shoot("compositor")
+            await model.runAccount(.disconnect, on: work)
+            try await shoot("compositor-reconectar")
+        }
+    }
+
+    /// O popover cria uma janela própria, então o seletor é desenhado no lugar dele, sobre a tela real.
+    @Test func picker() async throws {
+        try await run { app, work, shoot in
+            let model = app.model
+            let id = try #require(model.sessions.selectedSessionID)
+            model.connectors.navigate(to: .agents)
+            @MainActor func show(_ session: SessionID) {
+                app.window.contentView = NSHostingView(rootView: ZStack(alignment: .bottom) {
+                    RootView()
+                    ModelPickerView(sessionID: session)
+                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Size.radiusSurface))
+                        .overlay { RoundedRectangle(cornerRadius: Size.radiusSurface).strokeBorder(Palette.border) }
+                        .padding(.bottom, 90)
+                }.environment(model).preferredColorScheme(.dark))
+            }
+            model.sessions.setSelection(id, AgentSelection(providerID: work.providerID, accountID: work.accountID, modelID: "opus", effort: "high"))
+            show(id)
+            try await app.press("Claude Code")
+            try await shoot("seletor")
+            // Com um turno enviado, a conversa fica presa à conta.
+            let runtime = try #require(model.accounts.connector(work) as? FakeAccountAgent).runtime
+            model.sessions.updateDraft(id, "Resuma o projeto")
+            model.sessions.send(id)
+            try await app.waitUntil("turno enviado") { !runtime.requests.isEmpty }
+            runtime.emit(.textDelta("Projeto de exemplo com três módulos."))
+            runtime.emit(.completed)
+            await model.sessions.waitUntilIdle(id)
+            show(id)
+            try await app.press("Claude Code")
+            try await app.press("Principal, Padrão")
+            try await shoot("seletor-conta-fixa")
+        }
+    }
+}

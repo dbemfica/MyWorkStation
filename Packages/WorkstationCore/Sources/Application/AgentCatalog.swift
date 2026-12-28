@@ -31,6 +31,33 @@ public struct AgentCatalog: Sendable {
         }
         return Result(models: models, notes: notes)
     }
+
+    /// Uma lista por conta: o mesmo modelo pode aparecer em duas. A falha de uma conta não esconde a outra.
+    public func load(accounts: [(ref: AgentAccountRef, runtime: any AgentRuntimePort)], unavailable: [ConnectorID: String]) async -> Result {
+        var notes = unavailable
+        var lists: [AgentAccountRef: [ModelDescriptor]] = [:]
+        await withTaskGroup(of: (AgentAccountRef, [ModelDescriptor]?).self) { group in
+            for (ref, runtime) in accounts {
+                group.addTask { (ref, try? await runtime.availableModels()) }
+            }
+            for await (ref, list) in group { lists[ref] = list }
+        }
+        var models: [ModelDescriptor] = []
+        for (ref, _) in accounts {
+            guard let list = lists[ref] else {
+                if notes[ref.providerID] == nil {
+                    notes[ref.providerID] = "Não foi possível carregar os modelos desta conta. Teste a conexão em Configurações."
+                }
+                continue
+            }
+            models += list.map { model in
+                var model = model
+                model.accountID = ref.accountID
+                return model
+            }
+        }
+        return Result(models: models, notes: notes)
+    }
 }
 
 /// Ordena recargas simultâneas: uma que começou antes não substitui o resultado de outra mais nova.

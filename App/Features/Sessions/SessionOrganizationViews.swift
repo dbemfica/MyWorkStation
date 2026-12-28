@@ -94,7 +94,7 @@ struct SessionOrganizationMenu: View {
             get: { session.completionRule == .pullRequestMerged },
             set: { model.sessions.setCompletionRule(session.id, $0 ? .pullRequestMerged : nil) }))
 
-        let agents = model.agentDefaultSelections
+        let agents = model.helperAgents(for: session)
         let hasDraft = model.sessions.projection(session.id)?.hasDraft == true
         Divider()
         Menu("Executar rascunho em paralelo") {
@@ -131,7 +131,7 @@ struct SessionOrganizationMenu: View {
         if !siblings.isEmpty {
             Menu("Execuções ligadas") {
                 ForEach(siblings) { sibling in
-                    Button("\(sibling.title) · \(model.agentShortName(sibling.selection.providerID))") { model.openSession(sibling.id) }
+                    Button("\(sibling.title) · \(model.agentLabel(sibling.selection.account))") { model.openSession(sibling.id) }
                 }
             }
         }

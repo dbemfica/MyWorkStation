@@ -164,8 +164,7 @@ struct ConversationHeader: View {
     }
 
     var agentName: String {
-        let base = model.agentShortName(session.selection.providerID)
-        return base
+        model.agentLabel(session.selection.account)
     }
 
     var meta: String {
@@ -466,9 +465,7 @@ struct MessageView: View {
         case .system: return "Sessão"
         case .agent:
             guard let selection = message.selection else { return "Agente" }
-            let agent = model.agentShortName(selection.providerID)
-            let modelName = model.sessions.catalog.first { $0.id == selection.modelID }?.displayName ?? selection.modelID
-            return modelName.isEmpty ? agent : "\(agent) · \(modelName)"
+            return model.authorLabel(selection)
         }
     }
 

@@ -36,7 +36,7 @@ extension SessionsController {
         guard let p = projection(id), let refinement = p.refinement, refinement.phase == .reviewing,
               refinement.latestRevision?.isValid == true else { return false }
         return !p.isRunning && !p.info.status.isActive && p.info.status != .paused && refinementChecks[id] != .reading
-            && isRuntimeAvailable(p.info.selection.providerID) && refinementAccountIssue(id) == nil
+            && isRuntimeAvailable(p.info.selection.account) && refinementAccountIssue(id) == nil
     }
 
     /// Relê o card e, se nada mudou, implementa a revisão mais recente. Cliques repetidos não têm efeito.

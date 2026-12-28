@@ -15,8 +15,8 @@ final class HeadlessApp {
 
     /// Monta o app, executa o teste e confere, ao final, que nada apareceu na tela.
     static func run(size: CGSize = CGSize(width: 1280, height: 820), git: (any LocalGitPort)? = nil, simulatedAzure: Bool = false,
-                    _ body: (HeadlessApp) async throws -> Void) async throws {
-        let app = HeadlessApp(size: size, git: git, simulatedAzure: simulatedAzure)
+                    agents: [any WorkstationConnector] = [], _ body: (HeadlessApp) async throws -> Void) async throws {
+        let app = HeadlessApp(size: size, git: git, simulatedAzure: simulatedAzure, agents: agents)
         await app.model.start()
         do {
             try await body(app)
@@ -29,13 +29,13 @@ final class HeadlessApp {
         app.close()
     }
 
-    private init(size: CGSize, git: (any LocalGitPort)?, simulatedAzure: Bool) {
+    private init(size: CGSize, git: (any LocalGitPort)?, simulatedAzure: Bool, agents: [any WorkstationConnector]) {
         let application = NSApplication.shared
         application.setActivationPolicy(.prohibited)
         // O SwiftUI só monta a árvore de acessibilidade quando há um cliente; isto a liga só neste processo.
         application.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("mw-e2e-\(UUID().uuidString)")
-        model = AppModel(options: LaunchOptions(uiTesting: true, simulated: true, storeDirectory: folder, git: git, simulatedAzure: simulatedAzure))
+        model = AppModel(options: LaunchOptions(uiTesting: true, simulated: true, storeDirectory: folder, git: git, simulatedAzure: simulatedAzure, agents: agents))
         window = OffscreenWindow(contentRect: NSRect(origin: OffscreenWindow.origin, size: size),
                                  styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

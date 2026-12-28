@@ -2,7 +2,7 @@ import SwiftUI
 import Domain
 import Application
 
-/// Seletor de agente e modelo (`.model-picker`): provedores à esquerda, busca e modelos
+/// Seletor de agente, conta e modelo (`.model-picker`): provedores à esquerda, as contas quando há mais de uma, busca e modelos
 /// no centro, raciocínio à direita, velocidade e favoritos conforme capacidades.
 struct ModelPickerView: View {
     @Environment(AppModel.self) private var model
@@ -10,22 +10,33 @@ struct ModelPickerView: View {
     let sessionID: SessionID
 
     @State private var query = ""
-    @State private var provider: ProviderFilter = .favorites
+    @State private var provider: ModelPickerCatalog.Filter = .favorites
+    /// Conta escolhida na coluna; `nil` é a que a conversa usaria.
+    @State private var chosenAccount: AccountID?
     @State private var highlighted: String?
     @FocusState private var searchFocused: Bool
-
-    enum ProviderFilter: Hashable { case favorites, agent(ConnectorID) }
 
     var session: AgentSession? { model.sessions.info(sessionID) }
 
     var results: [ModelDescriptor] {
-        let catalog = model.sessions.catalog
-        if !query.trimmingCharacters(in: .whitespaces).isEmpty { return ModelSearch.filter(catalog, query: query) }
-        switch provider {
-        case .favorites: return model.sessions.favorites.compactMap { id in catalog.first { $0.id == id } }
-        case .agent(let id): return catalog.filter { $0.providerID == id }
-        }
+        // Uma conta que a conversa não pode usar oferece uma conversa nova em vez de modelos.
+        guard blockedAccount == nil else { return [] }
+        return ModelPickerCatalog(catalog: model.sessions.catalog, favorites: model.sessions.favorites,
+                                  account: { model.sessions.preferredAccount(for: $0, in: sessionID) })
+            .models(query: query, filter: provider, selectedAccount: chosenAccount)
     }
+
+    /// Conta aberta na coluna, quando um agente está escolhido.
+    private var openAccount: AgentAccountRef? {
+        guard query.isEmpty, case .agent(let id) = provider else { return nil }
+        return AgentAccountRef(id, chosenAccount ?? model.sessions.preferredAccount(for: id, in: sessionID))
+    }
+
+    private var blockedAccount: AgentAccountRef? {
+        openAccount.flatMap { model.sessions.canSelect(sessionID, $0) ? nil : $0 }
+    }
+
+    private var showsAccounts: Bool { model.agentDescriptors.contains { model.accounts.hasSeveral($0.id) } }
 
     var activeModel: ModelDescriptor? { session.flatMap { model.sessions.model(for: $0.selection) } }
 
@@ -36,6 +47,10 @@ struct ModelPickerView: View {
             HStack(alignment: .top, spacing: 7) {
                 column("Agentes", width: 150) { providers }
                 Divider().overlay(Palette.separator)
+                if showsAccounts {
+                    column("Contas", width: 150) { accounts }
+                    Divider().overlay(Palette.separator)
+                }
                 column("Modelos", width: nil) { models }
                 Divider().overlay(Palette.separator)
                 column("Raciocínio", width: 128) { efforts }
@@ -45,20 +60,20 @@ struct ModelPickerView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(Size.space3)
-        .frame(width: Size.pickerWidth, height: Size.pickerMaxHeight - 40)
+        .frame(width: Size.pickerWidth + (showsAccounts ? 150 : 0), height: Size.pickerMaxHeight - 40)
         .background(Palette.overlay)
         .onAppear {
             if let s = session {
                 provider = model.sessions.favorites.isEmpty || !model.sessions.favorites.contains(s.selection.modelID)
                     ? .agent(s.selection.providerID) : .favorites
-                highlighted = s.selection.modelID
+                highlighted = model.sessions.model(for: s.selection)?.catalogID
             }
             searchFocused = true
         }
         .onKeyPress(.downArrow) { moveHighlight(1); return .handled }
         .onKeyPress(.upArrow) { moveHighlight(-1); return .handled }
         .onKeyPress(.return) {
-            if let id = highlighted, let m = results.first(where: { $0.id == id }) { select(m, close: true) }
+            if let id = highlighted, let m = results.first(where: { $0.catalogID == id }) { select(m, close: true) }
             return .handled
         }
         .onKeyPress(.escape) { dismiss(); return .handled }
@@ -74,7 +89,7 @@ struct ModelPickerView: View {
                 .type(Typo.body)
                 .focused($searchFocused)
                 .accessibilityLabel("Buscar modelos")
-                .onChange(of: query) { _, _ in highlighted = results.first?.id }
+                .onChange(of: query) { _, _ in highlighted = results.first?.catalogID }
             if !query.isEmpty {
                 IconButton(symbol: "xmark.circle.fill", label: "Limpar busca", size: 28) { query = "" }
             }
@@ -104,33 +119,65 @@ struct ModelPickerView: View {
 
     @ViewBuilder private var providers: some View {
         PickerOption(label: "Favoritos", symbol: "star", isSelected: provider == .favorites && query.isEmpty) {
-            provider = .favorites; query = ""
+            provider = .favorites; query = ""; chosenAccount = nil
         }
         ForEach(model.agentDescriptors) { descriptor in
-            let available = model.sessions.isRuntimeAvailable(descriptor.id)
+            let available = model.accounts.accounts(of: descriptor.id).contains { model.sessions.isRuntimeAvailable($0.ref) }
             PickerOption(label: model.agentShortName(descriptor.id),
                          detail: descriptor.isSimulated ? "Simulado" : available ? nil : "Não conectado",
                          symbol: "sparkles",
                          iconAsset: ModelProviderIcon.asset(for: descriptor.id),
                          isSelected: provider == .agent(descriptor.id) && query.isEmpty) {
-                provider = .agent(descriptor.id); query = ""
+                provider = .agent(descriptor.id); query = ""; chosenAccount = nil
             }
         }
     }
 
+    @ViewBuilder private var accounts: some View {
+        if let open = openAccount {
+            let usual = model.accounts.defaultAccount(of: open.providerID)
+            ForEach(model.accounts.accounts(of: open.providerID)) { account in
+                let ref = account.ref
+                PickerOption(label: account.name,
+                             detail: !model.sessions.isRuntimeAvailable(ref) ? "Não conectada" : ref.accountID == usual ? "Padrão" : nil,
+                             symbol: "person.crop.circle",
+                             isSelected: ref == open) { chosenAccount = ref.accountID }
+            }
+        } else {
+            Text("Escolha um agente para ver as contas.").type(Typo.metadata).foregroundStyle(Palette.textSecondary).padding(6)
+        }
+    }
+
+    /// A conversa já tem turnos em outra conta: em vez de trocar, abre outra conversa.
+    private func newConversationOffer(_ ref: AgentAccountRef) -> some View {
+        let name = model.accounts.name(of: ref)
+        let current = model.accounts.name(of: AgentAccountRef(ref.providerID, model.sessions.preferredAccount(for: ref.providerID, in: sessionID)))
+        return VStack(alignment: .leading, spacing: Size.space3) {
+            Text("Esta conversa já usa a conta “\(current)” e continua nela.").type(Typo.body)
+            Text("A conversa nova mantém projeto, pasta e permissões, sem levar o histórico.").type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+            Button("Nova conversa com a conta \(name)") { model.startConversation(from: sessionID, with: ref) }
+                .buttonStyle(WSButtonStyle(variant: .primary))
+                .disabled(!model.sessions.isRuntimeAvailable(ref))
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(6)
+    }
+
     @ViewBuilder private var models: some View {
-        if results.isEmpty {
+        if let blockedAccount {
+            newConversationOffer(blockedAccount)
+        } else if results.isEmpty {
             Text(emptyMessage).type(Typo.metadata).foregroundStyle(Palette.textSecondary).padding(6)
                 .accessibilityAddTraits(.updatesFrequently)
         }
-        ForEach(results) { entry in
+        ForEach(results, id: \.catalogID) { entry in
             let favorite = model.sessions.favorites.contains(entry.id)
             HStack(spacing: 1) {
                 PickerOption(label: entry.displayName,
-                             detail: query.isEmpty && provider != .favorites ? entry.detail : "\(model.agentShortName(entry.providerID)) · \(entry.vendor)",
+                             detail: query.isEmpty && provider != .favorites ? entry.detail : "\(model.agentLabel(AgentAccountRef(entry.providerID, entry.accountID ?? .main))) · \(entry.vendor)",
                              iconAsset: ModelProviderIcon.asset(for: entry),
-                             isSelected: entry.id == session?.selection.modelID && entry.providerID == session?.selection.providerID,
-                             isHighlighted: highlighted == entry.id,
+                             isSelected: entry.catalogID == activeModel?.catalogID,
+                             isHighlighted: highlighted == entry.catalogID,
                              isDisabled: !entry.isAvailable) {
                     select(entry, close: entry.efforts.isEmpty && entry.speeds.count <= 1)
                 }
@@ -158,12 +205,15 @@ struct ModelPickerView: View {
         switch provider {
         case .favorites: return "Nenhum modelo favorito."
         case .agent(let id):
+            if let open = openAccount, model.accounts.hasSeveral(id), !model.sessions.isRuntimeAvailable(open) {
+                return "Conecte a conta “\(model.accounts.name(of: open))” em Configurações → Conectores."
+            }
             return model.sessions.providerNotes[id] ?? "Nenhum modelo disponível para esta conta."
         }
     }
 
     @ViewBuilder private var efforts: some View {
-        if let active = activeModel, results.contains(where: { $0.id == active.id }), let session {
+        if let active = activeModel, results.contains(where: { $0.catalogID == active.catalogID }), let session {
             if active.efforts.isEmpty {
                 Text("Este modelo usa o raciocínio padrão.").type(Typo.metadata).foregroundStyle(Palette.textSecondary).padding(6)
             } else {
@@ -202,7 +252,7 @@ struct ModelPickerView: View {
     }
 
     private func moveHighlight(_ delta: Int) {
-        let ids = results.map(\.id)
+        let ids = results.map(\.catalogID)
         guard !ids.isEmpty else { return }
         let current = highlighted.flatMap { ids.firstIndex(of: $0) } ?? -1
         highlighted = ids[(current + delta + ids.count) % ids.count]
@@ -211,8 +261,8 @@ struct ModelPickerView: View {
     private func select(_ entry: ModelDescriptor, close: Bool) {
         guard entry.isAvailable, let session else { return }
         let adjustments = model.sessions.setSelection(session.id, AgentSelection(
-            providerID: entry.providerID, modelID: entry.id, effort: session.selection.effort, speed: session.selection.speed))
-        highlighted = entry.id
+            providerID: entry.providerID, accountID: entry.accountID, modelID: entry.id, effort: session.selection.effort, speed: session.selection.speed))
+        highlighted = entry.catalogID
         if !adjustments.isEmpty {
             model.showToast("Opções ajustadas para \(entry.displayName): " + adjustments.map(describe).joined(separator: "; ") + ".")
         }

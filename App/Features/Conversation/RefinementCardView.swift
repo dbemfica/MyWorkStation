@@ -163,7 +163,7 @@ private struct RefinementReview: View {
 
     var body: some View {
         let session = projection.info
-        let modes = model.sessions.supportedPermissionModes(session.selection.providerID)
+        let modes = model.sessions.supportedPermissionModes(session.selection.account)
         let permission = modes.contains(session.permissionMode) ? session.permissionMode : .supervised
         let check = model.sessions.refinementChecks[id]
         VStack(alignment: .leading, spacing: Size.space3) {
@@ -176,7 +176,7 @@ private struct RefinementReview: View {
                 Text(issue).type(Typo.body).foregroundStyle(Palette.warning).fixedSize(horizontal: false, vertical: true)
             }
             if let check { RefinementCheckView(sessionID: id, check: check, snapshot: refinement.snapshot) }
-            Text("Implementar usa \(model.agentShortName(session.selection.providerID)) · \(session.selection.modelID), em \(((session.workingDirectory ?? "") as NSString).lastPathComponent), com a permissão \(permission.label).")
+            Text("Implementar usa \(model.agentLabel(session.selection.account)) · \(session.selection.modelID), em \(((session.workingDirectory ?? "") as NSString).lastPathComponent), com a permissão \(permission.label).")
                 .type(Typo.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             FlowLayout(spacing: Size.space2) {
                 if revision.isValid {

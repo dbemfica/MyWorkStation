@@ -53,6 +53,8 @@ public final class SessionsController {
     /// O que Enviar faz com o agente trabalhando; ⌘ + Enter faz o oposto.
     public var sendWhileRunning: SendWhileRunning = .queue
 
+    /// Contas dos agentes. Sem elas (testes de uma conta só), vale o resolvedor por agente.
+    @ObservationIgnored public weak var accounts: (any AgentAccountsSource)?
     @ObservationIgnored private let runtimeResolver: @MainActor (ConnectorID) -> (any AgentRuntimePort)?
     @ObservationIgnored private var runTasks: [SessionID: Task<Void, Never>] = [:] {
         didSet { for (id, projection) in projections { projection.setRunning(runTasks[id] != nil) } }
@@ -138,11 +140,18 @@ public final class SessionsController {
     public var infos: [AgentSession] { sessionIDs.compactMap { projections[$0]?.info } }
 
     public func model(for selection: AgentSelection) -> ModelDescriptor? {
-        catalog.first { $0.id == selection.modelID && $0.providerID == selection.providerID }
+        catalog.first { $0.id == selection.modelID && $0.providerID == selection.providerID && ($0.accountID ?? .main) == selection.account.accountID }
     }
 
-    public func isRuntimeAvailable(_ provider: ConnectorID) -> Bool { runtimeResolver(provider) != nil }
-    public func runtime(for provider: ConnectorID) -> (any AgentRuntimePort)? { runtimeResolver(provider) }
+    /// Runtime do perfil padrão do agente.
+    public func isRuntimeAvailable(_ provider: ConnectorID) -> Bool { runtime(for: provider) != nil }
+    public func runtime(for provider: ConnectorID) -> (any AgentRuntimePort)? { runtime(for: AgentAccountRef(provider, .main)) }
+    public func isRuntimeAvailable(_ ref: AgentAccountRef) -> Bool { runtime(for: ref) != nil }
+    /// Runtime da conta. Uma conta indisponível nunca cai em outra.
+    public func runtime(for ref: AgentAccountRef) -> (any AgentRuntimePort)? {
+        if let accounts { return accounts.runtime(for: ref) }
+        return ref.isMain ? runtimeResolver(ref.providerID) : nil
+    }
     /// Há um turno em andamento nesta sessão.
     public func isRunning(_ id: SessionID) -> Bool { runTasks[id] != nil }
 
@@ -150,6 +159,7 @@ public final class SessionsController {
         guard let p = projection(id) else { return false }
         return (p.hasDraft || !p.info.draftAttachments.isEmpty)
             && !p.info.status.isActive && p.info.status != .paused && !p.isRunning
+            && accounts?.block(p.info.selection.account) == nil
             // O card ainda não chegou ao agente: a mensagem sairia sem ele.
             && !(p.info.isRefining && p.info.refinement?.hasStarted == false)
     }
@@ -246,7 +256,7 @@ public final class SessionsController {
     @discardableResult
     public func addAttachment(_ id: SessionID, _ attachment: Attachment) -> AttachmentRejection? {
         guard let s = session(id) else { return .tooMany }
-        if attachment.kind == .image, !runtimeCapabilities(s.selection.providerID).imageAttachments { return .imagesUnsupported }
+        if attachment.kind == .image, !runtimeCapabilities(s.selection.account).imageAttachments { return .imagesUnsupported }
         if let rejection = AttachmentPolicy.rejection(adding: attachment, to: s.draftAttachments) { return rejection }
         mutate(id) { $0.draftAttachments.append(attachment) }
         return nil
@@ -322,8 +332,8 @@ public final class SessionsController {
 
     /// A sessão pode ter trocado de agente: avisa cada um que ela usou, para nenhum processo ficar aberto.
     private func closeAgents(of session: AgentSession) {
-        let providers = Set([session.selection.providerID] + session.messages.compactMap { $0.selection?.providerID })
-        for runtime in providers.compactMap(runtimeResolver) {
+        let used = Set([session.selection.account] + session.messages.compactMap { $0.selection?.account })
+        for runtime in used.compactMap({ runtime(for: $0) }) {
             Task { await runtime.closeSession(sessionID: session.id) }
         }
     }
@@ -418,7 +428,7 @@ public final class SessionsController {
     @discardableResult
     public func editFromMessage(_ id: SessionID, messageID: UUID) -> Bool {
         guard canEdit(id, messageID: messageID), let s = session(id) else { return false }
-        let caps = runtimeCapabilities(s.selection.providerID)
+        let caps = runtimeCapabilities(s.selection.account)
         let checkpoint = s.checkpoint(before: messageID)
         let sourceRef = s.providerSessionRef ?? s.forkSourceRef
         mutate(id) { s in
@@ -453,7 +463,7 @@ public final class SessionsController {
     @discardableResult
     public func fork(_ id: SessionID, from messageID: UUID) -> Bool {
         guard let s = session(id), let index = s.messages.firstIndex(where: { $0.id == messageID && $0.role == .agent }) else { return false }
-        return makeFork(id, through: index, providerFork: runtimeCapabilities(s.selection.providerID).fork)
+        return makeFork(id, through: index, providerFork: runtimeCapabilities(s.selection.account).fork)
     }
 
     /// Cita uma resposta (ou um trecho dela) como item de contexto, com comentário opcional.
@@ -556,12 +566,15 @@ public final class SessionsController {
         }
     }
 
+    private static let handoffPrefix = "Agente trocado:"
+
     /// Muda a seleção para o próximo envio. Execuções iniciadas conservam a configuração recebida.
     @discardableResult
     public func setSelection(_ id: SessionID, _ selection: AgentSelection) -> [AgentSelection.Adjustment] {
         var adjustments: [AgentSelection.Adjustment] = []
+        guard canSelect(id, selection.account) else { return adjustments }
         mutate(id) { s in
-            let previousProvider = s.selection.providerID
+            let previous = s.selection.account
             if let model = model(for: selection) {
                 let result = selection.normalized(for: model)
                 s.selection = result.selection
@@ -570,7 +583,7 @@ public final class SessionsController {
                 s.selection = selection
             }
             // A referência de sessão é do provedor que a criou (ex.: thread do Codex); não a reaproveitar em outro.
-            if s.selection.providerID != previousProvider {
+            if s.selection.account != previous {
                 s.providerSessionRef = nil
                 s.forkSourceRef = nil
                 s.forkSourceRunID = nil
@@ -578,7 +591,11 @@ public final class SessionsController {
                 s.backgroundWork = nil
                 if s.messages.contains(where: { $0.role != .system }) {
                     s.pendingHandoff = true
-                    s.messages.append(Message(role: .system, text: "Agente trocado: o próximo turno leva um resumo do histórico para o novo agente."))
+                    // Trocar só a conta, antes do primeiro turno com o agente novo, corrige o aviso em vez de repeti-lo.
+                    if s.selection.providerID == previous.providerID, s.messages.last?.text.hasPrefix(Self.handoffPrefix) == true {
+                        s.messages.removeLast()
+                    }
+                    s.messages.append(Message(role: .system, text: "\(Self.handoffPrefix) o próximo turno leva um resumo do histórico para o novo agente\(accountSuffix(s.selection.account))."))
                 }
             }
         }
@@ -750,7 +767,11 @@ public final class SessionsController {
 
     /// O comando aparece no menu `/` para este agente.
     public func supports(_ command: AppCommand, provider: ConnectorID) -> Bool {
-        let caps = runtimeCapabilities(provider)
+        supports(command, account: AgentAccountRef(provider, .main))
+    }
+
+    public func supports(_ command: AppCommand, account: AgentAccountRef) -> Bool {
+        let caps = runtimeCapabilities(account)
         switch command {
         case .compact: return caps.compact
         case .goal: return caps.goal
@@ -763,19 +784,19 @@ public final class SessionsController {
     public func commandSuggestions(_ id: SessionID, query: String) -> [CommandSuggestion] {
         guard let s = info(id) else { return [] }
         return CommandCatalog.commands(query: query, providerCommands: s.runtimeInfo?.commands ?? [],
-                                       supports: { self.supports($0, provider: s.selection.providerID) })
+                                       supports: { self.supports($0, account: s.selection.account) })
     }
 
     public func canRestartAgentSession(_ id: SessionID) -> Bool {
         guard let p = projection(id), !p.isRunning else { return false }
-        return runtimeResolver(p.info.selection.providerID) != nil
+        return isRuntimeAvailable(p.info.selection.account)
     }
 
     /// Reabre a sessão do agente no próximo turno (`--resume` / `thread/resume`) para carregar
     /// skills, plugins e servidores MCP novos. Só com o agente parado.
     @discardableResult
     public func restartAgentSession(_ id: SessionID) -> Bool {
-        guard canRestartAgentSession(id), let s = session(id), let runtime = runtimeResolver(s.selection.providerID) else { return false }
+        guard canRestartAgentSession(id), let s = session(id), let runtime = runtime(for: s.selection.account) else { return false }
         let ref = s.providerSessionRef
         Task { await runtime.restartSession(sessionID: id, providerSessionRef: ref) }
         mutate(id) {
@@ -792,7 +813,7 @@ public final class SessionsController {
             return startTurn(id, text: text, context: context, attachments: attachments) ? .turn : .rejected
         }
         guard let s = session(id) else { return .rejected }
-        let caps = runtimeCapabilities(s.selection.providerID)
+        let caps = runtimeCapabilities(s.selection.account)
         func note(_ text: String) -> DispatchOutcome {
             mutate(id) {
                 $0.draft = ""
@@ -879,7 +900,7 @@ public final class SessionsController {
     /// Liga ou desliga o modo de planejamento dos próximos turnos. Recusa ligar num agente sem o recurso.
     @discardableResult
     public func setPlanning(_ id: SessionID, _ on: Bool) -> Bool {
-        guard let s = info(id), !on || runtimeCapabilities(s.selection.providerID).planMode, on || !s.isRefining else { return false }
+        guard let s = info(id), !on || runtimeCapabilities(s.selection.account).planMode, on || !s.isRefining else { return false }
         if s.isPlanning != on { mutate(id) { $0.isPlanning = on } }
         return true
     }
@@ -991,16 +1012,20 @@ public final class SessionsController {
     @discardableResult
     public func cyclePermissionMode(_ id: SessionID) -> PermissionMode? {
         guard let s = session(id) else { return nil }
-        let modes = supportedPermissionModes(s.selection.providerID)
+        let modes = supportedPermissionModes(s.selection.account)
         let next = modes[((modes.firstIndex(of: s.permissionMode) ?? -1) + 1) % modes.count]
         setPermissionMode(id, next)
         return next
     }
 
     /// Supervisionado e os modos que o agente declara, na ordem de `PermissionMode`.
-    public func supportedPermissionModes(_ provider: ConnectorID) -> [PermissionMode] {
-        let declared = runtimeCapabilities(provider).permissionModes
+    public func supportedPermissionModes(_ ref: AgentAccountRef) -> [PermissionMode] {
+        let declared = runtimeCapabilities(ref).permissionModes
         return PermissionMode.allCases.filter { $0 == .supervised || declared.contains($0) }
+    }
+
+    public func supportedPermissionModes(_ provider: ConnectorID) -> [PermissionMode] {
+        supportedPermissionModes(AgentAccountRef(provider, .main))
     }
 
     private func canSteer(_ id: SessionID) -> Bool {
@@ -1028,11 +1053,13 @@ public final class SessionsController {
             enqueue(id, message)
             return
         }
-        var userMessage = Message(role: .user, text: message.text, state: .sending, selection: s.selection,
+        // A orientação é do turno em andamento, mesmo que a conversa já aponte para outro agente.
+        let running = runSelections[id].flatMap { $0.account == s.selection.account ? nil : $0 } ?? s.selection
+        var userMessage = Message(role: .user, text: message.text, state: .sending, selection: running,
                                   contextSnapshot: message.context, runID: runID)
         userMessage.runID = runID
         var request = AgentTurnRequest(sessionID: id, providerSessionRef: s.providerSessionRef, text: message.text,
-                                       selection: s.selection, context: message.context, workingDirectory: s.workingDirectory,
+                                       selection: running, context: message.context, workingDirectory: s.workingDirectory,
                                        permissionMode: s.permissionMode)
         request.attachments = message.attachmentList
         request.isPlanning = s.isPlanning
@@ -1068,7 +1095,11 @@ public final class SessionsController {
     func startTurn(_ id: SessionID, text: String, context: [ContextItem], command: AgentCommand? = nil,
                    attachments: [Attachment] = [], approvedPlan: String? = nil, refining card: RefinementCard? = nil) -> Bool {
         guard var s = session(id) else { return false }
-        guard let runtime = runtimeResolver(s.selection.providerID) else {
+        if let block = accounts?.block(s.selection.account) {
+            mutate(id) { $0.lastError = block.error }
+            return false
+        }
+        guard let runtime = runtime(for: s.selection.account) else {
             mutate(id) {
                 $0.lastError = NormalizedError(code: "agent-unavailable",
                                                message: "O agente selecionado não está conectado.",
@@ -1148,6 +1179,7 @@ public final class SessionsController {
         let userMessageID = userMessage.id
         let usedSelection = request.selection
         runRuntimes[id] = runtime
+        runSelections[id] = usedSelection
         streamingMessage[id] = nil
         // Ponto de restauração antes do turno (só mensagens com pasta; comandos não mexem em arquivos).
         let checkpointing = command == nil ? s.workingDirectory.flatMap { dir in checkpointPort.map { (dir, $0) } } : nil
@@ -1219,7 +1251,7 @@ public final class SessionsController {
     /// Execuções que já receberam o evento final e ainda não terminaram de fechar.
     @ObservationIgnored private var endingRuns: Set<SessionID> = []
     /// Turnos do agente que chegaram enquanto a execução anterior fechava.
-    @ObservationIgnored private var waitingTurns: [SessionID: (runtime: any AgentRuntimePort, events: AsyncThrowingStream<AgentEvent, Error>)] = [:]
+    @ObservationIgnored private var waitingTurns: [SessionID: (runtime: any AgentRuntimePort, events: AsyncThrowingStream<AgentEvent, Error>, selection: AgentSelection)] = [:]
     /// Sessões em que o usuário mandou parar: as tarefas terminam uma a uma, e a lista parcial não traz a espera de volta.
     @ObservationIgnored private var stoppedBackground: Set<SessionID> = []
     @ObservationIgnored private var graceTasks: [SessionID: Task<Void, Never>] = [:]
@@ -1232,40 +1264,42 @@ public final class SessionsController {
     }
 
     /// Acompanha o que o agente faz sem um pedido do usuário. Chame uma vez por runtime.
-    public func observe(_ runtime: any AgentRuntimePort) {
+    public func observe(_ runtime: any AgentRuntimePort, account: AgentAccountRef? = nil) {
+        let account = account ?? AgentAccountRef(runtime.providerID, .main)
         let signals = runtime.sessionSignals()
         observers.tasks.append(Task { [weak self] in
-            for await signal in signals { self?.receive(signal, from: runtime) }
+            for await signal in signals { self?.receive(signal, from: runtime, account: account) }
         })
     }
 
-    private func receive(_ signal: AgentSessionSignal, from runtime: any AgentRuntimePort) {
+    private func receive(_ signal: AgentSessionSignal, from runtime: any AgentRuntimePort, account: AgentAccountRef) {
         switch signal {
         case .turnStarted(let id, let events):
-            guard let s = session(id), s.selection.providerID == runtime.providerID else { return }
+            guard let s = session(id), s.selection.account == account else { return }
             if runTasks[id] == nil {
-                startAgentTurn(id, runtime: runtime, events: events)
+                startAgentTurn(id, runtime: runtime, events: events, selection: s.selection)
             } else if endingRuns.contains(id) || s.activeRunID != nil {
-                waitingTurns[id] = (runtime, events)
+                waitingTurns[id] = (runtime, events, s.selection)
             } else {
                 // A mensagem do usuário saiu no mesmo instante: o runtime a segura e manda o resto deste turno na execução dela.
                 joinAgentTurn(id, events: events, selection: s.selection)
             }
         case .backgroundTasksChanged(let id, let tasks):
-            guard let s = session(id), s.selection.providerID == runtime.providerID else { return }
+            guard let s = session(id), s.selection.account == account else { return }
             backgroundChanged(s, tasks)
         case .goalChanged(let id, let goal):
-            guard let s = session(id), s.selection.providerID == runtime.providerID, s.goal != goal else { return }
+            guard let s = session(id), s.selection.account == account, s.goal != goal else { return }
             mutate(id) { $0.goal = goal }
         }
     }
 
-    private func startAgentTurn(_ id: SessionID, runtime: any AgentRuntimePort, events: AsyncThrowingStream<AgentEvent, Error>) {
-        guard let selection = session(id)?.selection else { return }
+    private func startAgentTurn(_ id: SessionID, runtime: any AgentRuntimePort, events: AsyncThrowingStream<AgentEvent, Error>,
+                                selection: AgentSelection) {
         // Não há mensagem do usuário: um id próprio não casa com nenhuma.
         let turnID = UUID()
         graceTasks.removeValue(forKey: id)?.cancel()
         runRuntimes[id] = runtime
+        runSelections[id] = selection
         streamingMessage[id] = nil
         runTasks[id] = Task { [weak self] in
             var started = false
@@ -1363,7 +1397,7 @@ public final class SessionsController {
         graceTasks.removeValue(forKey: id)?.cancel()
         stoppedBackground.insert(id)
         mutate(id) { $0.backgroundWork = nil }
-        await runtimeResolver(s.selection.providerID)?.stopBackgroundTasks(sessionID: id)
+        await runtime(for: s.selection.account)?.stopBackgroundTasks(sessionID: id)
     }
 
     private func forgetBackground(_ id: SessionID) {
@@ -1384,7 +1418,7 @@ public final class SessionsController {
     }
 
     public func respond(_ id: SessionID, approval: ApprovalRequest, decision: ApprovalDecision) async {
-        guard let s = session(id), let runtime = runtimeFor(run: id) ?? runtimeResolver(s.selection.providerID) else { return }
+        guard let s = session(id), let runtime = runtimeFor(run: id) ?? runtime(for: s.selection.account) else { return }
         mutate(id) { s in
             s.pendingApprovals.removeAll { $0.id == approval.id }
             s.resumeIfAnswered()
@@ -1396,7 +1430,7 @@ public final class SessionsController {
     /// Responde uma pergunta do agente. Resposta inválida ou repetida é ignorada.
     public func respond(_ id: SessionID, question: QuestionRequest, response: QuestionResponse) async {
         guard question.isBlocking else { return answerWithMessage(id, question, response) }
-        guard let s = session(id), let runtime = runtimeFor(run: id) ?? runtimeResolver(s.selection.providerID),
+        guard let s = session(id), let runtime = runtimeFor(run: id) ?? runtime(for: s.selection.account),
               settle(id, question, response) else { return }
         await runtime.respond(to: question, response: response)
     }
@@ -1447,7 +1481,7 @@ public final class SessionsController {
     public func refreshUsageLimits(providers: [ConnectorID]) async {
         await withTaskGroup(of: (ConnectorID, [UsageLimitWindow]?, [AccountTokenTotal]?).self) { group in
             for provider in providers {
-                guard let runtime = runtimeResolver(provider) else { continue }
+                guard let runtime = runtime(for: provider) else { continue }
                 let capabilities = runtime.runtimeCapabilities
                 group.addTask {
                     async let windows = capabilities.usageLimits ? runtime.usageLimits() : nil
@@ -1478,7 +1512,11 @@ public final class SessionsController {
     }
 
     public func runtimeCapabilities(_ provider: ConnectorID) -> AgentRuntimeCapabilities {
-        runtimeResolver(provider)?.runtimeCapabilities ?? .none
+        runtimeCapabilities(AgentAccountRef(provider, .main))
+    }
+
+    public func runtimeCapabilities(_ ref: AgentAccountRef) -> AgentRuntimeCapabilities {
+        runtime(for: ref)?.runtimeCapabilities ?? .none
     }
 
     // MARK: Espera (testes e encerramento)
@@ -1499,6 +1537,8 @@ public final class SessionsController {
 
     @ObservationIgnored private var pendingCancel: Set<SessionID> = []
     @ObservationIgnored private var runRuntimes: [SessionID: any AgentRuntimePort] = [:]
+    /// Seleção com que o turno em andamento começou: a conta dele não muda até o fim.
+    @ObservationIgnored private var runSelections: [SessionID: AgentSelection] = [:]
     /// Mensagem do agente que recebe o texto em streaming, por sessão.
     @ObservationIgnored private var streamingMessage: [SessionID: UUID] = [:]
     private func runtimeFor(run id: SessionID) -> (any AgentRuntimePort)? { runRuntimes[id] }
@@ -1543,11 +1583,12 @@ public final class SessionsController {
             // A execução, o modelo e a data são os de agora, mesmo que o lote saia depois.
             guard let s = session(id) else { return true }
             pending.usage.append(UsageRecord(runID: s.activeRunID ?? RunID("sem-execucao-\(userMessageID.uuidString)"),
-                                             providerID: selection.providerID, modelID: s.runtimeInfo?.model ?? selection.modelID,
+                                             providerID: selection.providerID, accountID: selection.account.accountID,
+                                             modelID: s.runtimeInfo?.model ?? selection.modelID,
                                              date: Date(), usage: usage))
         case .usageLimitsUpdated(let windows):
             // A cota é da conta: não muda a sessão, a data dela nem o que é salvo.
-            usageLimits[selection.providerID] = (windows, Date())
+            if selection.account.isMain { usageLimits[selection.providerID] = (windows, Date()) }
             return true
         default:
             return false
@@ -1872,6 +1913,7 @@ public final class SessionsController {
     private func releaseRun(_ id: SessionID) {
         runTasks[id] = nil
         runRuntimes[id] = nil
+        runSelections[id] = nil
         streamingMessage[id] = nil
         endStream(id)
         pendingCancel.remove(id)
@@ -1887,7 +1929,7 @@ public final class SessionsController {
 
     private func startWaitingTurn(_ id: SessionID) -> Bool {
         guard let next = waitingTurns.removeValue(forKey: id), session(id) != nil else { return false }
-        startAgentTurn(id, runtime: next.runtime, events: next.events)
+        startAgentTurn(id, runtime: next.runtime, events: next.events, selection: next.selection)
         return true
     }
 
@@ -1915,9 +1957,13 @@ public final class SessionsController {
     }
 
     private func defaultSelection() -> AgentSelection {
-        if let current = selectedSession?.selection { return current }
-        if let model = catalog.first(where: { $0.isDefault && $0.isAvailable }) ?? catalog.first(where: \.isAvailable) {
-            return AgentSelection(providerID: model.providerID, modelID: model.id, effort: model.defaultEffort)
+        if let current = selectedSession?.selection, accounts?.isRemoved(current.account) != true { return current }
+        // Sem conversa aberta, cada agente entra com a conta padrão dele.
+        let models = catalog.filter { model in
+            model.isAvailable && (model.accountID ?? .main) == (accounts?.defaultAccount(of: model.providerID) ?? .main)
+        }
+        if let model = models.first(where: \.isDefault) ?? models.first ?? catalog.first(where: \.isAvailable) {
+            return AgentSelection(providerID: model.providerID, accountID: model.accountID, modelID: model.id, effort: model.defaultEffort)
         }
         return AgentSelection(providerID: ConnectorID("codex"), modelID: "")
     }

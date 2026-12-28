@@ -243,7 +243,7 @@ public enum PersistenceLoadResult: Equatable, Sendable {
 
 /// Como o app mostra e grava as ferramentas de um agente.
 public struct LocalToolsSupport: Hashable, Sendable {
-    /// Pasta dos skills novos, relativa à pasta do usuário.
+    /// Pasta dos skills novos, relativa à pasta do usuário ou, numa conta adicional, completa.
     public var skillsFolder: String
     /// Comando da CLI que edita os servidores MCP.
     public var mcpCommand: String
@@ -255,6 +255,8 @@ public struct LocalToolsSupport: Hashable, Sendable {
 
 /// Skills e servidores MCP das CLIs na máquina. Escrever é sempre uma ação deliberada do usuário.
 public protocol LocalToolsPort: Sendable {
+    /// As mesmas operações na pasta de uma conta adicional do agente.
+    func scoped(to folder: String, provider: ConnectorID) -> any LocalToolsPort
     /// Onde o agente guarda skills e servidores MCP; `nil` se o app não os lê.
     func support(provider: ConnectorID) -> LocalToolsSupport?
     func skills(provider: ConnectorID, workingDirectory: String?) async -> [SkillInfo]
@@ -267,4 +269,5 @@ public protocol LocalToolsPort: Sendable {
 
 extension LocalToolsPort {
     public func support(provider: ConnectorID) -> LocalToolsSupport? { nil }
+    public func scoped(to folder: String, provider: ConnectorID) -> any LocalToolsPort { self }
 }

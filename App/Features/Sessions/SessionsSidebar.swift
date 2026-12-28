@@ -120,7 +120,7 @@ struct SessionsSidebar: View {
                     session: session,
                     projection: model.sessions.projection(session.id),
                     projectColor: session.projectID.flatMap { colors[$0] },
-                    agentName: model.agentShortName(session.selection.providerID),
+                    agentName: model.agentLabel(session.selection.account),
                     isSelected: model.connectors.destination == .agents && model.sessions.selectedSessionID == session.id,
                     connection: model.sessionConnection(for: session),
                     onSelect: {

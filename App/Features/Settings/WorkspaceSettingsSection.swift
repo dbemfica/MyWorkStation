@@ -23,13 +23,16 @@ struct WorkspaceSettingsSection: View {
                                selection: Binding(
                                    get: { model.preferences.auxiliarySelection?.modelID ?? "" },
                                    set: { id in
-                                       let choice = model.sessions.catalog.first { $0.id == id }
+                                       let choice = model.auxiliaryModels.first { $0.id == id }
                                        model.updatePreferences { $0.auxiliarySelection = choice.map { AgentSelection(providerID: $0.providerID, modelID: $0.id) } }
                                    })) {
                     Text("O agente da sessão").tag("")
-                    ForEach(model.sessions.catalog.filter { model.sessions.runtimeCapabilities($0.providerID).textGeneration }) { item in
+                    ForEach(model.auxiliaryModels) { item in
                         Text("\(model.agentShortName(item.providerID)) · \(item.displayName)").tag(item.id)
                     }
+                }
+                if let notice = model.auxiliaryNotice {
+                    SettingsNote(text: notice).settingsRowPadding().accessibilityIdentifier("auxiliary-notice")
                 }
             }
             SettingsGroup(title: "Worktrees") {

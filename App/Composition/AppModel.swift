@@ -15,6 +15,8 @@ struct LaunchOptions {
     var git: (any LocalGitPort)?
     /// Azure DevOps simulado, só para os testes que o usam.
     var simulatedAzure = false
+    /// Agentes sintéticos dos testes, além do simulado.
+    var agents: [any WorkstationConnector] = []
 
     static func current() -> LaunchOptions {
         let args = ProcessInfo.processInfo.arguments
@@ -35,6 +37,9 @@ struct LaunchOptions {
 final class AppModel {
     let connectors: ConnectorsController
     let sessions: SessionsController
+    /// Contas de cada agente.
+    let accounts: AgentAccountsController
+    @ObservationIgnored var accountWatch: Task<Void, Never>?
     let composition: AppComposition
     var git: GitController { composition.git }
     var preferences: Preferences
@@ -144,7 +149,8 @@ final class AppModel {
         self.preferences = prefs
         self.recoveryWarning = warning
 
-        let composition = AppComposition(preferences: prefs, uiTesting: options.uiTesting, git: options.git, simulatedAzure: options.simulatedAzure)
+        let composition = AppComposition(preferences: prefs, uiTesting: options.uiTesting, git: options.git, simulatedAzure: options.simulatedAzure,
+                                         agents: options.agents)
         self.composition = composition
         self.updates = AppUpdateController(port: composition.updater)
         self.gitHub = Self.makeGitHub(composition: composition, repository: prefs.gitHubRepository)
@@ -156,6 +162,10 @@ final class AppModel {
             return composition.runtime(for: id)
         })
         let sessions = self.sessions
+        let accounts = AgentAccountsController(connectors: connectors, book: prefs.agentAccounts,
+                                               root: dashboardFolder.appendingPathComponent("Contas").path)
+        self.accounts = accounts
+        sessions.accounts = accounts
         let speech: any SpeechRecognitionPort = options.uiTesting ? SimulatedSpeechRecognizer() : AppleSpeechRecognizer()
         self.dictation = DictationController(speech: speech) { [weak sessions] id, text in
             guard let sessions, let current = sessions.session(id)?.draft else { return }
@@ -218,6 +228,7 @@ final class AppModel {
         for connector in composition.registry.connectors {
             if let runtime = connector.port((any AgentRuntimePort).self) { sessions.observe(runtime) }
         }
+        connectAccounts(uiTesting: options.uiTesting || options.store != nil)
         sessions.onRemoved = { [weak self] removed in self?.releasePanels(of: removed) }
         composition.git.notify = { [weak self] in self?.showToast($0, tone: $1) }
         saver.onFailure = { [weak self] in self?.showToast("Não foi possível salvar os dados locais.") }
@@ -254,6 +265,7 @@ final class AppModel {
             if id == Self.gitHubID { self.gitHubStateChanged(state) }
             if id == Self.azureID { self.azureStateChanged(state) }
             self.dashboard.connectionChanged(id, state)
+            self.accounts.noteMainState(id, state)
             if self.composition.runtime(for: id) != nil { Task { await self.reloadCatalog() } }
             if self.composition.port(id, (any InboxSourcePort).self) != nil { Task { await self.refreshInbox() } }
         }
@@ -264,6 +276,7 @@ final class AppModel {
     func start() async {
         await composition.applyConfiguration(preferences)
         await connectors.refreshAll()
+        await accounts.refreshAll()
         await reloadCatalog()
         if sessions.sessions.isEmpty { sessions.createSession() }
         startSnoozeWatch()
@@ -312,18 +325,10 @@ final class AppModel {
         return options
     }
 
-    /// Modelo padrão de cada agente conectado, para paralelo e delegação.
-    var agentDefaultSelections: [(name: String, selection: AgentSelection)] {
-        agentDescriptors.compactMap { descriptor in
-            let models = sessions.catalog.filter { $0.providerID == descriptor.id && $0.isAvailable }
-            guard sessions.isRuntimeAvailable(descriptor.id), let model = models.first(where: \.isDefault) ?? models.first else { return nil }
-            return (descriptor.displayName, AgentSelection(providerID: model.providerID, modelID: model.id, effort: model.defaultEffort))
-        }
-    }
-
     /// Relê skills e servidores MCP dos agentes (pasta da sessão selecionada para os de projeto).
     func refreshTools() async {
-        await tools.refresh(providers: agentDescriptors.map(\.id), workingDirectory: sessions.selectedSession?.workingDirectory)
+        let refs = agentDescriptors.flatMap { accounts.accounts(of: $0.id) }.map { (ref: $0.ref, folder: $0.folder) }
+        await tools.refresh(accounts: refs, workingDirectory: sessions.selectedSession?.workingDirectory)
     }
 
     /// ⌘S: guarda o rascunho; com o compositor vazio, abre a lista de rascunhos guardados.
@@ -349,28 +354,20 @@ final class AppModel {
 
     func reloadCatalog() async {
         let load = catalogLoads.begin()
-        var runtimes: [any AgentRuntimePort] = []
         var notes: [ConnectorID: String] = [:]
         for descriptor in visibleConnectors where descriptor.kind == .agent {
             let state = connectors.states[descriptor.id] ?? .checking
-            if connectors.isEnabled(descriptor.id), state.isEstablished, let runtime = composition.runtime(for: descriptor.id) {
-                runtimes.append(runtime)
-            } else {
+            if !(connectors.isEnabled(descriptor.id) && state.isEstablished) {
                 notes[descriptor.id] = state.guidance ?? "Conecte \(descriptor.displayName) em Configurações para ver os modelos da sua conta."
             }
         }
-        let result = await AgentCatalog().load(runtimes: runtimes, unavailable: notes)
+        let result = await AgentCatalog().load(accounts: accounts.runtimes(only: Set(agentDescriptors.map(\.id))), unavailable: notes)
         guard catalogLoads.accepts(load) else { return }
         sessions.catalog = result.models
         sessions.providerNotes = result.notes
         // Sessões sem modelo válido recebem o padrão disponível, sem mudar execuções em andamento.
-        for session in sessions.sessions where !session.status.isActive && sessions.model(for: session.selection) == nil {
-            if let model = result.models.first(where: { $0.providerID == session.selection.providerID && $0.isDefault })
-                ?? result.models.first(where: { $0.providerID == session.selection.providerID })
-                ?? (session.messages.isEmpty ? result.models.first(where: \.isDefault) ?? result.models.first : nil) {
-                sessions.setSelection(session.id, AgentSelection(providerID: model.providerID, modelID: model.id, effort: model.defaultEffort))
-            }
-        }
+        // A conversa nunca muda de conta por isso.
+        sessions.replaceMissingModels()
     }
 
     // MARK: Conectores visíveis
@@ -390,7 +387,7 @@ final class AppModel {
 
     /// Problema de conexão do agente da sessão, para o status do card.
     func sessionConnection(for session: AgentSession) -> SessionBadgeConnection? {
-        switch connectors.states[session.selection.providerID] {
+        switch accounts.state(session.selection.account) {
         case .checking: .connecting
         case .offline: .offline
         default: nil
@@ -522,6 +519,7 @@ final class AppModel {
         preferences.connectorSettings[id.rawValue] = settings
         scheduleSave()
         await composition.applyConfiguration(preferences, only: id)
+        await accounts.applyConfiguration(to: id)
         var saved = true
         if let store = composition.port(id, (any ConnectorSecretsConfigurable).self) {
             for (key, value) in values where secretKeys.contains(key) && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

@@ -81,6 +81,8 @@ public struct ConnectorDescriptor: Hashable, Sendable, Identifiable {
 
 public struct ConnectionDetails: Hashable, Sendable {
     public var account: String?
+    /// Quem está conectado, sem plano nem outros dados que mudam na mesma conta; `nil` se o agente não informa.
+    public var identity: String?
     public var host: String?
     public var organization: String?
     public var project: String?
@@ -88,9 +90,10 @@ public struct ConnectionDetails: Hashable, Sendable {
     public var toolVersion: String?
     public var lastChecked: Date
 
-    public init(account: String? = nil, host: String? = nil, organization: String? = nil, project: String? = nil,
+    public init(account: String? = nil, identity: String? = nil, host: String? = nil, organization: String? = nil, project: String? = nil,
                 toolPath: String? = nil, toolVersion: String? = nil, lastChecked: Date = Date()) {
         self.account = account
+        self.identity = identity
         self.host = host
         self.organization = organization
         self.project = project

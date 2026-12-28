@@ -28,7 +28,7 @@ enum ComposerMenuItems {
 
     @MainActor
     static func items(for trigger: ComposerTrigger, session: AgentSession, model: AppModel) -> [ComposerMenuItem] {
-        let provider = session.selection.providerID
+        let account = session.selection.account
         switch trigger.kind {
         case .command:
             return model.sessions.commandSuggestions(session.id, query: trigger.query).prefix(12).map { c in
@@ -49,8 +49,8 @@ enum ComposerMenuItems {
             guard menu.canShowClosed else { return found }
             return found + [ComposerMenuItem(id: "r-more", title: "Ver mais", detail: "Incluir fechadas", action: .showClosed)]
         case .skillMention, .skillInsert:
-            let style = model.sessions.runtimeCapabilities(provider).skillMention ?? .dollar
-            return model.tools.suggestions(provider: provider, query: trigger.query, providerSkills: session.runtimeInfo?.skills ?? [])
+            let style = model.sessions.runtimeCapabilities(account).skillMention ?? .dollar
+            return model.tools.suggestions(account: account, query: trigger.query, providerSkills: session.runtimeInfo?.skills ?? [])
                 .prefix(12).map { skill in
                     let detail = [skill.description, skill.source].filter { !$0.isEmpty }.joined(separator: " · ")
                     if trigger.kind == .skillInsert {

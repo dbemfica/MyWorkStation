@@ -58,7 +58,7 @@ struct ConnectorRow: View {
                         controls
                     }
                 }
-                if state.showsGuidanceInRow { guidance }
+                if state.showsGuidanceInRow, !hasSeveral { guidance }
             }
             .padding(.leading, Size.space4)
             .padding(.trailing, Size.space2)
@@ -72,6 +72,8 @@ struct ConnectorRow: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(descriptor.displayName)
     }
+
+    private var hasSeveral: Bool { model.accounts.hasSeveral(descriptor.id) }
 
     // MARK: Linha
 
@@ -102,18 +104,22 @@ struct ConnectorRow: View {
     private var status: some View {
         HStack(spacing: Size.space2) {
             if busy { ProgressView().controlSize(.small).accessibilityLabel("Verificando") }
-            HStack(spacing: Size.space1) {
+            if hasSeveral {
+                // O estado de uma conta não vale pelo das outras.
+                let summary = model.accountsSummary(of: descriptor.id)
+                Pill(text: summary.text, symbol: "person.2", tone: summary.allConnected ? .good : .warning)
+            } else { HStack(spacing: Size.space1) {
                 StatusGlyph(symbol: state.symbol, tone: state.tone)
                 Text(state.label).type(Typo.metadata).foregroundStyle(state.tone.foreground)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Estado: \(state.label)")
+            .accessibilityLabel("Estado: \(state.label)") }
         }
     }
 
     private var controls: some View {
         HStack(spacing: Size.space1) {
-            if let action = state.rowAction { button(action) }
+            if !hasSeveral, let action = state.rowAction { button(action) }
             IconButton(symbol: isExpanded ? "chevron.down" : "chevron.right", label: "Detalhes de \(descriptor.displayName)",
                        size: Size.controlMinHeight, iconSize: Size.iconSmall - 4) { isExpanded.toggle() }
                 .accessibilityValue(isExpanded ? "expandidos" : "recolhidos")
@@ -144,12 +150,14 @@ struct ConnectorRow: View {
                     Text(descriptor.summary).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if !state.showsGuidanceInRow { guidance }
+                if !state.showsGuidanceInRow, !hasSeveral { guidance }
             }
-            details
+            if model.accounts.acceptsSeveral(descriptor.id) { AgentAccountsSection(descriptor: descriptor) }
+            if !hasSeveral { details }
             capabilities
             if !fields.isEmpty { configuration }
-            actions
+            // Com várias contas, as ações ficam em cada uma.
+            if !hasSeveral { actions }
         }
         .padding(Size.space4)
         .frame(maxWidth: .infinity, alignment: .leading)

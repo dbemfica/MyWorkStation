@@ -50,6 +50,7 @@ struct ComposerView: View {
                 ComposerMenuView(title: menuTitle, items: items, selected: min(menuIndex, items.count - 1), status: status, onChoose: choose)
                     .padding(.bottom, Size.space2)
             }
+            AccountNoticeView(session: session)
             VStack(alignment: .leading, spacing: Size.space2) {
                 if !session.draftAttachments.isEmpty {
                     AttachmentStrip(session: session)
@@ -219,7 +220,9 @@ struct ComposerView: View {
                     Text("Sessão pausada.")
                     Button("Retomar sessão") { model.sessions.resume(session.id) }.buttonStyle(WSButtonStyle(variant: .link))
                 }
-            } else if !model.sessions.isRuntimeAvailable(session.selection.providerID) {
+            } else if model.accounts.block(session.selection.account) != nil {
+                Text("O envio está bloqueado até a conta ser resolvida. O rascunho continua aqui.")
+            } else if !model.sessions.isRuntimeAvailable(session.selection.account) {
                 Text("\(model.agentShortName(session.selection.providerID)) não está conectado. Conecte em Configurações ou escolha outro agente.")
             } else if !session.pendingApprovals.isEmpty {
                 Text("Escreva e envie para recusar a aprovação e orientar o agente.")
@@ -233,11 +236,11 @@ struct ComposerView: View {
                         : "Escolha Implementar no cartão. Uma mensagem nova deixa o plano de lado.")
             } else if session.status.isActive {
                 Text(submitAction == .steer ? "Enter orienta o turno em andamento; ⌘ + Enter põe na fila." :
-                        (model.sessions.runtimeCapabilities(session.selection.providerID).steer ? "Enter põe na fila; ⌘ + Enter orienta o turno em andamento." : "Enter põe na fila; a mensagem sai quando o turno terminar."))
+                        (model.sessions.runtimeCapabilities(session.selection.account).steer ? "Enter põe na fila; ⌘ + Enter orienta o turno em andamento." : "Enter põe na fila; a mensagem sai quando o turno terminar."))
             } else if session.isAwaitingBackground {
                 Text("O agente espera uma tarefa em segundo plano. Você já pode enviar outra mensagem.")
             } else if !session.context.isEmpty {
-                Text("Enter para enviar. \(session.context.count) \(session.context.count == 1 ? "item de contexto será enviado" : "itens de contexto serão enviados") a \(model.agentShortName(session.selection.providerID)).")
+                Text("Enter para enviar. \(session.context.count) \(session.context.count == 1 ? "item de contexto será enviado" : "itens de contexto serão enviados") a \(model.agentLabel(session.selection.account)).")
             } else {
                 Text("Enter para enviar. Shift + Enter insere uma linha.")
             }
@@ -322,7 +325,7 @@ struct PermissionModeMenu: View {
     let compact: Bool
 
     var body: some View {
-        let modes = model.sessions.supportedPermissionModes(session.selection.providerID)
+        let modes = model.sessions.supportedPermissionModes(session.selection.account)
         Menu {
             ForEach(modes, id: \.self) { mode in
                 Button {
@@ -386,7 +389,7 @@ struct QueueStrip: View {
                         Text(queued.text).type(Typo.body).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: Size.space2)
                         if index == 0, model.sessions.pendingSubmitAction(session.id, alternate: false) != nil,
-                           model.sessions.runtimeCapabilities(session.selection.providerID).steer {
+                           model.sessions.runtimeCapabilities(session.selection.account).steer {
                             Button("Enviar agora") { model.sessions.sendFirstQueuedNow(session.id) }
                                 .buttonStyle(WSButtonStyle(variant: .link))
                                 .help("Orientar o turno em andamento com esta mensagem (⌃ + Enter)")
@@ -438,7 +441,7 @@ struct ModelTrigger: View {
             }
         }
         .buttonStyle(WSButtonStyle(variant: .quiet, isSelected: model.isModelPickerPresented))
-        .help("Selecionar agente e modelo (⌘ + Shift + M)")
+        .help(model.accounts.hasSeveral(session.selection.providerID) ? "Selecionar agente, conta e modelo (⌘ + Shift + M)" : "Selecionar agente e modelo (⌘ + Shift + M)")
         .accessibilityLabel("Selecionar agente e modelo")
         .accessibilityValue(title)
         .popover(isPresented: $bindable.isModelPickerPresented, arrowEdge: .top) {
@@ -447,7 +450,7 @@ struct ModelTrigger: View {
     }
 
     var title: String {
-        let agent = model.agentShortName(session.selection.providerID)
+        let agent = model.agentLabel(session.selection.account)
         if let m = model.sessions.model(for: session.selection) { return "\(agent) · \(m.displayName)" }
         return session.selection.modelID.isEmpty ? agent : "\(agent) · \(session.selection.modelID)"
     }

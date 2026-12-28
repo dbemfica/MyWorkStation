@@ -140,6 +140,8 @@ extension SessionsController {
         let group = origin.parallelGroupID ?? UUID()
         let previousSelection = selectedSessionID
         var ids: [SessionID] = []
+        // A primeira troca muda a própria origem: as contas saem todas do que ela era.
+        let selections = selections.map { helperSelection($0, from: id) }
         for (index, selection) in selections.enumerated() {
             let target = index == 0 ? id : sibling(of: origin)
             mutate(target) { $0.parallelGroupID = group }
@@ -169,7 +171,7 @@ extension SessionsController {
         return infos.filter { $0.parallelGroupID == group && $0.id != id }
     }
 
-    private func sibling(of origin: AgentSession) -> SessionID {
+    func sibling(of origin: AgentSession) -> SessionID {
         let new = origin.projectID.flatMap { createSession(in: $0) }
             ?? createSession(project: origin.project, workingDirectory: origin.workingDirectory)
         mutate(new) { s in
@@ -190,7 +192,8 @@ extension SessionsController {
     @discardableResult
     public func delegate(from parentID: SessionID, to selection: AgentSelection, task: String) -> SessionID? {
         let text = task.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let parent = session(parentID), !text.isEmpty, isRuntimeAvailable(selection.providerID) else { return nil }
+        let selection = helperSelection(selection, from: parentID)
+        guard let parent = session(parentID), !text.isEmpty, isRuntimeAvailable(selection.account) else { return nil }
         let previousSelection = selectedSessionID
         let child = parent.projectID.flatMap { createSession(in: $0) }
             ?? createSession(project: parent.project, workingDirectory: parent.workingDirectory)
@@ -205,7 +208,7 @@ extension SessionsController {
         selectedSessionID = previousSelection
         guard ok else { deleteSession(child); return nil }
         let agent = model(for: selection)?.displayName ?? selection.providerID.rawValue
-        appendSystemMessage(parentID, "Tarefa delegada a \(agent): \(AgentSession.suggestedTitle(for: text))")
+        appendSystemMessage(parentID, "Tarefa delegada a \(agent)\(accountSuffix(selection.account)): \(AgentSession.suggestedTitle(for: text))")
         return child
     }
 
