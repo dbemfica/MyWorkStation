@@ -1,0 +1,57 @@
+# Várias contas do mesmo agente
+
+Em **Configurações → Conectores**, os agentes compatíveis aceitam mais de uma conta, como Pessoal e Empresa. A conta é escolhida no seletor de modelos ao iniciar a conversa, e a tela **Uso** mostra a cota e o consumo de cada uma. Com uma conta só, nada muda.
+
+## Como funciona
+
+- Cada conta adicional é uma pasta de perfil da própria CLI. O login é o oficial, feito pela CLI, que também guarda as credenciais. O app não lê, copia nem salva credencial.
+- A conta principal é o perfil padrão da CLI, o mesmo usado no Terminal. O app não o altera.
+- Depois do primeiro turno, a conversa fica presa à conta. Para usar outra, o app abre uma conversa nova, sem o histórico.
+- Uma conta sem conexão bloqueia o envio. Nenhum turno vai para outra conta por conta própria.
+- Se o login de uma conta mudar fora do app, a cota lida é descartada e o próximo turno espera a confirmação.
+- Remover uma conta desfaz só o vínculo no app. O login, a pasta e o histórico de uso continuam.
+- O nome, a identidade e a pasta da conta ficam no estado local e saem das mensagens de erro salvas na conversa.
+
+## Isolamento por agente
+
+| Agente | Versão conferida | Variável do perfil | Observações |
+| --- | --- | --- | --- |
+| Claude Code | 2.1.358 | `CLAUDE_CONFIG_DIR` | `HOME` não muda. |
+| Codex | 0.179.0 | `CODEX_HOME` | O perfil novo nasce com `cli_auth_credentials_store = "keyring"`. Uma configuração existente não é alterada. |
+| GitHub Copilot | 1.0.129 | `COPILOT_HOME` | Sem login próprio, a CLI usa o do `gh`. O app consulta `auth.getStatus` e recusa esse login numa conta adicional, antes de cada turno. |
+| OpenCode | 2.6.6 | `XDG_DATA_HOME` e `XDG_STATE_HOME` | Um perfil pode reunir logins de vários fornecedores, por isso não aparece como uma identidade única. `auth` e `stats` rodam com `--standalone`. As variáveis também chegam aos comandos que o agente executa. |
+| Antigravity | 1.6.3 | Nenhuma | Uma conta só. Veja abaixo. |
+
+A conferência usou perfis vazios, sem login e sem chamar modelos. **O uso simultâneo com duas contas reais ainda precisa ser conferido à mão em cada agente.**
+
+## Cota e consumo
+
+| Agente | Cota | Total de tokens |
+| --- | --- | --- |
+| Claude Code | Sim | Não informa |
+| Codex | Sim | Da conta, pelo serviço |
+| GitHub Copilot | Sim, com requisições | Não informa |
+| OpenCode | Não informa | Do histórico local do perfil |
+| Antigravity | Sim | Não informa |
+
+- A cota fica só em memória. Se a leitura falha, o último valor continua na tela com um aviso.
+- Percentuais de cota nunca são somados entre contas.
+- **Neste app** conta só as conversas do My Workstation. **Na conta** é o total informado pelo serviço.
+- O filtro usa os registros de cada turno. Uma conversa que passou por dois agentes aparece em cada um com a parte dele.
+- O consumo gravado antes das contas aparece como **Sem conta identificada** e entra no total.
+
+## Antigravity: por que uma conta só
+
+Investigação com `agy` 1.6.3, em pastas temporárias vazias e sem chamar modelos:
+
+| Pergunta | Resultado |
+| --- | --- |
+| Duas pastas mantêm dois logins? | Não. O login fica no Keychain, e pastas diferentes em `--gemini-dir` encontram a mesma entrada. |
+| Dá para consultar estado e cota de cada pasta? | Não. `agy login --status` e `agy usage` recusam `--gemini-dir` e terminam com código 2. |
+| Dois processos simultâneos usam cada um a sua conta? | Não há como: como o login é o mesmo, os dois usariam a mesma conta. Não foi testado com turnos reais. |
+
+Se uma versão futura separar o login por pasta, o suporte pode ser reavaliado.
+
+## Incluir outro agente
+
+Implemente `AgentAccountsPort` no conector e declare `multipleAccounts` em `AgentRuntimeCapabilities` só depois de confirmar que o login, o estado e a cota ficam separados por pasta. O ambiente do perfil fica em `AgentProfile` e vale para todos os processos da conta.
