@@ -101,6 +101,7 @@ O My Workstation é um app nativo para macOS 26, escrito em Swift 6 com SwiftUI 
 ## Lista de sessões
 
 - Na sidebar, a sessão em execução (`running`), solta ou de projeto, fica na seção "Trabalhando", na parte inferior. Isso também vale com busca ou filtro.
+- A sessão que terminou o turno e deixou uma tarefa em segundo plano (`isAwaitingBackground`) também fica em "Trabalhando", com o compositor livre. O `status` continua `completed`, e o aviso "Concluída" sai uma vez, quando tudo termina.
 - A sessão só sobe quando aguarda ação do usuário, como uma aprovação, ou quando termina, falha ou é pausada. Soltas e de projeto dividem a mesma lista, sem agrupamento.
 - A regra fica em `SessionOrganizer`, no `Domain`. Não a duplique nas views.
 

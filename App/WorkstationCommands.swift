@@ -55,7 +55,7 @@ struct WorkstationCommands: Commands {
                 if let id = model.sessions.selectedSessionID { Task { await model.sessions.cancel(id) } }
             }
             .keyboardShortcut(".", modifiers: .command)
-            .disabled(!(model.sessions.selectedInfo?.status.isActive ?? false))
+            .disabled(!(model.sessions.selectedInfo.map { $0.status.isActive || $0.isAwaitingBackground } ?? false))
         }
         CommandGroup(after: .sidebar) {
             Button("Uso") { model.connectors.navigate(to: .usage) }

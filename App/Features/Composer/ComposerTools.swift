@@ -99,10 +99,10 @@ struct ComposerTools: View {
             .background(Palette.neutralSurface, in: RoundedRectangle(cornerRadius: Size.radiusControl))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("composer-settings")
-            if session.status.isActive {
+            if session.status.isActive || session.isAwaitingBackground {
                 Button("Interromper", systemImage: "stop.fill") { Task { await model.sessions.cancel(session.id) } }
                     .buttonStyle(WSButtonStyle(variant: .secondary))
-                    .help("Interromper execução (⌘ + .)")
+                    .help(session.isAwaitingBackground ? "Encerrar o que o agente deixou em segundo plano (⌘ + .)" : "Interromper execução (⌘ + .)")
             }
             Button {
                 model.send()

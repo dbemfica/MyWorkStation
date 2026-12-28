@@ -96,8 +96,9 @@ public enum SessionOrganizer {
         return SidebarOrder(idle: awaiting + finished + available, working: visible.filter(isWorking).reversed())
     }
 
-    /// Só a sessão em execução fica embaixo: a que aguarda ação precisa do usuário e sobe com as paradas.
-    private static func isWorking(_ session: AgentSession) -> Bool { session.status == .running }
+    /// Só a sessão em execução, ou à espera do que o agente deixou em segundo plano, fica embaixo:
+    /// a que aguarda ação precisa do usuário e sobe com as paradas.
+    private static func isWorking(_ session: AgentSession) -> Bool { session.status == .running || session.isAwaitingBackground }
 
     public static func sections(_ sessions: [AgentSession], filter: SessionFilter, now: Date) -> [SessionSection] {
         sections(matching: sessions.filter { filter.matches($0, now: now) }, now: now)
