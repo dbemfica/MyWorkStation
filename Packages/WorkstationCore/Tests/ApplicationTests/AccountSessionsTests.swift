@@ -293,4 +293,19 @@ struct AccountSessionsTests {
         workspace.auxiliarySelection = nil
         #expect(!workspace.canGenerate(for: id))
     }
+
+    @Test("o erro salvo na conversa sai sem a pasta e a identidade da conta")
+    func storedErrorsHideTheAccount() async throws {
+        let f = await AccountsFixture()
+        let (b, child) = try await f.add()
+        let folder = try #require(f.accounts.book.account(b)?.folder)
+        let id = f.session(b)
+        f.sessions.send(id)
+        await child.runtime.waitForRequests(1)
+        child.runtime.emit(.failed(NormalizedError(code: "x", message: "Falha em \(folder)/config para empresa@exemplo.test", recovery: "Abra \(folder)")))
+        await f.sessions.waitUntilIdle(id)
+        let error = try #require(f.sessions.session(id)?.lastError)
+        #expect(error.message == "Falha em [pasta da conta]/config para [conta]")
+        #expect(error.recovery == "Abra [pasta da conta]")
+    }
 }

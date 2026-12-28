@@ -1821,7 +1821,9 @@ public final class SessionsController {
             }
             s.activeRunID = nil
             s.runStartedAt = nil
-        case .failed(let error):
+        case .failed(let failure):
+            // O erro fica salvo na conversa, então sai sem a pasta e a identidade da conta.
+            let error = accounts?.redacting(failure, for: s.selection.account) ?? failure
             finishTiming(.failed)
             closeAgentMessage(.failed)
             s.closeRunningActivities(runID: s.activeRunID, state: .failed)

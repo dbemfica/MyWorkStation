@@ -3,12 +3,12 @@ import Domain
 import Application
 
 /// Executa o Copilot CLI instalado via ACP sobre stdin/stdout.
-public actor GitHubCopilotConnector: WorkstationConnector, AgentRuntimePort, ConnectorConfigurable {
+public actor GitHubCopilotConnector: WorkstationConnector, AgentRuntimePort, AgentAccountsPort, ConnectorConfigurable {
     public typealias TransportFactory = @Sendable (String, [String], String) throws -> any LineTransport
     public typealias QuotaReader = @Sendable (String) async throws -> JSONValue
     public nonisolated var runtimeCapabilities: AgentRuntimeCapabilities {
         AgentRuntimeCapabilities(activity: true, tokenUsage: true, plan: true, commands: true, compact: true, imageAttachments: true, usageLimits: true,
-                                 permissionModes: Self.permissions.modes, skillMention: .slash, textGeneration: true, planMode: true)
+                                 permissionModes: Self.permissions.modes, skillMention: .slash, textGeneration: true, planMode: true, multipleAccounts: true)
     }
 
     public nonisolated let descriptor = ConnectorDescriptors.gitHubCopilot
@@ -17,8 +17,14 @@ public actor GitHubCopilotConnector: WorkstationConnector, AgentRuntimePort, Con
 
     private let locator: ExecutableLocator
     private let runtime: ACPRuntime
+    private let launch: ACPRuntime.TransportFactory
+    /// Leitura da cota ou do login pelo servidor da CLI, com o ambiente da conta.
+    typealias AccountCall = @Sendable (_ executable: String, _ environment: [String: String]) async throws -> JSONValue
+    private let readQuota: AccountCall
+    private let readAccount: AccountCall?
+    /// Variáveis da conta, vazias no perfil padrão.
+    private let profile: [String: String]
     private let openTerminal: @Sendable ([String]) -> Void
-    private let quotaReader: QuotaReader
     private var manualPath: String?
     private var cachedModels: [ModelDescriptor]?
 
@@ -38,13 +44,61 @@ public actor GitHubCopilotConnector: WorkstationConnector, AgentRuntimePort, Con
                 transportFactory: TransportFactory? = nil,
                 quotaReader: QuotaReader? = nil,
                 openTerminal: @escaping @Sendable ([String]) -> Void) {
-        self.locator = locator
-        runtime = ACPRuntime(Self.provider) { executable, arguments, directory, _ in
-            try transportFactory?(executable, arguments, directory)
-                ?? ProcessLineTransport(executable: executable, arguments: arguments, workingDirectory: directory, environment: Self.environment())
+        let launch: ACPRuntime.TransportFactory = { executable, arguments, directory, profile in
+            if let transportFactory { return try transportFactory(executable, arguments, directory) }
+            return try ProcessLineTransport(executable: executable, arguments: arguments, workingDirectory: directory,
+                                            environment: AgentProfile.apply(profile, to: Self.environment()))
         }
+        let quota: AccountCall = { executable, environment in
+            if let quotaReader { return try await quotaReader(executable) }
+            return try await CopilotQuota.read(executable: executable, environment: environment)
+        }
+        // Com processos simulados, a leitura do login não pode abrir a CLI de verdade.
+        var account: AccountCall?
+        if transportFactory == nil { account = { try await CopilotQuota.account(executable: $0, environment: $1) } }
+        self.init(locator: locator, launch: launch, quotaReader: quota, accountReader: account, openTerminal: openTerminal)
+    }
+
+    init(locator: ExecutableLocator, folder: String? = nil, launch: @escaping ACPRuntime.TransportFactory,
+         quotaReader: @escaping AccountCall, accountReader: AccountCall?, openTerminal: @escaping @Sendable ([String]) -> Void) {
+        let profile = AgentProfile.environment(ConnectorDescriptors.gitHubCopilot.id, folder: folder)
+        self.profile = profile
+        self.locator = locator
+        self.launch = launch
+        runtime = ACPRuntime(Self.provider) { try launch($0, $1, $2, $3.merging(profile) { $1 }) }
         self.openTerminal = openTerminal
-        self.quotaReader = quotaReader ?? { try await CopilotQuota.read(executable: $0, environment: Self.environment()) }
+        readQuota = quotaReader
+        readAccount = accountReader
+    }
+
+    // MARK: Contas
+
+    public nonisolated func makeAccount(folder: String) -> any AgentAccountConnector {
+        GitHubCopilotConnector(locator: locator, folder: folder, launch: launch, quotaReader: readQuota,
+                               accountReader: readAccount, openTerminal: openTerminal)
+    }
+
+    public nonisolated var defaultAccountFolder: String? { AgentProfile.defaultFolder("COPILOT_HOME", ".copilot") }
+
+    private struct LoginRequired: Error {}
+
+    /// Login da CLI nesta pasta. Numa pasta sem login, o Copilot entra com a conta do `gh`: para uma conta adicional,
+    /// isso é o mesmo que não ter login, senão o turno sairia por outra pessoa.
+    private func login(_ path: String) async throws -> String? {
+        let status = try? await readAccount?(path, AgentProfile.apply(profile, to: Self.environment()))
+        if !profile.isEmpty, status?["authType"]?.string != "user" { throw LoginRequired() }
+        return status?["isAuthenticated"]?.bool == false ? nil : status?["login"]?.string
+    }
+
+    /// Executável, depois de confirmar o login da conta. O perfil padrão segue direto.
+    private func accountPath() async throws -> String? {
+        guard let path = await locate() else { return nil }
+        guard !profile.isEmpty else { return path }
+        do { _ = try await login(path) } catch {
+            throw NormalizedError(code: "copilot-login", message: "O login desta conta do GitHub Copilot não foi confirmado. Nada foi enviado.",
+                                  recovery: "Reconecte a conta em Configurações.")
+        }
+        return path
     }
 
     public nonisolated var configurationFields: [ConnectorConfigurationField] {
@@ -68,8 +122,11 @@ public actor GitHubCopilotConnector: WorkstationConnector, AgentRuntimePort, Con
     public func currentState() async -> ConnectionState {
         guard let path = await locate() else { return .toolMissing(tool: "copilot") }
         do {
+            let login = try await login(path)
             let version = try await probe(path)
-            return .ready(ConnectionDetails(toolPath: path, toolVersion: version))
+            return .ready(ConnectionDetails(account: login, identity: login, toolPath: path, toolVersion: version))
+        } catch is LoginRequired {
+            return .loginRequired
         } catch let error as JSONRPCError where ACPRuntime.requiresLogin(error) {
             return .loginRequired
         } catch {
@@ -85,7 +142,8 @@ public actor GitHubCopilotConnector: WorkstationConnector, AgentRuntimePort, Con
     public func connect() async -> ConnectionState {
         let state = await currentState()
         if state == .loginRequired, let path = await locate() {
-            openTerminal(["/usr/bin/env", "-u", "COPILOT_GITHUB_TOKEN", "-u", "GH_TOKEN", "-u", "GITHUB_TOKEN", path, "login"])
+            openTerminal(["/usr/bin/env", "-u", "COPILOT_GITHUB_TOKEN", "-u", "GH_TOKEN", "-u", "GITHUB_TOKEN"]
+                         + profile.map { "\($0.key)=\($0.value)" } + [path, "login"])
         }
         return state
     }
@@ -100,17 +158,17 @@ public actor GitHubCopilotConnector: WorkstationConnector, AgentRuntimePort, Con
 
     public func availableModels() async throws -> [ModelDescriptor] {
         if let cachedModels { return cachedModels }
-        guard let path = await locate() else { throw runtime.missingTool }
+        guard let path = try await accountPath() else { throw runtime.missingTool }
         _ = try await probe(path)
         return cachedModels ?? []
     }
 
     public nonisolated func startTurn(_ request: AgentTurnRequest) -> AsyncThrowingStream<AgentEvent, Error> {
-        runtime.startTurn(request) { [weak self] in await self?.locate() }
+        runtime.startTurn(request) { [weak self] in try await self?.accountPath() }
     }
 
     public func generateText(_ request: TextGenerationRequest) async throws -> String {
-        try await runtime.generateText(request, path: await locate())
+        try await runtime.generateText(request, path: await accountPath())
     }
 
     public func cancelTurn(runID: RunID) async { await runtime.cancelTurn(runID: runID) }
@@ -125,7 +183,8 @@ public actor GitHubCopilotConnector: WorkstationConnector, AgentRuntimePort, Con
     }
 
     public func usageLimits() async -> [UsageLimitWindow]? {
-        guard let path = await locate(), let response = try? await quotaReader(path) else { return nil }
+        guard let path = try? await accountPath(),
+              let response = try? await readQuota(path, AgentProfile.apply(profile, to: Self.environment())) else { return nil }
         return CopilotQuota.limits(response)
     }
 

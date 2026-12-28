@@ -77,6 +77,8 @@ public protocol AgentAccountsSource: AnyObject {
     func hasSeveral(_ provider: ConnectorID) -> Bool
     func defaultAccount(of provider: ConnectorID) -> AccountID
     func isRemoved(_ ref: AgentAccountRef) -> Bool
+    /// O mesmo erro sem a pasta e a identidade da conta.
+    func redacting(_ error: NormalizedError, for ref: AgentAccountRef) -> NormalizedError
 }
 
 /// Cadastro, conexão e identidade das contas de cada agente. O perfil padrão continua no `ConnectorsController`;
@@ -126,6 +128,14 @@ public final class AgentAccountsController: AgentAccountsSource {
     }
 
     public func accountNotice(_ provider: ConnectorID) -> String? { port(provider)?.accountNotice }
+
+    public func redacting(_ error: NormalizedError, for ref: AgentAccountRef) -> NormalizedError {
+        guard let account = book.account(ref) else { return error }
+        var clean = error
+        clean.message = account.redacting(error.message)
+        clean.recovery = error.recovery.map(account.redacting)
+        return clean
+    }
 
     public func state(_ ref: AgentAccountRef) -> ConnectionState {
         ref.isMain ? connectors.states[ref.providerID] ?? .checking : states[ref] ?? .disconnected

@@ -5,7 +5,16 @@ import Domain
 /// o mesmo método usado pelo SDK oficial. O ACP não expõe a cota e este servidor enquadra as
 /// mensagens com `Content-Length`, por isso não passa pelo `JSONRPCClient`. Não chama o modelo.
 enum CopilotQuota {
-    static func read(executable: String, environment: [String: String], timeout: Double = 20) async throws -> JSONValue {
+    static func read(executable: String, environment: [String: String]) async throws -> JSONValue {
+        try await call("account.getQuota", executable: executable, environment: environment)
+    }
+
+    /// Quem está conectado e por onde (`user`, `gh-cli`…), sem nenhum token.
+    static func account(executable: String, environment: [String: String]) async throws -> JSONValue {
+        try await call("auth.getStatus", executable: executable, environment: environment)
+    }
+
+    private static func call(_ method: String, executable: String, environment: [String: String], timeout: Double = 20) async throws -> JSONValue {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = ["--headless", "--stdio", "--no-auto-update"]
@@ -32,7 +41,7 @@ enum CopilotQuota {
         }
         defer { watchdog.cancel() }
 
-        let body = #"{"jsonrpc":"2.0","id":1,"method":"account.getQuota","params":{}}"#
+        let body = #"{"jsonrpc":"2.0","id":1,"method":"\#(method)","params":{}}"#
         try input.fileHandleForWriting.write(contentsOf: Data("Content-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8))
         var buffer = Data()
         for await chunk in chunks {

@@ -5,7 +5,7 @@ import Application
 /// Conector do Codex (OpenAI) via CLI oficial `codex app-server` (JSON-RPC sobre stdio).
 /// Usa somente a conta ChatGPT gerenciada pelo próprio Codex: modos com chave e
 /// importação de tokens não são oferecidos.
-public final class CodexConnector: WorkstationConnector, AgentRuntimePort, ConnectorConfigurable, @unchecked Sendable {
+public final class CodexConnector: WorkstationConnector, AgentRuntimePort, AgentAccountsPort, ConnectorConfigurable, @unchecked Sendable {
     public typealias TransportFactory = @Sendable (_ executable: String, _ arguments: [String]) throws -> any LineTransport
 
     public let descriptor = ConnectorDescriptors.codex
@@ -15,27 +15,58 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Conne
     public var runtimeCapabilities: AgentRuntimeCapabilities {
         AgentRuntimeCapabilities(activity: true, tokenUsage: true, plan: true, steer: true, queue: true, rewind: true, compact: true,
                                  goal: true, imageAttachments: true, usageLimits: true, accountTokens: true, permissionModes: [.auto, .fullAccess], fork: true,
-                                 goalPause: true, skillMention: .dollar, turnIsCheckpoint: true, textGeneration: true, planMode: true)
+                                 goalPause: true, skillMention: .dollar, turnIsCheckpoint: true, textGeneration: true, planMode: true, multipleAccounts: true)
     }
 
     private let locator: ExecutableLocator
     private let runner: any CommandRunning
-    private let transportFactory: TransportFactory
+    /// Abre o `app-server` com as variáveis da conta, vazias no perfil padrão.
+    typealias Launch = @Sendable (_ executable: String, _ arguments: [String], _ profile: [String: String]) throws -> any LineTransport
+    private let launch: Launch
+    private let profile: [String: String]
+    private let baseRunner: any CommandRunning
     private let openURL: @Sendable (URL) -> Void
     private let server: CodexServer
     private let lock = NSLock()
     private var manualPath: String?
     private var resolved: (path: String, version: SemanticVersion)?
 
-    public init(locator: ExecutableLocator = ExecutableLocator(),
+    public convenience init(locator: ExecutableLocator = ExecutableLocator(),
                 runner: any CommandRunning = ProcessRunner(),
-                transportFactory: @escaping TransportFactory = { try ProcessLineTransport(executable: $0, arguments: $1) },
+                transportFactory: TransportFactory? = nil,
                 openURL: @escaping @Sendable (URL) -> Void) {
+        self.init(locator: locator, runner: runner, folder: nil, launch: { executable, arguments, profile in
+            if let transportFactory { return try transportFactory(executable, arguments) }
+            guard !profile.isEmpty else { return try ProcessLineTransport(executable: executable, arguments: arguments) }
+            return try ProcessLineTransport(executable: executable, arguments: arguments,
+                                            environment: AgentProfile.apply(profile, to: EnvironmentSanitizer.sanitize(ProcessInfo.processInfo.environment)))
+        }, openURL: openURL)
+    }
+
+    init(locator: ExecutableLocator, runner: any CommandRunning, folder: String? = nil, launch: @escaping Launch,
+         openURL: @escaping @Sendable (URL) -> Void) {
+        profile = AgentProfile.environment(ConnectorDescriptors.codex.id, folder: folder)
         self.locator = locator
-        self.runner = runner
-        self.transportFactory = transportFactory
+        baseRunner = runner
+        self.runner = folder == nil ? runner : ProfileRunner(base: runner, profile: profile)
+        self.launch = launch
         self.openURL = openURL
         self.server = CodexServer()
+    }
+
+    // MARK: Contas
+
+    public func makeAccount(folder: String) -> any AgentAccountConnector {
+        CodexConnector(locator: locator, runner: baseRunner, folder: folder, launch: launch, openURL: openURL)
+    }
+
+    public var defaultAccountFolder: String? { AgentProfile.defaultFolder("CODEX_HOME", ".codex") }
+
+    /// O Codex guarda o login no Keychain, numa entrada por pasta. Sem isso, ele usaria um arquivo.
+    public func prepareAccountFolder(_ folder: String) throws {
+        let file = URL(fileURLWithPath: folder).appendingPathComponent("config.toml")
+        guard !FileManager.default.fileExists(atPath: file.path) else { return }
+        try "cli_auth_credentials_store = \"keyring\"\n".write(to: file, atomically: true, encoding: .utf8)
     }
 
     // MARK: Configuração
@@ -408,7 +439,7 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Conne
             info = lock.withLock { resolved }
         }
         guard let info else { throw StateError(state: .toolMissing(tool: "codex")) }
-        let transport = try transportFactory(info.path, ["app-server"])
+        let transport = try launch(info.path, ["app-server"], profile)
         return try await server.start(transport: transport)
     }
 
@@ -425,7 +456,7 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Conne
         case "chatgpt":
             let email = account["email"]?.string ?? "Conta ChatGPT"
             let plan = account["planType"]?.string.map { " (ChatGPT \($0))" } ?? " (ChatGPT)"
-            return .ready(ConnectionDetails(account: email + plan, host: account["workspaceName"]?.string,
+            return .ready(ConnectionDetails(account: email + plan, identity: account["email"]?.string, host: account["workspaceName"]?.string,
                                             toolPath: path, toolVersion: version))
         case "apiKey":
             return .unavailable(reason: "O Codex está autenticado com chave de API. O My Workstation não usa chaves: faça login com ChatGPT (`codex logout` e depois Conectar).")
