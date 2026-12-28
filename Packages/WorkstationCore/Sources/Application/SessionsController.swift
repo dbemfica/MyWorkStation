@@ -84,6 +84,8 @@ public final class SessionsController {
     @ObservationIgnored public var onTurnCompleted: ((SessionID) -> Void)?
     /// Avisos para o sistema (fim, falha, aprovação, retorno de adiamento).
     @ObservationIgnored public var onNotice: ((SessionNotice) -> Void)?
+    /// Quanto esperar o agente retomar depois que as tarefas em segundo plano acabam.
+    @ObservationIgnored public var backgroundGrace: Duration = .seconds(10)
     /// Relógio usado para adiar e arquivar (simulado nos testes).
     @ObservationIgnored public var now: @MainActor () -> Date = { Date() }
 
@@ -308,6 +310,7 @@ public final class SessionsController {
         cardsAwaitingChoice[id] = nil
         refinementChecks[id] = nil
         abandonedRuns.remove(id)
+        forgetBackground(id)
         endStream(id)
         if let session = session(id) { closeAgents(of: session) }
         sessions.removeAll { $0.id == id }
@@ -572,6 +575,7 @@ public final class SessionsController {
                 s.forkSourceRef = nil
                 s.forkSourceRunID = nil
                 s.promptSuggestion = nil
+                s.backgroundWork = nil
                 if s.messages.contains(where: { $0.role != .system }) {
                     s.pendingHandoff = true
                     s.messages.append(Message(role: .system, text: "Agente trocado: o próximo turno leva um resumo do histórico para o novo agente."))
@@ -1140,6 +1144,7 @@ public final class SessionsController {
         replace(s)
 
         refinementChecks[id] = nil
+        prepareBackground(id)
         let userMessageID = userMessage.id
         let usedSelection = request.selection
         runRuntimes[id] = runtime
@@ -1148,7 +1153,6 @@ public final class SessionsController {
         let checkpointing = command == nil ? s.workingDirectory.flatMap { dir in checkpointPort.map { (dir, $0) } } : nil
         let immediate = checkpointing == nil ? runtime.startTurn(request) : nil
         runTasks[id] = Task { [weak self] in
-            var accepted = false
             var recorded = false
             if let (dir, port) = checkpointing,
                let before = try? await port.checkpoint(at: dir, ref: AuxiliaryText.checkpointRef(id, message: userMessageID, after: false)) {
@@ -1159,28 +1163,8 @@ public final class SessionsController {
                 recorded = true
             }
             let stream = immediate ?? runtime.startTurn(request)
-            do {
-                for try await event in stream {
-                    guard let self else { return }
-                    if self.receiveChunk(event, session: id, userMessageID: userMessageID, selection: usedSelection) { continue }
-                    self.publishStream(id)
-                    var agentMessageID = self.streamingMessage[id]
-                    self.handle(event, session: id, userMessageID: userMessageID, selection: usedSelection,
-                                accepted: &accepted, agentMessageID: &agentMessageID)
-                    self.streamingMessage[id] = agentMessageID
-                    // Cancelamento pedido antes de o runtime aceitar o turno.
-                    if case .accepted(let runID, _) = event, self.pendingCancel.remove(id) != nil {
-                        await runtime.cancelTurn(runID: runID)
-                    }
-                }
-            } catch {
-                guard let self else { return }
-                self.publishStream(id)
-                var agentMessageID = self.streamingMessage[id]
-                self.handle(.failed(NormalizedError(code: "runtime", message: String(describing: error))),
-                            session: id, userMessageID: userMessageID, selection: usedSelection,
-                            accepted: &accepted, agentMessageID: &agentMessageID)
-            }
+            guard await Self.follow(stream, runtime: runtime, session: id, userMessageID: userMessageID, selection: usedSelection,
+                                    controller: { self }) else { return }
             self?.publishStream(id)
             if recorded, let (dir, port) = checkpointing,
                let after = try? await port.checkpoint(at: dir, ref: AuxiliaryText.checkpointRef(id, message: userMessageID, after: true)) {
@@ -1192,8 +1176,206 @@ public final class SessionsController {
         return true
     }
 
+    /// Leva os eventos de um turno à sessão. Devolve `false` se o controlador deixou de existir.
+    private static func follow(_ stream: AsyncThrowingStream<AgentEvent, Error>, runtime: any AgentRuntimePort, session id: SessionID,
+                               userMessageID: UUID, selection: AgentSelection, controller: () -> SessionsController?,
+                               onStart: () -> Void = {}) async -> Bool {
+        var accepted = false, started = false
+        do {
+            for try await event in stream {
+                guard let self = controller() else { return false }
+                if !started {
+                    started = true
+                    onStart()
+                }
+                self.apply(event, session: id, userMessageID: userMessageID, selection: selection, accepted: &accepted)
+                // Cancelamento pedido antes de o runtime aceitar o turno.
+                if case .accepted(let runID, _) = event, self.pendingCancel.remove(id) != nil {
+                    await runtime.cancelTurn(runID: runID)
+                }
+            }
+        } catch {
+            guard let self = controller() else { return false }
+            self.apply(.failed(NormalizedError(code: "runtime", message: String(describing: error))), session: id,
+                       userMessageID: userMessageID, selection: selection, accepted: &accepted)
+        }
+        return true
+    }
+
+    private func apply(_ event: AgentEvent, session id: SessionID, userMessageID: UUID, selection: AgentSelection, accepted: inout Bool) {
+        if receiveChunk(event, session: id, userMessageID: userMessageID, selection: selection) { return }
+        switch event {
+        case .completed, .failed, .cancelled: endingRuns.insert(id)
+        default: break
+        }
+        publishStream(id)
+        var agentMessageID = streamingMessage[id]
+        handle(event, session: id, userMessageID: userMessageID, selection: selection, accepted: &accepted, agentMessageID: &agentMessageID)
+        streamingMessage[id] = agentMessageID
+    }
+
+    // MARK: Turnos iniciados pelo agente
+
+    /// Execuções que já receberam o evento final e ainda não terminaram de fechar.
+    @ObservationIgnored private var endingRuns: Set<SessionID> = []
+    /// Turnos do agente que chegaram enquanto a execução anterior fechava.
+    @ObservationIgnored private var waitingTurns: [SessionID: (runtime: any AgentRuntimePort, events: AsyncThrowingStream<AgentEvent, Error>)] = [:]
+    /// Sessões em que o usuário mandou parar: as tarefas terminam uma a uma, e a lista parcial não traz a espera de volta.
+    @ObservationIgnored private var stoppedBackground: Set<SessionID> = []
+    @ObservationIgnored private var graceTasks: [SessionID: Task<Void, Never>] = [:]
+    @ObservationIgnored private let observers = TaskBag()
+
+    /// Cancela as tarefas quando o controlador sai da memória.
+    private final class TaskBag {
+        var tasks: [Task<Void, Never>] = []
+        deinit { for task in tasks { task.cancel() } }
+    }
+
+    /// Acompanha o que o agente faz sem um pedido do usuário. Chame uma vez por runtime.
+    public func observe(_ runtime: any AgentRuntimePort) {
+        let signals = runtime.sessionSignals()
+        observers.tasks.append(Task { [weak self] in
+            for await signal in signals { self?.receive(signal, from: runtime) }
+        })
+    }
+
+    private func receive(_ signal: AgentSessionSignal, from runtime: any AgentRuntimePort) {
+        switch signal {
+        case .turnStarted(let id, let events):
+            guard let s = session(id), s.selection.providerID == runtime.providerID else { return }
+            if runTasks[id] == nil {
+                startAgentTurn(id, runtime: runtime, events: events)
+            } else if endingRuns.contains(id) || s.activeRunID != nil {
+                waitingTurns[id] = (runtime, events)
+            } else {
+                // A mensagem do usuário saiu no mesmo instante: o runtime a segura e manda o resto deste turno na execução dela.
+                joinAgentTurn(id, events: events, selection: s.selection)
+            }
+        case .backgroundTasksChanged(let id, let tasks):
+            guard let s = session(id), s.selection.providerID == runtime.providerID else { return }
+            backgroundChanged(s, tasks)
+        case .goalChanged(let id, let goal):
+            guard let s = session(id), s.selection.providerID == runtime.providerID, s.goal != goal else { return }
+            mutate(id) { $0.goal = goal }
+        }
+    }
+
+    private func startAgentTurn(_ id: SessionID, runtime: any AgentRuntimePort, events: AsyncThrowingStream<AgentEvent, Error>) {
+        guard let selection = session(id)?.selection else { return }
+        // Não há mensagem do usuário: um id próprio não casa com nenhuma.
+        let turnID = UUID()
+        graceTasks.removeValue(forKey: id)?.cancel()
+        runRuntimes[id] = runtime
+        streamingMessage[id] = nil
+        runTasks[id] = Task { [weak self] in
+            var started = false
+            guard await Self.follow(events, runtime: runtime, session: id, userMessageID: turnID, selection: selection, controller: { self },
+                                    onStart: {
+                started = true
+                self?.beginAgentTurn(id)
+            }) else { return }
+            self?.publishStream(id)
+            guard started else {
+                self?.finishEmptyRun(id)
+                return
+            }
+            await self?.extendCheckpoint(id)
+            await self?.compareProject(id)
+            self?.finishRun(id, userMessageID: turnID)
+        }
+    }
+
+    private func beginAgentTurn(_ id: SessionID) {
+        prepareBackground(id)
+        mutate(id) { s in
+            s.status = .running
+            s.runStartedAt = Date()
+            s.lastError = nil
+            s.promptSuggestion = nil
+        }
+    }
+
+    private func joinAgentTurn(_ id: SessionID, events: AsyncThrowingStream<AgentEvent, Error>, selection: AgentSelection) {
+        observers.tasks.append(Task { [weak self] in
+            var accepted = true
+            do {
+                for try await event in events {
+                    switch event {
+                    case .accepted, .completed, .failed, .cancelled: continue
+                    default: self?.apply(event, session: id, userMessageID: UUID(), selection: selection, accepted: &accepted)
+                    }
+                }
+            } catch {} // A falha do processo chega também à execução do usuário.
+        })
+    }
+
+    /// As alterações do agente entram no diff do último turno do usuário.
+    private func extendCheckpoint(_ id: SessionID) async {
+        guard let port = checkpointPort, let s = session(id), let last = s.fileCheckpoints.last, last.directory == s.workingDirectory,
+              let after = try? await port.checkpoint(at: last.directory, ref: AuxiliaryText.checkpointRef(id, message: last.messageID, after: true))
+        else { return }
+        mutate(id) { $0.completeCheckpoint(messageID: last.messageID, after: after) }
+    }
+
+    // MARK: Tarefas em segundo plano
+
+    private func backgroundChanged(_ s: AgentSession, _ tasks: [BackgroundTask]) {
+        let id = s.id
+        guard !tasks.isEmpty else {
+            stoppedBackground.remove(id)
+            guard s.backgroundWork != nil else { return }
+            // O agente ainda está no turno e pode contar o resultado nele mesmo.
+            if runTasks[id] != nil, !endingRuns.contains(id) { return mutate(id) { $0.backgroundWork = nil } }
+            mutate(id) { $0.backgroundWork?.tasks = [] }
+            if runTasks[id] == nil { waitForResume(id) }
+            return
+        }
+        guard !stoppedBackground.contains(id), s.backgroundWork?.tasks != tasks else { return }
+        graceTasks.removeValue(forKey: id)?.cancel()
+        let since = s.backgroundWork?.since ?? tasks.map(\.startedAt).min() ?? Date()
+        mutate(id) { $0.backgroundWork = BackgroundWork(tasks: tasks, since: since) }
+    }
+
+    /// Sem tarefas, o agente costuma retomar logo em seguida. Esperar evita um aviso antes da resposta final.
+    private func waitForResume(_ id: SessionID) {
+        graceTasks[id]?.cancel()
+        let grace = backgroundGrace
+        graceTasks[id] = Task { [weak self] in
+            try? await Task.sleep(for: grace)
+            guard !Task.isCancelled, let self else { return }
+            self.graceTasks[id] = nil
+            guard self.runTasks[id] == nil, let s = self.session(id), s.backgroundWork?.tasks.isEmpty == true else { return }
+            let waited = s.isAwaitingBackground
+            self.mutate(id) { $0.backgroundWork = nil }
+            if waited { self.conclude(id) }
+        }
+    }
+
+    /// Um turno começa: a parada pedida antes não vale mais, e a espera sem tarefas acabou.
+    private func prepareBackground(_ id: SessionID) {
+        stoppedBackground.remove(id)
+        graceTasks.removeValue(forKey: id)?.cancel()
+        if session(id)?.backgroundWork?.tasks.isEmpty == true { mutate(id) { $0.backgroundWork = nil } }
+    }
+
+    private func stopBackground(_ id: SessionID) async {
+        guard let s = session(id), s.backgroundWork != nil else { return }
+        graceTasks.removeValue(forKey: id)?.cancel()
+        stoppedBackground.insert(id)
+        mutate(id) { $0.backgroundWork = nil }
+        await runtimeResolver(s.selection.providerID)?.stopBackgroundTasks(sessionID: id)
+    }
+
+    private func forgetBackground(_ id: SessionID) {
+        graceTasks.removeValue(forKey: id)?.cancel()
+        stoppedBackground.remove(id)
+        endingRuns.remove(id)
+        waitingTurns[id] = nil
+    }
+
+    /// Interrompe o turno em andamento ou, sem turno, encerra o que o agente deixou em segundo plano.
     public func cancel(_ id: SessionID) async {
-        guard runTasks[id] != nil, let s = session(id) else { return }
+        guard runTasks[id] != nil, let s = session(id) else { return await stopBackground(id) }
         guard let runID = s.activeRunID, let runtime = runtimeFor(run: id) else {
             pendingCancel.insert(id)
             return
@@ -1489,7 +1671,8 @@ public final class SessionsController {
             if s.refinement?.approval?.messageID == userMessageID { s.refinement?.move(to: .implementing) }
             if let sent = s.messages.first(where: { $0.id == userMessageID }) { s.referencePicks.subtract(sent.contextSnapshot.map(\.id)) }
             s.draft = s.draft.trimmingCharacters(in: .whitespacesAndNewlines) == s.messages.first(where: { $0.id == userMessageID })?.text ? "" : s.draft
-            if let text = s.messages.first(where: { $0.id == userMessageID })?.text { s.promptHistory.append(text) }
+            // A mensagem que esperou um turno do agente é aceita de novo no turno dela.
+            if !wasAccepted, let text = s.messages.first(where: { $0.id == userMessageID })?.text { s.promptHistory.append(text) }
             s.status = .running
         case .textDelta:
             break // Chega por `receiveChunk` e entra na sessão em `publishStream`.
@@ -1651,11 +1834,7 @@ public final class SessionsController {
            session(id)?.queuedMessages.isEmpty == true {
             fetchSuggestion(id, runtime: runtime)
         }
-        runTasks[id] = nil
-        runRuntimes[id] = nil
-        streamingMessage[id] = nil
-        endStream(id)
-        pendingCancel.remove(id)
+        releaseRun(id)
         let holdsQueue = abandonedRuns.remove(id) != nil
         mutate(id) { s in
             if let index = s.messages.firstIndex(where: { $0.id == userMessageID }),
@@ -1681,12 +1860,46 @@ public final class SessionsController {
         }
         if let s = session(id), s.status == .completed {
             onTurnCompleted?(id)
-            let last = s.messages.last { $0.role == .agent }?.text ?? "O agente terminou o turno."
-            onNotice?(SessionNotice(sessionID: id, kind: .completed, title: "\(s.awaitsPlanDecision ? "Plano pronto" : "Concluída"): \(s.title)", body: String(last.prefix(200))))
-            reportDelegationResult(id)
+            if !s.isAwaitingBackground { conclude(id) }
         }
+        if session(id)?.backgroundWork?.tasks.isEmpty == true { waitForResume(id) }
+        if startWaitingTurn(id) { return }
         // A fila só anda depois de um turno concluído; após falha ou interrupção, espera o usuário.
         guard !holdsQueue else { return }
+        advanceQueue(id)
+    }
+
+    private func releaseRun(_ id: SessionID) {
+        runTasks[id] = nil
+        runRuntimes[id] = nil
+        streamingMessage[id] = nil
+        endStream(id)
+        pendingCancel.remove(id)
+        endingRuns.remove(id)
+    }
+
+    /// O runtime entregou este turno à execução do usuário: aqui não aconteceu nada.
+    private func finishEmptyRun(_ id: SessionID) {
+        releaseRun(id)
+        if session(id)?.backgroundWork?.tasks.isEmpty == true { waitForResume(id) }
+        if !startWaitingTurn(id) { advanceQueue(id) }
+    }
+
+    private func startWaitingTurn(_ id: SessionID) -> Bool {
+        guard let next = waitingTurns.removeValue(forKey: id), session(id) != nil else { return false }
+        startAgentTurn(id, runtime: next.runtime, events: next.events)
+        return true
+    }
+
+    /// O trabalho terminou, sem nada em segundo plano: avisa o usuário e a sessão que delegou.
+    private func conclude(_ id: SessionID) {
+        guard let s = session(id) else { return }
+        let last = s.messages.last { $0.role == .agent }?.text ?? "O agente terminou o turno."
+        onNotice?(SessionNotice(sessionID: id, kind: .completed, title: "\(s.awaitsPlanDecision ? "Plano pronto" : "Concluída"): \(s.title)", body: String(last.prefix(200))))
+        reportDelegationResult(id)
+    }
+
+    private func advanceQueue(_ id: SessionID) {
         // Comandos locais (ex.: `/clear`) rodam na hora e a fila segue para o próximo item.
         while let s = session(id), s.status == .completed || s.status == .available, runTasks[id] == nil,
               let next = s.queuedMessages.first {

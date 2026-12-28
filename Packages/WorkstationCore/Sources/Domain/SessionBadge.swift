@@ -71,6 +71,7 @@ extension AgentSession {
             }
             return SessionBadge(kind: goal?.status == .active ? .goal : .working, since: runStartedAt)
         }
+        if isAwaitingBackground { return SessionBadge(kind: .working, since: backgroundWork?.since) }
         // O turno acabou e a pergunta dele ainda espera resposta.
         if !pendingQuestions.isEmpty { return SessionBadge(kind: .input) }
         let hitLimit = goal?.status == .limited || (status == .failed && lastError?.code.contains("limit") == true)

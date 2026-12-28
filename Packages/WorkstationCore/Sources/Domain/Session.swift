@@ -223,6 +223,8 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
     public var delegation: SessionDelegation?
     /// Visão só de leitura (ex.: subagente); não persiste.
     public var isReadOnly = false
+    /// Tarefas em segundo plano do agente; não persiste, porque elas morrem com o app.
+    public var backgroundWork: BackgroundWork?
 
     /// Máximo de atividades guardadas por sessão; as mais antigas saem primeiro.
     public static let activityLimit = 2000

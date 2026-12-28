@@ -114,6 +114,7 @@ public actor GitHubCopilotConnector: WorkstationConnector, AgentRuntimePort, Con
     }
 
     public func cancelTurn(runID: RunID) async { await runtime.cancelTurn(runID: runID) }
+    public func closeSession(sessionID: SessionID) async { await runtime.closeSession(sessionID) }
 
     public func respond(to approval: ApprovalRequest, decision: ApprovalDecision) async {
         await runtime.respond(to: approval, decision: decision)

@@ -5,7 +5,7 @@ extension AppModel {
 
     /// O que o reinício vai interromper, ou `nil` se nada estiver em execução.
     var restartWarning: String? {
-        Self.restartWarning(sessions: sessions.sessionIDs.filter { sessions.projection($0)?.isRunning == true }.count,
+        Self.restartWarning(sessions: sessions.sessionIDs.filter { sessions.projection($0).map { $0.isRunning || $0.info.backgroundWork != nil } == true }.count,
                             commands: shellCommands.runningCount)
     }
 

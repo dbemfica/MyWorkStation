@@ -143,6 +143,31 @@ public final class FakeAgentRuntime: AgentRuntimePort, @unchecked Sendable {
         }
     }
 
+    // MARK: Turnos do próprio agente
+
+    private let signals = AsyncStream<AgentSessionSignal>.makeStream()
+    private var _stoppedBackground: [SessionID] = []
+    public var stoppedBackground: [SessionID] { lock.withLock { _stoppedBackground } }
+
+    public func sessionSignals() -> AsyncStream<AgentSessionSignal> { signals.stream }
+    public func stopBackgroundTasks(sessionID: SessionID) async { lock.withLock { _stoppedBackground.append(sessionID) } }
+
+    /// O agente volta a trabalhar sozinho; os próximos `emit` vão para este turno. Sem `runID`, nada é emitido.
+    public func startOwnTurn(_ id: SessionID, runID: RunID?) {
+        let (stream, continuation) = AsyncThrowingStream<AgentEvent, Error>.makeStream()
+        lock.withLock { self.continuation = continuation }
+        if let runID { continuation.yield(.accepted(runID: runID, providerSessionRef: "ref")) }
+        signals.continuation.yield(.turnStarted(id, events: stream))
+    }
+
+    public func finishOwnTurn() { lock.withLock { continuation }?.finish() }
+
+    public func changeGoal(_ id: SessionID, _ goal: SessionGoal?) { signals.continuation.yield(.goalChanged(id, goal)) }
+
+    public func changeBackgroundTasks(_ id: SessionID, _ tasks: [BackgroundTask]) {
+        signals.continuation.yield(.backgroundTasksChanged(id, tasks))
+    }
+
     public func waitForRequests(_ count: Int) async {
         for _ in 0..<400 where requests.count < count {
             try? await Task.sleep(for: .milliseconds(5))

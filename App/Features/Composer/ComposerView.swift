@@ -234,6 +234,8 @@ struct ComposerView: View {
             } else if session.status.isActive {
                 Text(submitAction == .steer ? "Enter orienta o turno em andamento; ⌘ + Enter põe na fila." :
                         (model.sessions.runtimeCapabilities(session.selection.providerID).steer ? "Enter põe na fila; ⌘ + Enter orienta o turno em andamento." : "Enter põe na fila; a mensagem sai quando o turno terminar."))
+            } else if session.isAwaitingBackground {
+                Text("O agente espera uma tarefa em segundo plano. Você já pode enviar outra mensagem.")
             } else if !session.context.isEmpty {
                 Text("Enter para enviar. \(session.context.count) \(session.context.count == 1 ? "item de contexto será enviado" : "itens de contexto serão enviados") a \(model.agentShortName(session.selection.providerID)).")
             } else {

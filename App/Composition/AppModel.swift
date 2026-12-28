@@ -215,6 +215,9 @@ final class AppModel {
         releaseOrphanPanels()
         sessions.stash = restored?.draftStash ?? DraftStash()
         sessions.onChange = { [weak self] in self?.scheduleSave() }
+        for connector in composition.registry.connectors {
+            if let runtime = connector.port((any AgentRuntimePort).self) { sessions.observe(runtime) }
+        }
         sessions.onRemoved = { [weak self] removed in self?.releasePanels(of: removed) }
         composition.git.notify = { [weak self] in self?.showToast($0, tone: $1) }
         saver.onFailure = { [weak self] in self?.showToast("Não foi possível salvar os dados locais.") }

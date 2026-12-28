@@ -150,6 +150,16 @@ public struct AgentRuntimeCapabilities: Hashable, Sendable {
     public static let none = AgentRuntimeCapabilities()
 }
 
+/// O que o agente faz numa sessão sem um pedido do usuário.
+public enum AgentSessionSignal: Sendable {
+    /// O agente voltou a trabalhar sozinho. Os eventos são os de `startTurn`; um fluxo que fecha vazio é ignorado.
+    case turnStarted(SessionID, events: AsyncThrowingStream<AgentEvent, Error>)
+    /// Lista completa das tarefas em segundo plano, a cada mudança.
+    case backgroundTasksChanged(SessionID, [BackgroundTask])
+    /// O objetivo mudou entre dois turnos; dentro de um turno, chega como `AgentEvent.goalUpdated`.
+    case goalChanged(SessionID, SessionGoal?)
+}
+
 /// Porta do runtime de agentes (Codex, Claude Code…).
 public protocol AgentRuntimePort: Sendable {
     var providerID: ConnectorID { get }
@@ -161,6 +171,11 @@ public protocol AgentRuntimePort: Sendable {
     func accountTokens() async -> [AccountTokenTotal]?
     func availableModels() async throws -> [ModelDescriptor]
     func startTurn(_ request: AgentTurnRequest) -> AsyncThrowingStream<AgentEvent, Error>
+    /// Turnos que o agente inicia sozinho e tarefas em segundo plano, num só fluxo para manter a ordem. Tem um único leitor.
+    /// Um `startTurn` que chega durante um turno do agente recebe o restante dele antes do próprio turno.
+    func sessionSignals() -> AsyncStream<AgentSessionSignal>
+    /// Encerra o que o agente deixou em segundo plano na sessão.
+    func stopBackgroundTasks(sessionID: SessionID) async
     func cancelTurn(runID: RunID) async
     func respond(to approval: ApprovalRequest, decision: ApprovalDecision) async
     /// Entrega a resposta de um `questionRequested` que segura o turno. As outras chegam por `steer` ou `startTurn`.
@@ -193,6 +208,8 @@ public struct TextGenerationRequest: Hashable, Sendable {
 
 extension AgentRuntimePort {
     public var supportsResume: Bool { false }
+    public func sessionSignals() -> AsyncStream<AgentSessionSignal> { AsyncStream { $0.finish() } }
+    public func stopBackgroundTasks(sessionID: SessionID) async {}
     public func respond(to question: QuestionRequest, response: QuestionResponse) async {}
     public var runtimeCapabilities: AgentRuntimeCapabilities { .none }
     public func usageLimits() async -> [UsageLimitWindow]? { nil }

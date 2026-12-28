@@ -31,6 +31,16 @@ struct ACPTextOnly: Sendable {
     var environment: [String: String] = [:]
 }
 
+/// Prazos do processo que continua aberto depois do turno, com tarefa em segundo plano.
+struct ACPBackgroundTiming: Sendable {
+    /// Silêncio que encerra um turno do agente: o ACP v1 não informa o fim dele.
+    var quiet: Duration = .seconds(10)
+    /// Espera pela resposta do agente depois que a última tarefa termina.
+    var resume: Duration = .seconds(60)
+    /// Tempo máximo com uma tarefa aberta e sem mensagens.
+    var limit: Duration = .seconds(3600)
+}
+
 /// O que muda entre as CLIs que falam o Agent Client Protocol (ACP).
 struct ACPProvider: Sendable {
     /// Prefixo dos códigos de erro (`copilot-login`).
@@ -60,13 +70,17 @@ struct ACPProvider: Sendable {
 
     /// Como abrir a CLI sem nenhuma ferramenta, para os textos auxiliares; `nil` se ela não garante isso.
     var textOnly: ACPTextOnly?
+    /// A CLI encerra o turno com comandos em segundo plano e responde depois, no mesmo processo. As que seguram o
+    /// turno até o comando acabar não precisam disto.
+    var answersAfterTurn = false
 
     var providerID: ConnectorID { ConnectorID(String(modelPrefix.dropLast())) }
     /// Seleção que mantém o modelo configurado na própria CLI.
     var defaultModel: String { modelPrefix + "default" }
 }
 
-/// Turnos, aprovações e cancelamento via ACP sobre stdin/stdout, com um processo por turno.
+/// Turnos, aprovações e cancelamento via ACP sobre stdin/stdout. O processo fecha com o turno, a não ser que a CLI
+/// tenha deixado um comando em segundo plano: aí ele espera a resposta do agente ou a próxima mensagem.
 actor ACPRuntime {
     typealias TransportFactory = @Sendable (_ executable: String, _ arguments: [String], _ workingDirectory: String,
                                                 _ environment: [String: String]) throws -> any LineTransport
@@ -74,6 +88,7 @@ actor ACPRuntime {
 
     private struct Turn {
         let client: JSONRPCClient
+        let events: Events
         var sessionRef: String?
         var cancelled = false
         /// Mensagem do agente em andamento, para separar as mensagens de um mesmo turno.
@@ -99,7 +114,42 @@ actor ACPRuntime {
         let options: [JSONValue]
     }
 
+    /// O que define um processo: a próxima mensagem só o reutiliza se tudo for igual.
+    private struct Launch: Equatable {
+        let path: String
+        let arguments: [String]
+        let directory: String
+        let environment: [String: String]
+    }
+
+    /// Processo aberto da CLI, de um turno ou à espera entre turnos.
+    private struct Live {
+        let client: JSONRPCClient
+        let launch: Launch
+        let sessionID: SessionID
+        var sessionRef: String?
+        /// Opções atuais da sessão na CLI.
+        var state: JSONValue = [:]
+        var planningDirectory: String?
+        /// Turno que recebe as mensagens; `nil` entre turnos.
+        var run: RunID?
+        /// O turno foi aberto pelo agente.
+        var isOwnTurn = false
+        var reader: Task<Void, Never>?
+        var hasEnded = false
+        var tasks: [BackgroundTask] = []
+        var observers: [String: ProcessExit.Cancel] = [:]
+        /// Fim da última tarefa, que o agente ainda pode comentar.
+        var lastExit: ContinuousClock.Instant?
+        var lastActivity = ContinuousClock.now
+        var watcher: Task<Void, Never>?
+        var isWaiting: Bool { run == nil || isOwnTurn }
+    }
+
     private let provider: ACPProvider
+    nonisolated let signals = AsyncStream<AgentSessionSignal>.makeStream()
+    private var lives: [UUID: Live] = [:]
+    private var marks: [String: CheckedContinuation<Void, Never>] = [:]
     /// Custo acumulado de cada sessão da CLI no último turno, para obter o do turno seguinte.
     private var sessionCosts: [String: Double] = [:]
     private let transportFactory: TransportFactory
@@ -110,8 +160,14 @@ actor ACPRuntime {
     /// Processos dos textos auxiliares em andamento.
     private var textClients: [UUID: JSONRPCClient] = [:]
 
-    init(_ provider: ACPProvider, transportFactory: @escaping TransportFactory) {
+    private let timing: ACPBackgroundTiming
+    private let watchExit: ProcessExit.Watcher
+
+    init(_ provider: ACPProvider, timing: ACPBackgroundTiming = ACPBackgroundTiming(), watchExit: @escaping ProcessExit.Watcher = ProcessExit.watch,
+         transportFactory: @escaping TransportFactory) {
         self.provider = provider
+        self.timing = timing
+        self.watchExit = watchExit
         self.transportFactory = transportFactory
     }
 
@@ -134,13 +190,15 @@ actor ACPRuntime {
         guard var turn = turns[runID], !turn.cancelled else { return }
         turn.cancelled = true
         turns[runID] = turn
+        if let token = lives.first(where: { $0.value.run == runID && $0.value.isOwnTurn })?.key {
+            // Fora do `session/prompt` não há resposta a esperar: só fechar o processo garante a parada.
+            await cancelPending(runID, client: turn.client)
+            if let ref = turn.sessionRef { try? await turn.client.notify("session/cancel", ["sessionId": .string(ref)]) }
+            await end(token)
+            return
+        }
         // O protocolo exige resposta aos pedidos pendentes antes de o agente encerrar o turno.
-        for pending in (permissions.removeValue(forKey: runID) ?? [:]).values {
-            try? await turn.client.respond(to: pending.requestID, result: Self.cancelledOutcome)
-        }
-        for pending in (forms.removeValue(forKey: runID) ?? [:]).values {
-            try? await turn.client.respond(to: pending.requestID, result: ACPForm.cancelled)
-        }
+        await cancelPending(runID, client: turn.client)
         guard let sessionRef = turn.sessionRef else {
             await turn.client.close()
             return
@@ -152,9 +210,19 @@ actor ACPRuntime {
         }
     }
 
+    private func cancelPending(_ runID: RunID, client: JSONRPCClient) async {
+        for pending in (permissions.removeValue(forKey: runID) ?? [:]).values {
+            try? await client.respond(to: pending.requestID, result: Self.cancelledOutcome)
+        }
+        for pending in (forms.removeValue(forKey: runID) ?? [:]).values {
+            try? await client.respond(to: pending.requestID, result: ACPForm.cancelled)
+        }
+    }
+
     func respond(to approval: ApprovalRequest, decision: ApprovalDecision) async {
         guard let turn = turns[approval.runID], !turn.cancelled,
               let pending = permissions[approval.runID]?.removeValue(forKey: approval.id) else { return }
+        noteActivity(of: approval.runID)
         if decision == .decline, let tool = pending.toolID { turns[approval.runID]?.activity.decline(tool) }
         let kind = decision == .approve ? "allow_once" : "reject_once"
         let option = pending.options.first { $0["kind"]?.string == kind }?["optionId"]?.string
@@ -169,12 +237,15 @@ actor ACPRuntime {
     func respond(to question: QuestionRequest, response: QuestionResponse) async {
         guard let turn = turns[question.runID], !turn.cancelled,
               let pending = forms[question.runID]?.removeValue(forKey: question.id) else { return }
+        noteActivity(of: question.runID)
         try? await turn.client.respond(to: pending.requestID, result: pending.form.result(response))
     }
 
     /// Encerra os processos em andamento (desconexão ou troca de executável).
     func stopAll() async {
         revision += 1
+        // Os turnos do agente terminam aqui; os do usuário, em `run`, que percebe a revisão nova.
+        for token in lives.filter({ $0.value.isWaiting }).keys { await end(token) }
         let activeTurns = turns
         turns = [:]
         permissions = [:]
@@ -209,10 +280,16 @@ actor ACPRuntime {
         }
     }
 
-    private func makeClient(path: String, cwd: String, mode: PermissionMode = .supervised,
-                            environment: [String: String] = [:]) throws -> JSONRPCClient {
-        JSONRPCClient(transport: try transportFactory(path, provider.arguments + (provider.permissions?.arguments[mode] ?? []),
-                                                      cwd, environment))
+    private func makeClient(path: String, cwd: String) throws -> JSONRPCClient {
+        try makeClient(launch(path: path, cwd: cwd, mode: .supervised, environment: [:]))
+    }
+
+    private func makeClient(_ launch: Launch) throws -> JSONRPCClient {
+        JSONRPCClient(transport: try transportFactory(launch.path, launch.arguments, launch.directory, launch.environment))
+    }
+
+    private func launch(path: String, cwd: String, mode: PermissionMode, environment: [String: String]) -> Launch {
+        Launch(path: path, arguments: provider.arguments + (provider.permissions?.arguments[mode] ?? []), directory: cwd, environment: environment)
     }
 
     private func initialize(_ client: JSONRPCClient) async throws -> JSONValue {
@@ -295,6 +372,8 @@ actor ACPRuntime {
                 if option["currentValue"]?.string != model { state = try await Self.set(option, to: model, ref: ref, client: client) }
             } else if state["models"]?["currentModelId"]?.string != model {
                 _ = try await client.request("session/set_model", ["sessionId": .string(ref), "modelId": .string(model)])
+                // A resposta não traz o estado, e o processo pode atender outro turno.
+                state = state.setting("models", to: (state["models"] ?? [:]).setting("currentModelId", to: .string(model)))
             }
         }
 
@@ -305,26 +384,24 @@ actor ACPRuntime {
         return state
     }
 
-    /// Leva a seleção e o modo de permissão do app à sessão.
-    private func configure(_ request: AgentTurnRequest, session: JSONValue, ref: String, client: JSONRPCClient) async throws {
+    /// Leva a seleção e o modo de permissão do app à sessão. Devolve as opções como ficaram.
+    private func configure(_ request: AgentTurnRequest, session: JSONValue, ref: String, client: JSONRPCClient) async throws -> JSONValue {
         var state = try await select(request.selection, session: session, ref: ref, client: client)
         if request.isPlanning {
             // Quando a permissão tem opção própria, ela volta a pedir aprovação antes de planejar.
             if provider.permissions?.category != provider.planning.category {
                 state = try await setPermission(.supervised, state: state, ref: ref, client: client)
             }
-            try await setMode(provider.planning.value, state: state, ref: ref, client: client)
-            return
+            return try await setMode(provider.planning.value, state: state, ref: ref, client: client)
         }
         if let normal = provider.planning.normal,
            Self.option(provider.planning.category, in: state)?["currentValue"]?.string == provider.planning.value {
             state = try await setMode(normal, state: state, ref: ref, client: client)
         }
-        _ = try await setPermission(request.permissionMode, state: state, ref: ref, client: client)
+        return try await setPermission(request.permissionMode, state: state, ref: ref, client: client)
     }
 
     /// Entra no planejamento ou sai dele. Sem a confirmação da CLI, o turno não segue.
-    @discardableResult
     private func setMode(_ value: String, state: JSONValue, ref: String, client: JSONRPCClient) async throws -> JSONValue {
         guard let option = Self.option(provider.planning.category, in: state) else { throw unavailablePlanning }
         guard option["currentValue"]?.string != value else { return state }
@@ -467,18 +544,27 @@ actor ACPRuntime {
             let environment = await provider.environment?(path, cwd, mode, request.isPlanning) ?? [:]
             try Task.checkCancellation()
             guard revision == expectedRevision else { throw CancellationError() }
-            let client = try makeClient(path: path, cwd: cwd, mode: mode, environment: environment)
-            turns[id] = Turn(client: client, planningDirectory: request.isPlanning ? cwd : nil, activity: ACPActivityTracker(runID: id, workingDirectory: cwd))
+            let launch = launch(path: path, cwd: cwd, mode: mode, environment: environment)
+            let (token, isReused) = try await claim(launch, for: request, run: id)
+            guard revision == expectedRevision, let client = lives[token]?.client else {
+                await end(token)
+                throw CancellationError()
+            }
+            turns[id] = Turn(client: client, events: events, planningDirectory: request.isPlanning ? cwd : nil,
+                             activity: ACPActivityTracker(runID: id, workingDirectory: cwd))
             do {
                 // Os comandos podem chegar antes de o turno ser aceito, enquanto a sessão é configurada.
                 let announcements = await client.messages()
                 let commandReader = Task { for await message in announcements { noteCommands(message, runID: id, events: events) } }
                 defer { commandReader.cancel() }
-                let info = try await initialize(client)
+                let info = isReused ? [:] : try await initialize(client)
                 var params: [String: JSONValue] = ["cwd": .string(cwd), "mcpServers": []]
                 let session: JSONValue
                 let ref: String
-                if let savedRef = request.providerSessionRef {
+                if isReused, let live = lives[token], let liveRef = live.sessionRef {
+                    ref = liveRef
+                    session = live.state
+                } else if let savedRef = request.providerSessionRef {
                     guard info["agentCapabilities"]?["loadSession"]?.bool == true else { throw invalidSession }
                     ref = savedRef
                     params["sessionId"] = .string(ref)
@@ -495,19 +581,25 @@ actor ACPRuntime {
                     ref = newRef
                     sessionCosts[ref] = 0
                 }
-                try await configure(request, session: session, ref: ref, client: client)
+                let state = try await configure(request, session: session, ref: ref, client: client)
                 // A inscrição vem depois do `session/load`, que repete o histórico antes de responder.
-                let messages = await client.messages()
+                let messages = isReused ? nil : await client.messages()
                 try Task.checkCancellation()
                 guard var turn = turns[id], !turn.cancelled else { throw CancellationError() }
                 turn.sessionRef = ref
                 turns[id] = turn
+                lives[token]?.sessionRef = ref
+                lives[token]?.state = state
                 events.yield(.accepted(runID: id, providerSessionRef: ref))
                 if let names = turn.announced[ref] { publishCommands(names, runID: id, events: events) }
 
-                let reader = Task {
-                    for await message in messages { await handle(message, runID: id, events: events) }
+                if let messages {
+                    lives[token]?.reader = Task {
+                        for await message in messages { await receive(message, token: token) }
+                        await readerEnded(token)
+                    }
                 }
+                let reader = lives[token]?.reader
                 let prompt = Self.prompt(request)
                 let result: Result<JSONValue, any Error>
                 do {
@@ -515,8 +607,17 @@ actor ACPRuntime {
                 } catch {
                     result = .failure(error)
                 }
-                await client.close()
-                await reader.value
+                // Só depois de ler tudo se sabe se ficou alguma tarefa.
+                if provider.answersAfterTurn { await drain(client) }
+                let isKept = (try? result.get()) != nil && turns[id]?.cancelled == false && !Task.isCancelled
+                    && revision == expectedRevision && expectsAnswer(token)
+                if isKept {
+                    commandReader.cancel()
+                } else {
+                    await client.close()
+                    await reader?.value
+                    await end(token)
+                }
                 await commandReader.value
                 for event in turns[id]?.activity.closeThought() ?? [] { events.yield(event) }
                 if case .success(let response) = result {
@@ -537,8 +638,10 @@ actor ACPRuntime {
                             message: "O \(provider.name) encerrou a resposta (\(reason ?? "motivo desconhecido")).")))
                     }
                 }
+                if isKept { release(token) }
             } catch {
                 await client.close()
+                await end(token)
                 throw error
             }
         } catch {
@@ -547,7 +650,219 @@ actor ACPRuntime {
         }
     }
 
+    // MARK: Processo entre turnos
+
+    /// Processo do turno: o que já espera pela sessão, se for igual ao pedido, ou um novo.
+    private func claim(_ launch: Launch, for request: AgentTurnRequest, run id: RunID) async throws -> (token: UUID, isReused: Bool) {
+        let planning = request.isPlanning ? launch.directory : nil
+        if let (token, live) = lives.first(where: { $0.value.sessionID == request.sessionID && $0.value.isWaiting }) {
+            if live.launch == launch, !live.hasEnded, let ref = live.sessionRef, ref == request.providerSessionRef {
+                live.watcher?.cancel()
+                // A mensagem recebe o restante da resposta que o agente tinha começado.
+                let pending = live.isOwnTurn ? live.run : nil
+                if let pending { finishOwnTurn(token, with: .completed) }
+                lives[token]?.run = id
+                lives[token]?.planningDirectory = planning
+                if let pending { await cancelPending(pending, client: live.client) }
+                return (token, true)
+            }
+            await end(token)
+        }
+        let token = UUID()
+        lives[token] = Live(client: try makeClient(launch), launch: launch, sessionID: request.sessionID, planningDirectory: planning, run: id)
+        return (token, false)
+    }
+
+    /// O agente ainda pode responder: há tarefa aberta ou uma que acabou agora, durante o turno.
+    private func expectsAnswer(_ token: UUID) -> Bool {
+        guard provider.answersAfterTurn, let live = lives[token], !live.hasEnded else { return false }
+        return !live.tasks.isEmpty || live.lastExit.map { .now < $0 + timing.resume } == true
+    }
+
+    /// O turno do usuário acabou e o processo continua aberto.
+    private func release(_ token: UUID) {
+        guard lives[token] != nil else { return }
+        lives[token]?.run = nil
+        lives[token]?.lastActivity = .now
+        if lives[token]?.hasEnded == true { Task { await end(token) } } else { watch(token) }
+    }
+
+    /// Fecha o processo e, com ele, as tarefas. Um turno do agente em andamento termina com `event`.
+    private func end(_ token: UUID, with event: AgentEvent = .cancelled) async {
+        guard let live = lives[token] else { return }
+        if live.isOwnTurn, let run = live.run {
+            finishOwnTurn(token, with: event)
+            permissions[run] = nil
+            forms[run] = nil
+        }
+        lives[token] = nil
+        live.watcher?.cancel()
+        for cancel in live.observers.values { cancel() }
+        if !live.tasks.isEmpty { signals.continuation.yield(.backgroundTasksChanged(live.sessionID, [])) }
+        await live.client.close()
+    }
+
+    /// Encerra o que a CLI deixou em segundo plano na sessão.
+    func stopBackgroundTasks(sessionID: SessionID) async {
+        for token in lives.filter({ $0.value.sessionID == sessionID && $0.value.isWaiting }).keys { await end(token) }
+    }
+
+    /// Encerra o processo da sessão, mesmo com turno em andamento.
+    func closeSession(_ sessionID: SessionID) async {
+        for (token, live) in lives where live.sessionID == sessionID {
+            if let run = live.run { turns[run]?.cancelled = true }
+            await end(token)
+        }
+    }
+
+    private func readerEnded(_ token: UUID) async {
+        lives[token]?.hasEnded = true
+        // Com um turno do usuário, quem trata a queda é `run`.
+        if lives[token]?.isWaiting == true { await end(token, with: .failed(normalize(JSONRPCError.closed))) }
+    }
+
+    /// Espera o tratamento de tudo o que já chegou, sem fechar o processo.
+    private func drain(_ client: JSONRPCClient) async {
+        let id = UUID().uuidString
+        await withCheckedContinuation { continuation in
+            marks[id] = continuation
+            Task { if await !client.mark(id) { marks.removeValue(forKey: id)?.resume() } }
+        }
+    }
+
+    private func noteActivity(of run: RunID) {
+        if let token = lives.first(where: { $0.value.run == run })?.key { lives[token]?.lastActivity = .now }
+    }
+
+    /// Acompanha os prazos do processo que espera.
+    private func watch(_ token: UUID) {
+        lives[token]?.watcher?.cancel()
+        lives[token]?.watcher = Task { [weak self] in
+            while let wait = await self?.nextCheck(token) {
+                do { try await Task.sleep(for: wait) } catch { return }
+            }
+        }
+    }
+
+    private func nextCheck(_ token: UUID) async -> Duration? {
+        guard !Task.isCancelled, let live = lives[token], live.isWaiting else { return nil }
+        let isBusy = live.run.map { turns[$0]?.activity.isBusy == true } ?? false
+        if let run = live.run, permissions[run]?.isEmpty == false || forms[run]?.isEmpty == false { return timing.quiet }
+        let limit = live.run != nil ? (isBusy ? timing.limit : timing.quiet) : (live.tasks.isEmpty ? timing.resume : timing.limit)
+        let left = ContinuousClock.now.duration(to: live.lastActivity + limit)
+        if left > .zero { return isBusy ? min(left, timing.quiet) : left }
+        guard live.run != nil else {
+            await end(token)
+            return nil
+        }
+        finishOwnTurn(token, with: .completed)
+        watch(token)
+        return nil
+    }
+
+    // MARK: Turno do agente
+
+    private func openOwnTurn(_ token: UUID) -> RunID? {
+        guard let live = lives[token], let ref = live.sessionRef else { return nil }
+        let id = RunID(UUID().uuidString)
+        let (stream, events) = AsyncThrowingStream<AgentEvent, Error>.makeStream()
+        events.onTermination = { @Sendable [weak self] reason in
+            guard case .cancelled = reason else { return }
+            Task { await self?.cancelTurn(runID: id) }
+        }
+        turns[id] = Turn(client: live.client, events: events, sessionRef: ref, planningDirectory: live.planningDirectory,
+                         activity: ACPActivityTracker(runID: id, workingDirectory: live.launch.directory))
+        lives[token]?.run = id
+        lives[token]?.isOwnTurn = true
+        signals.continuation.yield(.turnStarted(live.sessionID, events: stream))
+        events.yield(.accepted(runID: id, providerSessionRef: ref))
+        watch(token)
+        return id
+    }
+
+    private func finishOwnTurn(_ token: UUID, with event: AgentEvent) {
+        guard let live = lives[token], live.isOwnTurn, let id = live.run else { return }
+        lives[token]?.run = nil
+        lives[token]?.isOwnTurn = false
+        lives[token]?.lastActivity = .now
+        guard var turn = turns.removeValue(forKey: id) else { return }
+        for event in turn.activity.closeThought() { turn.events.yield(event) }
+        if let ref = turn.sessionRef {
+            if let usage = turn.usage.finish([:], previousCost: sessionCosts[ref]) { turn.events.yield(.usageUpdated(usage)) }
+            if let cost = turn.usage.sessionCost { sessionCosts[ref] = cost }
+        }
+        turn.events.yield(event)
+        turn.events.finish()
+    }
+
+    /// Só conteúdo novo abre um turno: avisos de estado chegam a qualquer momento.
+    private static func opensTurn(_ message: ServerMessage) -> Bool {
+        switch message {
+        case let .notification("session/update", params):
+            let update = params["update"]
+            return switch update?["sessionUpdate"]?.string {
+            case "agent_message_chunk", "agent_thought_chunk": update?["content"]?["text"]?.string?.isEmpty == false
+            case "tool_call", "plan": true
+            default: false
+            }
+        case .request(_, "session/request_permission", _), .request(_, "elicitation/create", _): return true
+        default: return false
+        }
+    }
+
+    // MARK: Tarefas em segundo plano
+
+    /// O OpenCode conclui a ação do comando em segundo plano com o processo dele ainda rodando.
+    private func noteTask(_ update: JSONValue, token: UUID, activity: ACPActivityTracker?) {
+        guard provider.answersAfterTurn, update["status"]?.string == "completed", let live = lives[token], let output = update["rawOutput"]?["metadata"],
+              output["status"]?.string == "running", let number = output["pid"]?.number, let pid = Int32(exactly: number), pid > 1 else { return }
+        let id = output["shellID"]?.string ?? "pid-\(pid)"
+        guard live.observers[id] == nil else { return }
+        let title = activity?.known(update)["rawInput"]?["command"]?.string ?? "Comando em segundo plano"
+        lives[token]?.tasks.append(BackgroundTask(id: id, title: DiagnosticRedactor.redact(title), startedAt: Date()))
+        lives[token]?.observers[id] = watchExit(pid) { [weak self] in Task { await self?.taskEnded(id, token: token) } }
+        signals.continuation.yield(.backgroundTasksChanged(live.sessionID, lives[token]?.tasks ?? []))
+    }
+
+    private func taskEnded(_ id: String, token: UUID) {
+        guard let live = lives[token], live.tasks.contains(where: { $0.id == id }) else { return }
+        lives[token]?.tasks.removeAll { $0.id == id }
+        lives[token]?.lastExit = .now
+        lives[token]?.lastActivity = .now
+        signals.continuation.yield(.backgroundTasksChanged(live.sessionID, lives[token]?.tasks ?? []))
+        if live.isWaiting { watch(token) }
+    }
+
     // MARK: Mensagens da CLI
+
+    /// Leva cada mensagem do processo ao turno em andamento; entre turnos, abre um do agente.
+    private func receive(_ message: ServerMessage, token: UUID) async {
+        if case let .notification(JSONRPCClient.markMethod, id) = message {
+            if let id = id.string { marks.removeValue(forKey: id)?.resume() }
+            return
+        }
+        guard let live = lives[token] else { return }
+        let update: JSONValue? = if case let .notification("session/update", params) = message, params["sessionId"]?.string == live.sessionRef {
+            params["update"]
+        } else { nil }
+        lives[token]?.lastActivity = .now
+        if let options = update?["configOptions"] { lives[token]?.state = live.state.setting("configOptions", to: options) }
+        if let update { noteTask(update, token: token, activity: live.run.flatMap { turns[$0]?.activity }) }
+        if live.isOwnTurn, update?["sessionUpdate"]?.string == "state_update", update?["state"]?.string == "idle" {
+            finishOwnTurn(token, with: .completed)
+            watch(token)
+            return
+        }
+        // Outra sessão, como a de um subagente, não abre turno nesta.
+        let isOther = if case let .notification(_, params) = message { params["sessionId"]?.string != live.sessionRef } else { false }
+        guard let run = live.run ?? (Self.opensTurn(message) && !isOther ? openOwnTurn(token) : nil), let events = turns[run]?.events else {
+            if case let .request(id, _, _) = message {
+                try? await live.client.respond(to: id, error: JSONRPCError(code: -32601, message: "Método não suportado."))
+            }
+            return
+        }
+        await handle(message, runID: run, events: events)
+    }
 
     private func handle(_ message: ServerMessage, runID: RunID, events: Events) async {
         guard let turn = turns[runID], !turn.cancelled else { return }
@@ -744,5 +1059,14 @@ actor ACPRuntime {
 
     private nonisolated var invalidSession: NormalizedError {
         NormalizedError(code: "\(provider.code)-session", message: "O \(provider.name) não conseguiu abrir a sessão.")
+    }
+}
+
+private extension JSONValue {
+    /// Cópia do objeto com o campo trocado.
+    func setting(_ key: String, to value: JSONValue) -> JSONValue {
+        var fields = objectValues ?? [:]
+        fields[key] = value
+        return .object(fields)
     }
 }

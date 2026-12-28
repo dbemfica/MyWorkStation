@@ -57,6 +57,15 @@ public actor JSONRPCClient {
         return stream
     }
 
+    static let markMethod = "$/marca"
+
+    /// Põe uma marca no fluxo: quem a lê já tratou tudo o que chegou antes. Devolve `false` com o canal fechado.
+    func mark(_ id: String) -> Bool {
+        guard !isClosed else { return false }
+        for (_, s) in subscribers { s.yield(.notification(method: Self.markMethod, params: .string(id))) }
+        return true
+    }
+
     private func unsubscribe(_ id: UUID) { subscribers[id] = nil }
 
     public func request(_ method: String, _ params: JSONValue = .object([:]), timeout: Double = 30) async throws -> JSONValue {

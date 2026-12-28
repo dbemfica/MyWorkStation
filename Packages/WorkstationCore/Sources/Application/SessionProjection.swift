@@ -73,7 +73,7 @@ public final class SessionProjection: Identifiable {
             questions = session.pendingQuestions
             planDecision = session.awaitsPlanDecision && !session.isRefining ? session.planProposal?.messageID : nil
             let lastRunID = session.messages.last { $0.runID != nil }?.runID ?? session.activities.last?.runID
-            let isFinished = session.status == .completed && session.pendingQuestions.isEmpty
+            let isFinished = session.status == .completed && session.pendingQuestions.isEmpty && session.backgroundWork == nil
             plan = session.plan.flatMap { plan in
                 guard !plan.steps.isEmpty, plan.runID == nil || plan.runID == session.activeRunID || plan.runID == lastRunID else { return nil }
                 return isFinished ? plan.closingLastStep : plan
