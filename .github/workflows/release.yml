@@ -1,10 +1,9 @@
 name: Versão (DMG)
 
-# Uma tag v* gera o DMG e um rascunho em Releases. A execução manual só gera o artefato.
+# Alternativa ao Mac: scripts/release.sh --actions aciona este fluxo numa tag v* e recebe um rascunho em Releases.
+# Numa branch, só gera o artefato. A tag não o aciona sozinha, para não repetir a versão gerada no Mac.
 # Os testes e as verificações do repositório não rodam aqui: ficam nos workflows de PR e de segurança.
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:

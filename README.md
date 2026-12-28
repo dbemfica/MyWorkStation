@@ -45,13 +45,20 @@ scripts/release.sh
 ```
 
 1. O script sugere a próxima versão a partir da última tag e mostra a descrição da release, que você pode editar.
-2. Depois da sua confirmação, ele atualiza `CFBundleShortVersionString` e `CFBundleVersion`, faz o commit, cria a tag e envia tudo ao GitHub.
-3. A tag aciona o fluxo [release.yml](.github/workflows/release.yml), que compila, gera o DMG e o `appcast.xml` e cria um **rascunho** em Releases, sem rodar os testes. Eles rodam nos PRs; se algo entrou na `main` sem PR, rode `scripts/test.sh` antes. O script espera e aplica a descrição aprovada.
-4. Baixe o DMG do rascunho, teste e confirme a publicação. O app só encontra a versão depois disso, e ela precisa estar marcada como a mais recente (**Latest**).
+2. Depois da sua confirmação, ele atualiza `CFBundleShortVersionString` e `CFBundleVersion`, faz o commit e cria a tag.
+3. O DMG e o `appcast.xml` são gerados neste Mac, a partir do commit da tag. Se algo falhar, o commit e a tag são desfeitos e nada vai para o GitHub. O macOS pode pedir acesso à chave do Sparkle: escolha **Permitir**. Com **Sempre Permitir**, outros processos poderiam lê-la sem aviso.
+4. O script envia a `main` e a tag e cria um **rascunho** em Releases com os arquivos.
+5. Baixe o DMG do rascunho, teste e confirme a publicação. O app só encontra a versão depois disso, e ela precisa estar marcada como a mais recente (**Latest**).
 
-Use `scripts/release.sh --dry-run` para só ver a versão e a descrição. Se interromper a espera, retome com `scripts/release.sh --finish v<versão>`.
+Os testes não rodam nesse processo. Eles rodam nos PRs; se algo entrou na `main` sem PR, rode `scripts/test.sh` antes.
 
-Para ensaiar sem criar uma versão, execute o fluxo manualmente em **Actions**: o DMG fica como artefato da execução. No Mac, use `scripts/build-release.sh` e depois `scripts/package-dmg.sh`.
+| Comando | Uso |
+| --- | --- |
+| `scripts/release.sh --dry-run` | Só mostra a versão e a descrição |
+| `scripts/release.sh --finish v<versão>` | Retoma uma tag já enviada: usa o rascunho completo, se houver, ou gera os arquivos neste Mac |
+| `scripts/release.sh --actions` | Gera o DMG no GitHub Actions, pelo fluxo [release.yml](.github/workflows/release.yml). Combina com `--finish` |
+
+Para ensaiar sem criar uma versão, use `scripts/build-release.sh` e depois `scripts/package-dmg.sh`. No GitHub, execute o fluxo manualmente em **Actions**: o DMG fica como artefato da execução.
 
 ### Chave das atualizações
 
@@ -59,13 +66,15 @@ O app só instala atualizações assinadas com a chave do projeto. Configure uma
 
 1. Rode `build/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys`. A chave privada fica no seu Keychain, e o comando mostra a chave pública.
 2. Copie a chave pública para `SUPublicEDKey`, em `project.yml`, e rode `xcodegen generate`.
-3. Exporte a chave privada com a opção `-x` para um arquivo fora do repositório, cadastre o conteúdo no segredo `SPARKLE_PRIVATE_KEY` do GitHub Actions, guarde uma cópia num gerenciador de senhas e apague o arquivo.
+3. Exporte a chave privada com a opção `-x` para um arquivo fora do repositório, guarde uma cópia num gerenciador de senhas e apague o arquivo. Para usar `--actions`, cadastre antes o conteúdo no segredo `SPARKLE_PRIVATE_KEY` do GitHub Actions.
 
 Não perca essa chave: sem ela e sem um certificado Developer ID, os apps já instalados não aceitam mais atualizações.
 
 ### Assinar e notarizar
 
-Sem os segredos abaixo, o DMG sai com assinatura ad hoc. O macOS bloqueia a primeira abertura e volta a pedir acesso ao Keychain a cada versão. Com o Apple Developer Program, cadastre os cinco em **Settings → Secrets and variables → Actions**:
+Sem um certificado, o DMG sai com assinatura ad hoc. O macOS bloqueia a primeira abertura e volta a pedir acesso ao Keychain a cada versão. Com o Apple Developer Program, informe ao `scripts/release.sh` as variáveis `SIGN_IDENTITY`, `NOTARY_KEY_PATH`, `NOTARY_KEY_ID` e `NOTARY_ISSUER_ID`, descritas em `scripts/package-dmg.sh`. O certificado fica no Keychain do Mac, e o arquivo `.p8`, fora do repositório.
+
+Para `--actions`, cadastre os cinco segredos em **Settings → Secrets and variables → Actions**:
 
 | Segredo | Conteúdo |
 | --- | --- |

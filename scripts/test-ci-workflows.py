@@ -21,11 +21,11 @@ class CIWorkflowTests(unittest.TestCase):
         self.assertIn("runs-on: xcode-27", workflow)
         self.assertRegex(workflow, r"- run: scripts/test\.sh\n\s+timeout-minutes: \d+")
 
-    def test_release_runs_without_tests_only_on_tag_or_manual_dispatch(self):
+    def test_release_runs_without_tests_only_on_manual_dispatch(self):
         workflow = (ROOT / "release.yml").read_text()
         triggers = re.search(r"^on:\n((?: +[^\n]+\n)+)", workflow, re.M)
         self.assertIsNotNone(triggers)
-        self.assertEqual(triggers[1], "  push:\n    tags: ['v*']\n  workflow_dispatch:\n")
+        self.assertEqual(triggers[1], "  workflow_dispatch:\n")
         self.assertNotRegex(workflow, r"scripts/test[-.]")
         self.assertNotIn("gitleaks", workflow)
         self.assertLess(
