@@ -37,6 +37,7 @@ struct ConversationView: View {
             .frame(maxWidth: Size.conversationMaxWidth + margin * 2)
             .frame(maxWidth: .infinity)
             .background(ConversationBackdrop())
+            .modifier(AttachmentDropArea { attach($0, to: session.id) })
             .id(session.id)
             .sheet(isPresented: Binding(get: { model.isStashPresented }, set: { model.isStashPresented = $0 })) {
                 StashListView(sessionID: session.id)
@@ -49,6 +50,15 @@ struct ConversationView: View {
             .padding(padding)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private func attach(_ item: ComposerPaste, to id: SessionID) {
+        switch item {
+        case .files(let urls): model.attach(urls, to: id)
+        case .image(let data): model.attachImage(data, to: id)
+        case .largeText(let text): model.attachPastedText(text, to: id)
+        }
+        model.focusComposerToken += 1
     }
 }
 
