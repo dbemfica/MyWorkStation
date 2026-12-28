@@ -81,6 +81,47 @@ struct GitScreenE2ETests {
         }
     }
 
+    // É e2e porque depende do editor montado na lista, do foco nele e do ⌘S chegar ao botão da tela.
+    @Test("apagar linhas no lado direito e salvar com ⌘S grava o arquivo e atualiza a tela")
+    func editTheRightSide() async throws {
+        let path = "App/Features/Git/GitController.swift"
+        let sample = SampleGit(files: Self.clean)
+        try await open(sample) { app, git in
+            try await app.press(path)
+            let content = try #require(app.window.contentView)
+            let block = try await app.wait("editor do bloco") { HeadlessApp.view(GitSplitHunkView.self, in: content) }
+            #expect(app.window.makeFirstResponder(block.new))
+            try await app.waitUntil("altura do bloco") { block.frame.height == block.tops.last }
+            let before = block.frame.height
+            let removed = "    private(set) var diffLayout: DiffLayout = .sideBySide\n    private(set) var showBlame = false\n"
+            BodyCounter.counts = [:]
+            defer { BodyCounter.counts = nil }
+            block.new.insertText("", replacementRange: (block.new.string as NSString).range(of: removed))
+            _ = try await app.wait("botão Salvar") { app.button("Salvar") }
+            #expect(app.button("Preparar bloco") == nil)
+            try await app.waitUntil("bloco encolheu") { block.frame.height == block.tops.last && block.frame.height < before }
+            #expect(app.window.firstResponder === block.new)
+            // Só a primeira tecla muda a tela; as outras ficam no editor.
+            let refreshes = BodyCounter.counts?["GitDiffTable", default: 0]
+            for letter in "xyz" {
+                block.new.insertText(String(letter), replacementRange: block.new.selectedRange())
+                app.window.contentView?.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(BodyCounter.counts?["GitDiffTable", default: 0] == refreshes)
+            for _ in 0..<3 { block.new.deleteBackward(nil) }
+
+            let save = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                                     windowNumber: app.window.windowNumber, context: nil, characters: "s",
+                                                     charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1))
+            #expect(app.window.performKeyEquivalent(with: save))
+            try await app.waitUntil("arquivo gravado") { sample.state.withLock { $0.working[path] } != nil }
+            #expect(sample.state.withLock { $0.working[path] } == SampleGit.diffWorking.replacingOccurrences(of: removed, with: ""))
+            _ = try await app.wait("ações de volta") { app.button("Preparar bloco") }
+            #expect(app.button("Salvar") == nil)
+        }
+    }
+
     // É e2e porque depende dos botões de cada painel e do editor do resultado estarem ligados à mesma resolução.
     @Test("resolver o conflito pelos painéis, com um trecho escrito à mão, grava e prepara o arquivo")
     func resolvesConflict() async throws {

@@ -67,7 +67,7 @@ struct GitDiffView: View {
                             case .header(let hunk):
                                 Text(document.hunks[hunk].title).foregroundStyle(.secondary).padding(.vertical, Size.space2)
                             case .line(let hunk, let offset): line(document.hunks[hunk].lines[offset])
-                            case .pair: EmptyView()
+                            case .pair, .editor: EmptyView()
                             }
                         }
                     }

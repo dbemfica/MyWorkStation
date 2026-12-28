@@ -14,7 +14,7 @@ struct GitEditor: View {
     private var git: GitController { model.git }
     private var screen: GitScreenModel { model.git.screen }
 
-    private struct DiffRequest: Equatable { let item: GitTabs.Item.ID; let patch: String? }
+    private struct DiffRequest: Equatable { let item: GitTabs.Item.ID; let patch: String?; let isSaved: Bool }
     private struct BlameRequest: Equatable { let item: GitTabs.Item.ID; let patch: String?; let isOn: Bool }
 
     private var change: GitChange? { if case .change(let change) = item { change } else { nil } }
@@ -24,7 +24,17 @@ struct GitEditor: View {
         case .revision(let revision): revision.file?.path ?? ""
         }
     }
-    private var document: GitDiffDocument? { prepared?.item == item.id ? prepared?.document : nil }
+    private var session: GitDiffEditSession? { change.flatMap { git.editSession($0, at: root) } }
+    private var isDirty: Bool { session?.isDirty == true }
+    /// Com edição pendente, vale o diff em que ela começou, até o novo ficar pronto.
+    private var document: GitDiffDocument? {
+        if allowsEditing, let session, session.isDirty { return session.document }
+        return prepared?.item == item.id ? prepared?.document : nil
+    }
+    private var allowsEditing: Bool {
+        guard let change, change.group == .pending, change.code != "D", change.code != "T" else { return false }
+        return isSplit && !screen.ignoresWhitespace
+    }
     private var allowsBlame: Bool { change.map { $0.group != .conflict } ?? false }
     private var showsBlame: Bool { screen.showsBlame && allowsBlame }
     private var fitsSplit: Bool { width >= 560 }
@@ -38,16 +48,20 @@ struct GitEditor: View {
             Divider().overlay(Palette.separator)
             if let blameFailure, showsBlame { InlineNotice(tone: .error, title: blameFailure).padding(Size.space3) }
             // Clicar no diff devolve o teclado a ele, por exemplo depois de escrever a mensagem.
-            content.simultaneousGesture(TapGesture().onEnded { screen.focusRequest += 1 })
+            content.simultaneousGesture(TapGesture().onEnded {
+                // O editor do lado direito fica com o teclado de quem clicou nele.
+                if !(NSApp.keyWindow?.firstResponder is GitDiffTextView) { screen.focusRequest += 1 }
+            })
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background { GitKeyCatcher(request: screen.focusRequest) { handle($0) }.accessibilityHidden(true) }
-        .task(id: DiffRequest(item: item.id, patch: git.diff)) {
+        .task(id: DiffRequest(item: item.id, patch: git.diff, isSaved: session?.phase == .saved)) {
             guard let patch = git.diff else { return }
             let id = item.id
             let document = await GitDiffDocument.prepare(patch, path: path)
             guard !Task.isCancelled else { return }
             prepared = (id, document)
+            if let change { git.finishSavedEdit(change, at: root) }
             if screen.currentHunk >= document.hunks.count { screen.currentHunk = max(0, document.hunks.count - 1) }
         }
         .task(id: BlameRequest(item: item.id, patch: git.diff, isOn: showsBlame)) { await loadBlame() }
@@ -151,6 +165,16 @@ struct GitEditor: View {
             case .conflict: EmptyView()
             case .staged:
                 Button("Retirar") { Task { await git.changePreparation([change], group: .staged, at: root) } }.clickableCursor().buttonStyle(GitSmallButtonStyle())
+            case .pending where isDirty:
+                Button("Descartar edição") { git.discardEdit(change, at: root) }
+                    .clickableCursor()
+                    .buttonStyle(GitSmallButtonStyle(color: Palette.error))
+                    .help("Volta ao texto que está no arquivo")
+                Button("Salvar") { Task { await git.saveEdit(change, at: root) } }
+                    .clickableCursor()
+                    .buttonStyle(GitSmallButtonStyle(color: Palette.accent))
+                    .keyboardShortcut("s", modifiers: .command)
+                    .help("Gravar no arquivo local (⌘S)")
             case .pending:
                 Button("Descartar…") { screen.confirmation = GitConfirmation(root: root, kind: .discard([change])) }
                     .clickableCursor()
@@ -225,7 +249,7 @@ struct GitEditor: View {
                 }
             } else {
                 GitDiffTable(document: document, isSplit: isSplit, sides: sides,
-                             blame: showsBlame && blame?.item == item.id ? blame?.value : nil, actions: actions(document))
+                             blame: showsBlame && blame?.item == item.id ? blame?.value : nil, actions: actions(document), editing: editing(document))
             }
         } else if git.error == nil {
             ProgressView("Carregando diferenças").controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -243,10 +267,20 @@ struct GitEditor: View {
         }
     }
 
+    private func editing(_ document: GitDiffDocument) -> GitDiffTable.Editing? {
+        guard allowsEditing, let change else { return nil }
+        let git = git, root = root, screen = screen
+        return GitDiffTable.Editing(
+            isEnabled: !git.busy.contains(root) && session?.phase != .saved, revision: git.editRevision,
+            text: { git.editSession(change, at: root)?.texts[$0] ?? document.hunks[$0].source.newText },
+            change: { git.edit(change, hunk: $0, text: $1, of: document, at: root) },
+            onLetter: handle, onEscape: { screen.focusRequest += 1 })
+    }
+
     /// O Git só aplica trechos de um arquivo modificado; novo, excluído ou renomeado usa a ação do arquivo inteiro.
     private func actions(_ document: GitDiffDocument) -> GitDiffTable.Actions? {
         guard let change, change.code == "M", change.group != .conflict, change.originalPath == nil,
-              !screen.ignoresWhitespace, !git.busy.contains(root) else { return nil }
+              !isDirty, !screen.ignoresWhitespace, !git.busy.contains(root) else { return nil }
         let patch = document.patch
         let revert: (Int, Set<Int>) -> Void = { index, lines in
             screen.confirmation = GitConfirmation(root: root, kind: .revertHunk(index, lines: lines, patch: patch, change: change))

@@ -35,6 +35,10 @@ final class GitController {
     private var tabs: [String: GitTabs] = [:]
     /// Resoluções em andamento, por repositório e caminho. Saem quando o conflito acaba.
     private var merges: [String: [String: GitMergeSession]] = [:]
+    /// Edições do diff ainda não gravadas, por repositório e caminho.
+    private var edits: [String: [String: GitDiffEditSession]] = [:]
+    /// Cresce ao descartar uma edição, para o editor voltar ao texto do arquivo.
+    private(set) var editRevision = 0
     private var drafts: [String: String] = [:]
     private var workspace = ""
     private var refreshID = UUID()
@@ -230,6 +234,7 @@ final class GitController {
                     let conflicts = Set(status.changes.filter { $0.group == .conflict }.map(\.path))
                     if open.keys.contains(where: { !conflicts.contains($0) }) { merges[root] = open.filter { conflicts.contains($0.key) } }
                 }
+                dropVanishedEdits(at: root, status: status)
                 // Só avisa as telas quando algo mudou: a consulta se repete a cada poucos segundos.
                 if statuses[root] != status { statuses[root] = status }
             } catch {
@@ -275,13 +280,18 @@ final class GitController {
     /// Abre a aba, ou volta para ela, e leva o teclado para o diff.
     func show(_ item: GitTabs.Item, at root: String) async {
         if tabs[root]?.selected?.id != item.id || repository != root { invalidateDiff() }
-        tabs[root, default: GitTabs()].open(item)
+        let edited = (tabs[root]?.items ?? []).filter { hasEdit($0, at: root) }.map(\.id)
+        tabs[root, default: GitTabs()].open(item, keeping: Set(edited))
         screen.currentHunk = 0
         screen.focusRequest += 1
         await focus(root)
     }
 
     func close(_ item: GitTabs.Item, at root: String) async {
+        if case .change(let change) = item, hasEdit(item, at: root) {
+            screen.confirmation = GitConfirmation(root: root, kind: .closeEdited(change))
+            return
+        }
         let selected = tabs[root]?.selected?.id
         tabs[root]?.close(item)
         guard root == repository, tabs[root]?.selected?.id != selected else { return }
@@ -297,7 +307,70 @@ final class GitController {
         await loadDiff()
     }
 
+    // MARK: - Edição do diff
+
+    func editSession(_ change: GitChange, at root: String) -> GitDiffEditSession? {
+        change.group == .pending ? edits[root]?[change.path] : nil
+    }
+
+    func hasEdit(_ item: GitTabs.Item, at root: String) -> Bool {
+        if case .change(let change) = item { editSession(change, at: root)?.isDirty == true } else { false }
+    }
+
+    func edit(_ change: GitChange, hunk: Int, text: String, of document: GitDiffDocument, at root: String) {
+        guard change.group == .pending else { return }
+        if let session = edits[root]?[change.path], session.isDirty || session.document.patch == document.patch {
+            return session.edit(hunk, text: text)
+        }
+        let session = GitDiffEditSession(document: document)
+        session.edit(hunk, text: text)
+        if session.isDirty { edits[root, default: [:]][change.path] = session }
+    }
+
+    /// Grava no disco. Em qualquer falha, o texto digitado continua no editor.
+    func saveEdit(_ change: GitChange, at root: String) async {
+        guard let session = editSession(change, at: root), session.isDirty, session.phase == .editing, !busy.contains(root) else { return }
+        if isBlockedByAgent(root) { return }
+        session.phase = .saving
+        let saved = await mutate(root) { try await git.edit(change, hunks: session.texts, from: session.document.patch, at: root) }
+        session.phase = saved ? .saved : .editing
+        guard let status = statuses[root] else { return }
+        if saved, !status.changes.contains(where: { $0.id == change.id }) { edits[root]?[change.path] = nil }
+        dropVanishedEdits(at: root, status: status)
+    }
+
+    /// O diff novo já está na tela: o texto gravado não precisa mais ser guardado.
+    func finishSavedEdit(_ change: GitChange, at root: String) {
+        if editSession(change, at: root)?.phase == .saved { edits[root]?[change.path] = nil }
+    }
+
+    func discardEdit(_ change: GitChange, at root: String) {
+        guard let session = editSession(change, at: root), session.phase == .editing else { return }
+        edits[root]?[change.path] = nil
+        editRevision += 1
+    }
+
+    /// Sem a alteração não há onde gravar: a edição sai, com aviso.
+    private func dropVanishedEdits(at root: String, status: GitStatus) {
+        guard let open = edits[root], !open.isEmpty else { return }
+        let pending = Set(status.changes.filter { $0.group == .pending }.map(\.path))
+        for (path, session) in open where !pending.contains(path) && session.phase != .saving {
+            edits[root]?[path] = nil
+            if session.isDirty, session.phase == .editing {
+                notify("A edição de \(URL(fileURLWithPath: path).lastPathComponent) foi descartada: o arquivo deixou de ter alterações pendentes.", .warning)
+            }
+        }
+    }
+
+    /// Preparar gravaria no índice a versão do disco, sem o que a pessoa acabou de digitar.
+    private func isBlockedByEdit(_ changes: [GitChange], at root: String) -> Bool {
+        guard let change = changes.first(where: { editSession($0, at: root)?.isDirty == true }) else { return false }
+        notify("Salve ou descarte a edição de \(change.name) antes de preparar.", .warning)
+        return true
+    }
+
     func changePreparation(_ changes: [GitChange], group: GitChangeGroup, at root: String) async {
+        if isBlockedByEdit(changes, at: root) { return }
         await mutate(root) {
             try await git.updatePreparation(changes, group: group, at: root)
         }
@@ -639,7 +712,13 @@ final class GitController {
         let root = confirmation.root
         screen.confirmation = nil
         switch confirmation.kind {
-        case .discard(let changes): await recover(.discardAll(changes), at: root)
+        case .discard(let changes):
+            if isBlockedByAgent(root) { return }
+            for change in changes { discardEdit(change, at: root) }
+            await recover(.discardAll(changes), at: root)
+        case .closeEdited(let change):
+            discardEdit(change, at: root)
+            await close(.change(change), at: root)
         case .revertHunk(let index, let lines, let patch, let change):
             await revertHunk(index, lines: lines, patch: patch, change: change, at: root)
         case .removeConflict(let change, let original): await finishConflict(change, original: original, result: nil, at: root)
@@ -658,6 +737,7 @@ final class GitController {
     }
 
     private func commit(at root: String, amending: Bool, preparing changes: [GitChange], then followUp: GitCommitFollowUp) async {
+        if isBlockedByEdit(changes, at: root) { return }
         if followUp == .synchronize, isBlockedByAgent(root) { return }
         let message = drafts[root, default: ""]
         let hasMessage = !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

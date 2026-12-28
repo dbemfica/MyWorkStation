@@ -51,6 +51,11 @@ struct GitCodeEditor: NSViewRepresentable {
 
     static func makeTextView() -> NSTextView {
         let view = NSTextView(usingTextLayoutManager: false)
+        configure(view)
+        return view
+    }
+
+    static func configure(_ view: NSTextView) {
         view.isRichText = false
         view.allowsUndo = true
         view.drawsBackground = false
@@ -64,7 +69,6 @@ struct GitCodeEditor: NSViewRepresentable {
         view.isAutomaticSpellingCorrectionEnabled = false
         view.isAutomaticLinkDetectionEnabled = false
         view.isContinuousSpellCheckingEnabled = false
-        return view
     }
 
     @MainActor

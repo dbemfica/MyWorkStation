@@ -1,6 +1,6 @@
 import Foundation
 
-/// Leitura e gravação do arquivo em conflito, separadas para os testes não tocarem no disco.
+/// Leitura e gravação do arquivo local, separadas para os testes não tocarem no disco.
 public struct GitWorkingFiles: Sendable {
     /// `nil` quando o arquivo não existe.
     let read: @Sendable (URL) throws -> Data?

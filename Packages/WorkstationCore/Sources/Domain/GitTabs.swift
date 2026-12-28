@@ -30,12 +30,12 @@ public struct GitTabs: Hashable, Sendable {
 
     public var selected: Item? { items.first { $0.id == selection } }
 
-    /// Abre ou seleciona. Ao passar do limite, a aba mais antiga fecha.
-    public mutating func open(_ item: Item) {
+    /// Abre ou seleciona. Ao passar do limite, a aba mais antiga fora de `keeping` fecha.
+    public mutating func open(_ item: Item, keeping: Set<Item.ID> = []) {
         selection = item.id
         guard !items.contains(where: { $0.id == item.id }) else { return }
         items.append(item)
-        if items.count > Self.limit { items.removeFirst() }
+        if items.count > Self.limit, let oldest = items.firstIndex(where: { $0.id != item.id && !keeping.contains($0.id) }) { items.remove(at: oldest) }
     }
 
     public mutating func close(_ item: Item) {

@@ -37,6 +37,9 @@ private struct GitTab: View {
                     case .change(let change):
                         GitLanguageBadge(name: change.name)
                         Text(change.name).foregroundStyle(isSelected ? Palette.text : Palette.textSecondary)
+                        if model.git.hasEdit(item, at: root) {
+                            Circle().fill(Palette.accent).frame(width: 6, height: 6)
+                        }
                         Text(change.letter).font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(change.stateColor)
                     case .revision(let revision):
                         Image(systemName: "smallcircle.filled.circle").font(.system(size: 11)).foregroundStyle(Palette.accent)
@@ -56,6 +59,7 @@ private struct GitTab: View {
             .clickableCursor()
             .buttonStyle(.plain)
             .accessibilityLabel("Aba \(item.title)")
+            .accessibilityValue(model.git.hasEdit(item, at: root) ? "edição não salva" : "")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             Button("Fechar aba \(item.title)", systemImage: "xmark") { Task { await model.git.close(item, at: root) } }
                 .clickableCursor()

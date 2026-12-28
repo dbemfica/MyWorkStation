@@ -9,6 +9,7 @@ enum GitCommitFollowUp { case none, push, synchronize }
 struct GitConfirmation: Identifiable {
     enum Kind {
         case discard([GitChange])
+        case closeEdited(GitChange)
         case revertHunk(Int, lines: Set<Int>, patch: String, change: GitChange)
         case removeConflict(GitChange, original: String?)
         case cherryPick(GitCommit)
@@ -27,6 +28,7 @@ struct GitConfirmation: Identifiable {
         switch kind {
         case .discard(let changes):
             changes.count == 1 ? "Descartar alterações em \(changes[0].name)?" : "Descartar \(changes.count) alterações?"
+        case .closeEdited(let change): "Fechar \(change.name) sem salvar?"
         case .revertHunk(_, let lines, _, _): lines.isEmpty ? "Reverter este bloco?" : "Reverter as linhas selecionadas?"
         case .removeConflict(let change, _): "Remover \(change.name)?"
         case .cherryPick(let commit): "Aplicar o commit \(commit.shortID) aqui?"
@@ -45,6 +47,7 @@ struct GitConfirmation: Identifiable {
             let erased = new == 0 ? "" : new == 1
                 ? "\n\n1 arquivo não rastreado será apagado do disco." : "\n\n\(new) arquivos não rastreados serão apagados do disco."
             return "Esta ação é definitiva: o Git não guarda uma cópia do que for descartado." + erased
+        case .closeEdited: return "O que você digitou no diff e ainda não salvou se perde."
         case .revertHunk(_, _, _, let change):
             return "\(change.name) volta ao que era neste trecho. Esta ação é definitiva: o Git não guarda uma cópia do que for revertido."
         case .removeConflict:
@@ -67,6 +70,7 @@ struct GitConfirmation: Identifiable {
     var actionLabel: String {
         switch kind {
         case .discard: "Descartar"
+        case .closeEdited: "Fechar sem salvar"
         case .revertHunk: "Reverter"
         case .removeConflict: "Remover"
         case .cherryPick: "Fazer cherry-pick"

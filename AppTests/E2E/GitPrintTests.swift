@@ -84,6 +84,17 @@ struct GitPrintTests {
         try await print("2-lado-a-lado", git: SampleGit(files: Self.clean)) { _, git in await openTabs(git) }
     }
 
+    /// Uma linha apagada, uma digitada e a edição ainda não salva.
+    @Test(arguments: [1280, 1000]) func diffEditing(width: Int) async throws {
+        try await print("2-editando-\(width)", size: CGSize(width: width, height: 820), git: SampleGit(files: Self.clean)) { app, git in
+            await openTabs(git)
+            let content = try #require(app.window.contentView)
+            let block = try await app.wait("editor do bloco") { HeadlessApp.view(GitSplitHunkView.self, in: content) }
+            block.new.insertText("", replacementRange: (block.new.string as NSString).range(of: "    private(set) var showBlame = false\n"))
+            block.new.insertText("    // digitado agora\n", replacementRange: NSRange(location: 0, length: 0))
+        }
+    }
+
     @Test func diffInline() async throws {
         try await print("2-em-linha-com-linhas-escolhidas", git: SampleGit(files: Self.clean)) { app, git in
             git.screen.isSplit = false

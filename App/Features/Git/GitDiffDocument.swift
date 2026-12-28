@@ -17,12 +17,13 @@ struct GitDiffDocument: Sendable {
         let context: String
         let lines: [Line]
         let pairs: [GitDiffRows.Pair]
+        let source: GitDiff.Hunk
         /// Posição e contexto na mesma linha.
         var title: String { context.isEmpty ? range : "\(range) \(context)" }
     }
 
     enum Row: Hashable, Sendable, Identifiable {
-        case header(Int), line(hunk: Int, offset: Int), pair(hunk: Int, index: Int)
+        case header(Int), line(hunk: Int, offset: Int), pair(hunk: Int, index: Int), editor(Int)
         var id: Row { self }
     }
 
@@ -33,6 +34,9 @@ struct GitDiffDocument: Sendable {
     let isTooLarge: Bool
     let unifiedRows: [Row]
     let splitRows: [Row]
+    /// Lado a lado com um editor por bloco; o que não dá para editar continua em linhas.
+    let editableRows: [Row]
+    let language: String
     /// Colunas da linha mais larga; define a largura rolável sem medir cada linha.
     let columns: Int
 
@@ -48,6 +52,7 @@ struct GitDiffDocument: Sendable {
         let sources = diff?.hunks ?? []
         totals = GitDiffRows.totals(sources)
         let language = SyntaxHighlighter.language(forPath: path)
+        self.language = language
         let hunks = sources.map { Self.prepared($0, language: language) }
         self.hunks = hunks
         unifiedRows = hunks.indices.flatMap { hunk in
@@ -55,6 +60,9 @@ struct GitDiffDocument: Sendable {
         }
         splitRows = hunks.indices.flatMap { hunk in
             [.header(hunk)] + hunks[hunk].pairs.indices.map { .pair(hunk: hunk, index: $0) }
+        }
+        editableRows = hunks.indices.flatMap { hunk in
+            [.header(hunk)] + (hunks[hunk].source.isEditable ? [.editor(hunk)] : hunks[hunk].pairs.indices.map { .pair(hunk: hunk, index: $0) })
         }
         columns = sources.reduce(0) { $1.lines.reduce($0) { max($0, Self.columns($1.text)) } }
     }
@@ -78,7 +86,7 @@ struct GitDiffDocument: Sendable {
             mark(&texts[new], words.new, Palette.success.opacity(0.28))
         }
         return Hunk(range: hunk.range, context: hunk.context,
-                    lines: zip(hunk.lines, texts).map { Line(source: $0, text: $1) }, pairs: pairs)
+                    lines: zip(hunk.lines, texts).map { Line(source: $0, text: $1) }, pairs: pairs, source: hunk)
     }
 
     /// Uma linha colorida para cada linha recebida; sem cor quando a linguagem é desconhecida ou o texto é grande.

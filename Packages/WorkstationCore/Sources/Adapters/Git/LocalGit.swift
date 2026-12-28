@@ -216,6 +216,14 @@ public struct LocalGit: LocalGitPort {
         _ = try await run(arguments + ["--", file.path], at: directory)
     }
 
+    public func edit(_ change: GitChange, hunks: [Int: String], from patch: String, at directory: String) async throws {
+        guard change.group == .pending, change.code != "D" else { throw LocalGitError.failed }
+        let file = try workingFile(change.path, at: directory, unsupported: .unsupportedEdit)
+        guard let text = try workingText(file, unsupported: .unsupportedEdit),
+              let result = GitDiffEdit.apply(hunks, hunks: GitDiff(patch).hunks, to: text) else { throw LocalGitError.staleDiff }
+        try workingFiles.write(Data(result.utf8), file)
+    }
+
     public func updatePreparation(_ changes: [GitChange], group: GitChangeGroup,
                                   at directory: String) async throws {
         guard !changes.isEmpty, changes.allSatisfy({ $0.group == group }) else { return }
@@ -322,7 +330,7 @@ public struct LocalGit: LocalGitPort {
 
     public func conflict(_ change: GitChange, at directory: String) async throws -> GitConflict {
         guard change.group == .conflict else { throw LocalGitError.failed }
-        let file = try conflictFile(change.path, at: directory)
+        let file = try workingFile(change.path, at: directory)
         let working = try workingText(file)
         var versions: [String?] = []
         for stage in 1...3 {
@@ -360,7 +368,7 @@ public struct LocalGit: LocalGitPort {
                         at directory: String) async throws {
         let snapshot = try await status(at: directory)
         guard snapshot.changes.contains(change), change.group == .conflict else { throw LocalGitError.staleDiff }
-        let file = try conflictFile(change.path, at: directory)
+        let file = try workingFile(change.path, at: directory)
         guard try workingText(file) == original else { throw LocalGitError.staleDiff }
         guard let result else {
             _ = try await run(["rm", "--quiet", "--", change.path], at: directory)
@@ -370,20 +378,20 @@ public struct LocalGit: LocalGitPort {
         try await updatePreparation([change], group: .conflict, at: directory)
     }
 
-    private func conflictFile(_ path: String, at directory: String) throws -> URL {
+    private func workingFile(_ path: String, at directory: String, unsupported: LocalGitError = .unsupportedConflict) throws -> URL {
         let root = URL(fileURLWithPath: directory).resolvingSymlinksInPath()
         let file = root.appendingPathComponent(path).standardizedFileURL
         guard file.path.hasPrefix(root.path + "/"), file.resolvingSymlinksInPath().path == file.path,
               (try? FileManager.default.destinationOfSymbolicLink(atPath: file.path)) == nil else {
-            throw LocalGitError.unsupportedConflict
+            throw unsupported
         }
         return file
     }
 
-    private func workingText(_ file: URL) throws -> String? {
+    private func workingText(_ file: URL, unsupported: LocalGitError = .unsupportedConflict) throws -> String? {
         guard let data = try workingFiles.read(file) else { return nil }
         guard data.count <= 512_000, !data.contains(0), let text = String(data: data, encoding: .utf8) else {
-            throw LocalGitError.unsupportedConflict
+            throw unsupported
         }
         return text
     }
@@ -722,7 +730,7 @@ public struct LocalGit: LocalGitPort {
 }
 
 public enum LocalGitError: LocalizedError {
-    case unavailable, missingRepository, permissionDenied, unresolvedConflicts, staleDiff, incompatibleChanges, unsupportedConflict, staleStash, publishedCommit, commitIdentity, commitSignature, authentication, network, divergence, failed
+    case unavailable, missingRepository, permissionDenied, unresolvedConflicts, staleDiff, incompatibleChanges, unsupportedConflict, unsupportedEdit, staleStash, publishedCommit, commitIdentity, commitSignature, authentication, network, divergence, failed
 
     public var errorDescription: String? {
         switch self {
@@ -733,6 +741,7 @@ public enum LocalGitError: LocalizedError {
         case .staleDiff: "O conteúdo mudou. Revise a comparação atualizada."
         case .incompatibleChanges: "Há alterações locais incompatíveis com esta operação."
         case .unsupportedConflict: "Este arquivo exige resolução fora do editor de texto."
+        case .unsupportedEdit: "Este arquivo não pode ser editado pelo diff."
         case .staleStash: "A lista de stashes mudou. Revise a seleção atualizada."
         case .publishedCommit: "Uma referência remota contém este commit. Use Reverter no histórico."
         case .commitIdentity: "Configure nome e e-mail no Git para criar o commit."
