@@ -187,6 +187,7 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Conne
         guard await !stopped(execution) else { return continuation.finish() }
         let version = lock.withLock { resolved?.version.description }
         let threadID = try await server.prepareThread(client, request: request, cliVersion: version)
+        guard await server.waitOwnTurn(threadID: threadID, continuation: continuation, execution: execution) else { return }
         guard await server.route(threadID: threadID, to: continuation, execution: execution) else { return continuation.finish() }
         await server.setRefusesEdits(request.refusesEdits, threadID: threadID)
         guard await !stopped(execution) else { return }
@@ -221,6 +222,7 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Conne
         guard await !stopped(execution) else { return }
         let response = try await client.request("turn/start", .object(params))
         await server.noteMode(threadID: threadID, planning: request.isPlanning)
+        await server.setPlanning(request.isPlanning, threadID: threadID)
         let turnID = response["turn"]?["id"]?.string
         if await stopped(execution) {
             if let turnID { await server.interruptLate(threadID: threadID, turnID: turnID) }
@@ -279,6 +281,7 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Conne
             thread = await server.thread(forTurn: runID.rawValue)
         }
         guard let threadID = thread, let client = await server.client else { return }
+        await server.pauseActiveGoal(threadID: threadID)
         _ = try? await client.request("turn/interrupt", ["threadId": .string(threadID), "turnId": .string(runID.rawValue)])
     }
 
@@ -307,6 +310,13 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Conne
     public func restartSession(sessionID: SessionID, providerSessionRef: String?) async {
         guard let ref = providerSessionRef else { return }
         await server.unload(threadID: ref)
+    }
+
+    public func sessionSignals() -> AsyncStream<AgentSessionSignal> { server.signals.stream }
+
+    /// O que o Codex deixa em segundo plano é o objetivo ativo: pausar o impede de abrir outros turnos.
+    public func stopBackgroundTasks(sessionID: SessionID) async {
+        await server.pauseGoals(sessionID: sessionID)
     }
 
     /// Interrompe o turno da sessão e recusa o que ele esperava. As outras sessões e o `app-server` continuam.
@@ -505,6 +515,17 @@ actor CodexServer {
     private var closedTurns: Set<String> = []
     /// Threads com objetivo ativo, em que o Codex inicia turnos sozinho.
     private var activeGoals: Set<String> = []
+    nonisolated let signals = AsyncStream<AgentSessionSignal>.makeStream()
+    /// Sessão que usa cada thread, também entre os turnos. Threads auxiliares e de subagentes não têm dona.
+    private var owners: [String: SessionID] = [:]
+    /// Objetivo ativo informado à sessão como tarefa em segundo plano, por thread.
+    private var goalTasks: [String: BackgroundTask] = [:]
+    /// Turnos abertos pelo Codex em andamento, por thread.
+    private var ownTurns: [String: String] = [:]
+    /// Mensagens do usuário que esperam o fim de um turno do Codex, por thread.
+    private var waiters: [String: CheckedContinuation<Bool, Never>] = [:]
+    /// Threads em planejamento, em que o objetivo não avança.
+    private var planningThreads: Set<String> = []
     /// Uso acumulado por thread, para calcular o uso de cada turno.
     private var threadTotals: [String: TokenUsage] = [:]
     private var turnBaselines: [String: TokenUsage] = [:]
@@ -601,6 +622,10 @@ actor CodexServer {
         if planning { normalThreads.remove(threadID) } else { normalThreads.insert(threadID) }
     }
 
+    func setPlanning(_ planning: Bool, threadID: String) {
+        if planning { planningThreads.insert(threadID) } else { planningThreads.remove(threadID) }
+    }
+
     func setRefusesEdits(_ refuses: Bool, threadID: String) {
         if refuses { editRefusingThreads.insert(threadID) } else { editRefusingThreads.remove(threadID) }
     }
@@ -613,7 +638,10 @@ actor CodexServer {
                 forget(threadID: threadID)
                 return false
             }
-            if let session = session(of: execution) { executions[session]?.threadID = threadID }
+            if let session = session(of: execution) {
+                executions[session]?.threadID = threadID
+                own(threadID, by: session)
+            }
         }
         closedThreads.remove(threadID)
         routes[threadID]?.finish()
@@ -621,6 +649,74 @@ actor CodexServer {
         acceptedThreads.remove(threadID)
         turnBaselines[threadID] = threadTotals[threadID] ?? TokenUsage()
         return true
+    }
+
+    // MARK: Turnos do próprio Codex
+
+    private func own(_ threadID: String, by session: SessionID) {
+        for (other, owner) in owners where owner == session && other != threadID {
+            publishGoal(nil, threadID: other)
+            owners[other] = nil
+        }
+        owners[threadID] = session
+    }
+
+    /// O Codex continuou o objetivo sem um pedido do app.
+    private func openOwnTurn(threadID: String, turnID: String, session: SessionID) {
+        let (events, continuation) = AsyncThrowingStream<AgentEvent, Error>.makeStream()
+        route(threadID: threadID, to: continuation)
+        ownTurns[threadID] = turnID
+        // Uma mensagem do usuário pode estar abrindo o próximo turno: a execução dela fica.
+        if executions[session] == nil { executions[session] = Execution(id: UUID(), threadID: threadID, isStarting: false) }
+        accept(threadID: threadID, turnID: turnID)
+        signals.continuation.yield(.turnStarted(session, events: events))
+    }
+
+    /// Com um turno do Codex em andamento, a execução do usuário recebe o restante dele antes de enviar a mensagem.
+    /// Devolve `false` se ela terminou durante a espera.
+    func waitOwnTurn(threadID: String, continuation: AsyncThrowingStream<AgentEvent, Error>.Continuation, execution id: UUID) async -> Bool {
+        guard let turnID = ownTurns[threadID], waiters[threadID] == nil, !closedExecutions.contains(id), let session = session(of: id) else { return true }
+        routes[threadID]?.finish()
+        routes[threadID] = continuation
+        executions[session]?.threadID = threadID
+        executions[session]?.turnID = turnID
+        continuation.yield(.accepted(runID: RunID(turnID), providerSessionRef: threadID))
+        return await withCheckedContinuation { waiters[threadID] = $0 }
+    }
+
+    /// Fim de um turno do Codex que a execução do usuário acompanhava. Devolve `false` se ninguém esperava.
+    private func finishWait(threadID: String, interrupted: Bool) -> Bool {
+        guard let waiter = waiters.removeValue(forKey: threadID) else { return false }
+        let route = routes.removeValue(forKey: threadID)
+        acceptedThreads.remove(threadID)
+        ownTurns[threadID] = nil
+        let session = executions.first { $0.value.threadID == threadID }?.key
+        if let session { executions[session]?.turnID = nil }
+        if interrupted {
+            route?.yield(.cancelled)
+            route?.finish()
+            if let session { executions[session] = nil }
+        }
+        waiter.resume(returning: !interrupted)
+        return true
+    }
+
+    /// Entre dois turnos, o objetivo ativo é o que mantém a sessão trabalhando.
+    private func publishGoal(_ goal: SessionGoal?, threadID: String) {
+        guard let session = owners[threadID] else { return }
+        if let goal, goal.status == .active, !planningThreads.contains(threadID) {
+            guard goalTasks[threadID]?.title != goal.objective else { return }
+            goalTasks[threadID] = BackgroundTask(id: "goal-\(threadID)", title: goal.objective, startedAt: Date())
+        } else if goalTasks.removeValue(forKey: threadID) == nil { return }
+        signals.continuation.yield(.backgroundTasksChanged(session, goalTasks[threadID].map { [$0] } ?? []))
+    }
+
+    func pauseActiveGoal(threadID: String) async {
+        if activeGoals.contains(threadID) { await pauseGoal(threadID: threadID) }
+    }
+
+    func pauseGoals(sessionID: SessionID) async {
+        for (threadID, owner) in owners where owner == sessionID { await pauseActiveGoal(threadID: threadID) }
     }
 
     // MARK: Encerramento da sessão
@@ -647,7 +743,16 @@ actor CodexServer {
 
     /// Todo o estado muda antes do primeiro envio: repetir a chamada não repete os pedidos.
     func close(sessionID: SessionID) async {
-        guard let execution = executions.removeValue(forKey: sessionID) else { return }
+        let owned = owners.filter { $0.value == sessionID }.map(\.key)
+        guard let execution = executions.removeValue(forKey: sessionID) else {
+            // Entre dois turnos, só o objetivo ativo continuaria trabalhando.
+            for threadID in owned {
+                closedThreads.insert(threadID)
+                forget(threadID: threadID)
+                await pauseActiveGoal(threadID: threadID)
+            }
+            return
+        }
         if execution.isStarting { closedExecutions.insert(execution.id) }
         guard let threadID = execution.threadID else { return }
         closedThreads.insert(threadID)
@@ -655,6 +760,7 @@ actor CodexServer {
         let route = routes.removeValue(forKey: threadID)
         route?.yield(.cancelled)
         route?.finish()
+        waiters.removeValue(forKey: threadID)?.resume(returning: false)
         forget(threadID: threadID)
         let declined = approvals.filter { $0.value.threadID == threadID }
         let dismissed = questions.filter { $0.value.threadID == threadID }
@@ -676,12 +782,13 @@ actor CodexServer {
     /// Pausar, e não remover, deixa a pessoa retomar o objetivo pelo próprio Codex.
     func pauseGoal(threadID: String) async {
         activeGoals.remove(threadID)
+        publishGoal(nil, threadID: threadID)
         _ = try? await client?.request("thread/goal/set", ["threadId": .string(threadID), "origin": "user", "status": "paused"], timeout: 5)
     }
 
     /// Com o objetivo ativo, o Codex abriria outro turno logo depois da interrupção: a pausa vem antes.
     private func stop(threadID: String, turnID: String?) async {
-        if activeGoals.contains(threadID) { await pauseGoal(threadID: threadID) }
+        await pauseActiveGoal(threadID: threadID)
         guard let turnID else { return }
         _ = try? await client?.request("turn/interrupt", ["threadId": .string(threadID), "turnId": .string(turnID)])
     }
@@ -693,6 +800,9 @@ actor CodexServer {
         loadedThreads.remove(threadID)
         acceptedThreads.remove(threadID)
         editRefusingThreads.remove(threadID)
+        ownTurns[threadID] = nil
+        publishGoal(nil, threadID: threadID)
+        owners[threadID] = nil
         pendingInfo[threadID] = nil
         turnThreads = turnThreads.filter { $0.value != threadID }
     }
@@ -701,6 +811,7 @@ actor CodexServer {
     private func endTurn(threadID: String) {
         routes.removeValue(forKey: threadID)?.finish()
         acceptedThreads.remove(threadID)
+        ownTurns[threadID] = nil
         if let session = executions.first(where: { $0.value.threadID == threadID })?.key { executions[session] = nil }
     }
 
@@ -757,6 +868,11 @@ actor CodexServer {
         closedThreads = []
         closedTurns = []
         activeGoals = []
+        for threadID in goalTasks.keys { publishGoal(nil, threadID: threadID) }
+        owners = [:]
+        ownTurns = [:]
+        for waiter in waiters.values { waiter.resume(returning: false) }
+        waiters = [:]
     }
 
     private func handle(_ message: ServerMessage) async {
@@ -769,10 +885,11 @@ actor CodexServer {
                 return
             }
             guard let threadID = params["threadId"]?.string else { return }
-            if method == "thread/goal/updated", CodexMapping.goal(params["goal"] ?? .null)?.status == .active {
-                activeGoals.insert(threadID)
-            } else if method == "thread/goal/updated" || method == "thread/goal/cleared" {
-                activeGoals.remove(threadID)
+            if method == "thread/goal/updated" || method == "thread/goal/cleared" {
+                let goal = method == "thread/goal/updated" ? CodexMapping.goal(params["goal"] ?? .null) : nil
+                if goal?.status == .active { activeGoals.insert(threadID) } else { activeGoals.remove(threadID) }
+                publishGoal(goal, threadID: threadID)
+                if routes[threadID] == nil, let session = owners[threadID] { signals.continuation.yield(.goalChanged(session, goal)) }
             }
             let noticeTurn = params["turnId"]?.string ?? params["turn"]?["id"]?.string
             if let noticeTurn, closedTurns.contains(noticeTurn) {
@@ -782,6 +899,10 @@ actor CodexServer {
             if method == "turn/started", closedThreads.contains(threadID), let noticeTurn {
                 // O servidor só responde à interrupção no fim do turno: esperar aqui pararia as outras sessões.
                 Task { await interruptLate(threadID: threadID, turnID: noticeTurn) }
+                return
+            }
+            if method == "turn/started", routes[threadID] == nil, let session = owners[threadID], let noticeTurn {
+                openOwnTurn(threadID: threadID, turnID: noticeTurn, session: session)
                 return
             }
             guard let route = routes[threadID] else { return }
@@ -822,6 +943,7 @@ actor CodexServer {
                 if let message = params["message"]?.string { route.yield(.providerNotice(ProviderNotice(level: .warning, text: message))) }
             case "turn/completed":
                 let turn = params["turn"] ?? .null
+                if finishWait(threadID: threadID, interrupted: turn["status"]?.string == "interrupted") { return }
                 switch turn["status"]?.string {
                 case "interrupted": route.yield(.cancelled)
                 case "failed":
@@ -833,6 +955,7 @@ actor CodexServer {
                 endTurn(threadID: threadID)
             case "error":
                 if params["willRetry"]?.bool == false, let message = params["error"]?["message"]?.string {
+                    if finishWait(threadID: threadID, interrupted: false) { return }
                     route.yield(.failed(NormalizedError(code: "codex-error", message: message)))
                     endTurn(threadID: threadID)
                 }
