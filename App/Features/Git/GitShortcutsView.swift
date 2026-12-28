@@ -8,6 +8,7 @@ struct GitShortcutsView: View {
         ("Fazer commit da mensagem atual", ["⌘", "↵"]),
         ("Trocar ou criar branch", ["⌘", "⇧", "B"]),
         ("Mostrar ou recolher a barra do Git", ["⌘", "B"]),
+        ("Salvar a edição do diff", ["⌘", "S"]),
         ("Próximo bloco do diff", ["J"]),
         ("Bloco anterior do diff", ["K"]),
         ("Alternar entre lado a lado e em linha", ["V"]),

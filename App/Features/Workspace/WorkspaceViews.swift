@@ -403,7 +403,7 @@ struct ChangesView: View {
                                         commenting = (number, line.source.text)
                                         comment = ""
                                     }
-                                case .pair: EmptyView()
+                                case .pair, .editor: EmptyView()
                                 }
                             }
                         }

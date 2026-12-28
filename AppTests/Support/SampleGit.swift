@@ -56,7 +56,7 @@ final class SampleGit: CommandRunning, Sendable {
                 path == folder || path == folder + "/HEAD" || (path == folder + "/MERGE_HEAD" && state.withLock { $0.isMerging })
             },
             read: { _ in nil }, modified: { _ in .now.addingTimeInterval(-120) }), workingFiles: GitWorkingFiles(
-            read: { [state] file in state.withLock { Data(($0.working[Self.path(file)] ?? Self.conflictWorking).utf8) } },
+            read: { [state] file in state.withLock { Data(($0.working[Self.path(file)] ?? ($0.isMerging ? Self.conflictWorking : Self.diffWorking)).utf8) } },
             write: { [state] data, file in state.withLock { $0.working[Self.path(file)] = String(decoding: data, as: UTF8.self) } }))
     }
 
@@ -336,6 +336,14 @@ final class SampleGit: CommandRunning, Sendable {
         ("M", nil, "App/Features/Git/GitController.swift", 42, 9), ("A", nil, "App/Features/Git/GitSidebar.swift", 196, 0),
         ("R091", "App/Features/Git/GitPanel.swift", "App/Features/Git/GitView.swift", 18, 31), ("D", nil, "App/Features/Git/LegacyGitSheet.swift", 0, 74),
     ]
+
+    /// Arquivo em disco coerente com o lado novo do diff.
+    static let diffWorking: String = {
+        let lines = GitDiff(diff).hunks.flatMap(\.lines).reduce(into: [Int: String]()) { known, line in
+            if let number = line.newNumber { known[number] = line.text }
+        }
+        return (1...100).map { (lines[$0] ?? "// linha \($0)") + "\n" }.joined()
+    }()
 
     private static let diff = """
     diff --git a/App/Features/Git/GitController.swift b/App/Features/Git/GitController.swift

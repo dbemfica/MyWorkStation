@@ -19,6 +19,8 @@ public protocol LocalGitPort: Sendable {
     func applyHunk(_ index: Int, lines: Set<Int>, from patch: String, change: GitChange, at directory: String) async throws
     /// Desfaz o bloco, ou só as linhas escolhidas, no arquivo local.
     func revertHunk(_ index: Int, lines: Set<Int>, from patch: String, change: GitChange, at directory: String) async throws
+    /// Grava no arquivo local o texto novo dos blocos editados, sem tocar no índice.
+    func edit(_ change: GitChange, hunks: [Int: String], from patch: String, at directory: String) async throws
     func updatePreparation(_ changes: [GitChange], group: GitChangeGroup, at directory: String) async throws
     func stashes(at directory: String) async throws -> [GitStash]
     /// Data de cada stash, pelo commit dele.

@@ -11,12 +11,24 @@ struct GitDiffTable: View {
         let revert: ((Int, Set<Int>) -> Void)?
     }
 
+    /// Liga o lado direito ao arquivo local.
+    struct Editing {
+        let isEnabled: Bool
+        /// Cresce quando a pessoa descarta a edição.
+        let revision: Int
+        let text: (Int) -> String
+        let change: (Int, String) -> Void
+        let onLetter: (String) -> Bool
+        let onEscape: () -> Void
+    }
+
     @Environment(AppModel.self) private var model
     let document: GitDiffDocument
     let isSplit: Bool
     let sides: (old: String, new: String)
     let blame: GitBlame?
     let actions: Actions?
+    var editing: Editing?
     @State private var selectedLines: [Int: Set<Int>] = [:]
 
     private static let font = Font.system(size: 12, design: .monospaced)
@@ -30,6 +42,11 @@ struct GitDiffTable: View {
     private var picksLines: Bool { actions != nil && !isSplit }
     private var codeWidth: CGFloat { CGFloat(document.columns) * Self.advance + 24 }
 
+    private var rows: [GitDiffDocument.Row] {
+        if !isSplit { return document.unifiedRows }
+        return editing == nil ? document.splitRows : document.editableRows
+    }
+
     private func contentWidth(in viewport: CGFloat) -> CGFloat {
         if wraps { return viewport }
         let fixed = 2 * Self.numberWidth + 20 + (picksLines ? 24 : 0) + (blame == nil ? 0 : Self.blameWidth) + codeWidth
@@ -37,6 +54,7 @@ struct GitDiffTable: View {
     }
 
     var body: some View {
+        let _ = BodyCounter.hit("GitDiffTable")
         VStack(spacing: 0) {
             if isSplit { sideTitles }
             // A largura vem antes da montagem: a pilha preguiçosa que nasce com largura zero fica vazia.
@@ -44,7 +62,7 @@ struct GitDiffTable: View {
                 ScrollViewReader { proxy in
                     ScrollView(wraps ? .vertical : [.horizontal, .vertical]) {
                         LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(isSplit ? document.splitRows : document.unifiedRows) { row($0, viewport: area.size.width) }
+                            ForEach(rows) { row($0, viewport: area.size.width) }
                         }
                         .frame(width: contentWidth(in: area.size.width), alignment: .leading)
                         .frame(minHeight: wraps ? nil : area.size.height, alignment: .top)
@@ -90,7 +108,17 @@ struct GitDiffTable: View {
                 cell(pair.new.map { document.hunks[hunk].lines[$0] }, old: false)
             }
             .modifier(RowHeight(wraps: wraps, height: Self.rowHeight))
+        case .editor(let hunk): if let editing { editor(hunk, editing) }
         }
+    }
+
+    private func editor(_ hunk: Int, _ editing: Editing) -> some View {
+        GitSplitHunkEditor(content: .init(patch: document.patch, hunk: hunk, revision: editing.revision),
+                           source: document.hunks[hunk].source, language: document.language,
+                           labels: ("\(sides.old), bloco \(hunk + 1)", "\(sides.new), bloco \(hunk + 1)"), isEditable: editing.isEnabled,
+                           text: { editing.text(hunk) }, onChange: { editing.change(hunk, $0) },
+                           onLetter: editing.onLetter, onEscape: editing.onEscape)
+            .frame(maxWidth: .infinity)
     }
 
     // MARK: - Bloco
