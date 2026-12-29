@@ -123,6 +123,15 @@ O My Workstation é um app nativo para macOS 26, escrito em Swift 6 com SwiftUI 
 - A pasta e a identidade da conta não vão para logs nem para erros salvos.
 - Cota e tokens são por conta em `AccountUsage`, só em memória. O consumo é filtrado pelos registros (`UsageRecord`), não pela conta atual da conversa. Percentuais de cota nunca são somados.
 
+## Troca de agente
+
+- Comportamento, limites e diferenças por conector em [docs/troca-de-agente.md](docs/troca-de-agente.md). Atualize o documento quando eles mudarem.
+- Cada `AgentAccountRef` tem o próprio `ProviderSessionBinding`, com o ponto até onde a sessão nativa conhece a conversa. `providerSessionRef` é só o vínculo da conta selecionada.
+- O que vai ao agente é decidido por `HandoffPlanner`, no `Domain`. Não monte histórico em views nem em adaptadores.
+- Todo envio com histórico é gravado antes de sair e confirmado depois. Entrega incerta nunca é repetida sozinha.
+- O conector emite `resumeRefused` só com uma resposta explícita do agente. Tempo esgotado, queda e erro de transporte não contam.
+- Mudou a troca ou um conector de agente? `AgentMatrixTests` precisa continuar cobrindo as 20 direções.
+
 ## Dashboard
 
 - `DashboardController` guarda uma cópia por conector e decide quando consultar o serviço. A tela lê só `summary` e nunca chama a porta.
