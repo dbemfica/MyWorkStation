@@ -125,6 +125,7 @@ private struct DashboardCard: View {
                 }
                 Text(item.title).type(Typo.bodyEmphasis).foregroundStyle(Palette.textEmphasis).lineLimit(4)
                 Text(item.project).type(Typo.metadata).foregroundStyle(Palette.textSecondary).lineLimit(2)
+                WorkItemTags(tags: item.tags, limit: 3)
                 if !chips.isEmpty {
                     Spacer(minLength: 0)
                     DashboardChips(chips: chips)
@@ -139,7 +140,7 @@ private struct DashboardCard: View {
         .buttonStyle(PressFeedbackStyle())
         .focusRing(radius: Size.radiusSurface)
         .accessibilityLabel(item.title)
-        .accessibilityValue(([DashboardLabels.metadata(item)] + chips.map(\.text)).joined(separator: ", "))
+        .accessibilityValue(([DashboardLabels.metadata(item)] + chips.map(\.text) + (item.tags.isEmpty ? [] : [WorkItemTags.spoken(item.tags)])).joined(separator: ", "))
         .accessibilityHint("Mostra os detalhes")
     }
 }

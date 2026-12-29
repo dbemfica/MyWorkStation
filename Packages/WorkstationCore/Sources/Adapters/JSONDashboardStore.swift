@@ -6,7 +6,8 @@ import Application
 /// Um arquivo ilegível ou de outra versão é descartado: os dados voltam na próxima leitura.
 public actor JSONDashboardStore: DashboardStore {
     private struct File: Codable {
-        static let currentVersion = 1
+        /// 2: os itens passaram a guardar as tags. O arquivo anterior é descartado e lido de novo.
+        static let currentVersion = 2
         var version = Self.currentVersion
         var snapshots: [String: DashboardSnapshot]
     }

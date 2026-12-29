@@ -105,6 +105,7 @@ private struct WorkItemCard: View {
                         Text(item.scope).lineLimit(1)
                     }
                     .type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+                    if !item.labels.isEmpty { WorkItemTags(tags: item.labels, limit: 6).padding(.top, 2) }
                     if isNarrow { badge.padding(.top, 2) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -124,6 +125,7 @@ private struct WorkItemCard: View {
         .focusRing(radius: Size.radiusCard)
         .onHover { hovering = $0 }
         .accessibilityLabel("#\(item.number) \(item.title), \(item.kind), \(item.state), \(item.scope)")
+        .accessibilityValue(WorkItemTags.spoken(item.labels))
         .accessibilityHint("Abre os detalhes")
     }
 

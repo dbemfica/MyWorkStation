@@ -17,6 +17,7 @@ struct DashboardItemSheet: View {
                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).accessibilityAddTraits(.isHeader)
             let chips = DashboardLabels.chips(item, in: section, isActive: isActive, today: today)
             if !chips.isEmpty { DashboardChips(chips: chips) }
+            WorkItemTags(tags: item.tags)
             Text(item.summary ?? "Sem descrição.").type(Typo.body)
                 .foregroundStyle(item.summary == nil ? Palette.textSecondary : Palette.text)
                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
