@@ -46,4 +46,36 @@ extension AppModel {
         }
         imagePreview = ImagePreview(title: shown.input ?? "Imagem gerada", source: .local(source))
     }
+
+    /// Decide de forma síncrona se o link da conversa é local (tratado pelo app) ou externo (delegado ao sistema).
+    func handleConversationLink(_ url: URL, in id: SessionID) -> Bool {
+        guard ConversationLink.localPath(for: url) != nil else { return false }
+        Task { _ = await openConversationLink(url, in: id) }
+        return true
+    }
+
+    /// Abre um link clicado numa mensagem: imagens locais vão para a modal interna e outros arquivos locais abrem no sistema.
+    @discardableResult
+    func openConversationLink(_ url: URL, in id: SessionID) async -> Bool {
+        guard let path = ConversationLink.localPath(for: url) else { return false }
+        let directory = sessions.session(id)?.workingDirectory
+        var resolved: URL?
+        for candidate in ConversationLink.candidatePaths(for: path) {
+            if let found = await generatedFiles.locator.resolve(candidate, from: directory) {
+                resolved = found
+                break
+            }
+        }
+        guard let resolved else {
+            showToast("O arquivo não existe mais.")
+            return true
+        }
+        if ConversationLink.isPreviewableImage(resolved.path) {
+            imagePreview = ImagePreview(title: resolved.lastPathComponent,
+                                        source: .local(.file(path: resolved.path, byteCount: 0)))
+        } else if !openLocalFile(resolved) {
+            showToast("Não foi possível abrir o arquivo.")
+        }
+        return true
+    }
 }

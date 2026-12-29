@@ -63,4 +63,83 @@ struct ImagePreviewTests {
         #expect(ImagePreview.sheetSize(in: .zero) == ImagePreview.minimumSheet)
         #expect(ImagePreview.sheetSize(in: CGSize(width: 9000, height: 9000)) == ImagePreview.maximumSheet)
     }
+
+    @Test("link local de imagem abre na modal, seja absoluto, file:// ou relativo à sessão")
+    func opensLocalImageLinksInPreview() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("links-\(UUID().uuidString)").resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let absolute = folder.appendingPathComponent("janela-ampla.png")
+        let relative = folder.appendingPathComponent("janela-estreita.png")
+        try GeneratedFilesCopyTests.png.write(to: absolute)
+        try GeneratedFilesCopyTests.png.write(to: relative)
+
+        let model = await TestModel.make(connecting: TestModel.agent)
+        model.generatedFiles = GeneratedFilesStore(locator: GeneratedFileLocator())
+        var openedExternally: [URL] = []
+        model.openLocalFile = { openedExternally.append($0); return true }
+
+        var session = AgentSession(title: "Sintética", project: "Exemplo",
+                                   selection: AgentSelection(providerID: TestModel.agent, modelID: "sintetico"))
+        session.workingDirectory = folder.path
+        model.sessions.restore(sessions: [session], selected: session.id, favorites: [])
+
+        for (raw, expected) in [
+            (absolute.path, absolute),
+            (absolute.absoluteString, absolute),
+            ("janela-estreita.png", relative),
+        ] {
+            model.imagePreview = nil
+            let url = try #require(URL(string: raw), "\(raw)")
+            #expect(await model.openConversationLink(url, in: session.id))
+            guard case .local(.file(let path, _))? = model.imagePreview?.source else {
+                Issue.record("deveria abrir a imagem para \(raw)")
+                return
+            }
+            #expect(path == expected.path)
+            #expect(model.imagePreview?.title == expected.lastPathComponent)
+        }
+        #expect(openedExternally.isEmpty)
+    }
+
+    @Test("link local de arquivo comum abre externamente, link ausente avisa e link web segue para o sistema")
+    func handlesNonImageMissingAndRemoteLinks() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("links-doc-\(UUID().uuidString)").resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let note = folder.appendingPathComponent("notas.md")
+        try Data("# Exemplo".utf8).write(to: note)
+
+        let model = await TestModel.make(connecting: TestModel.agent)
+        model.generatedFiles = GeneratedFilesStore(locator: GeneratedFileLocator())
+        var openedExternally: [URL] = []
+        var openSucceeds = true
+        model.openLocalFile = { openedExternally.append($0); return openSucceeds }
+
+        var session = AgentSession(title: "Sintética", project: "Exemplo",
+                                   selection: AgentSelection(providerID: TestModel.agent, modelID: "sintetico"))
+        session.workingDirectory = folder.path
+        model.sessions.restore(sessions: [session], selected: session.id, favorites: [])
+
+        let docURL = try #require(URL(string: "\(note.path):12"))
+        #expect(await model.openConversationLink(docURL, in: session.id))
+        #expect(model.imagePreview == nil)
+        #expect(openedExternally == [note])
+
+        openSucceeds = false
+        #expect(await model.openConversationLink(docURL, in: session.id))
+        #expect(model.toast == "Não foi possível abrir o arquivo.")
+
+        let missing = try #require(URL(string: folder.appendingPathComponent("sumiu.png").path))
+        #expect(await model.openConversationLink(missing, in: session.id))
+        #expect(model.imagePreview == nil)
+        #expect(model.toast == "O arquivo não existe mais.")
+
+        let web = try #require(URL(string: "https://exemplo.invalid/print.png"))
+        #expect(!(await model.openConversationLink(web, in: session.id)))
+        #expect(model.imagePreview == nil)
+        #expect(openedExternally.count == 2)
+    }
 }

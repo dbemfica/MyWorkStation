@@ -26,11 +26,12 @@ final class ActivityFiles {
 
 struct ConversationTurnView: View {
     @Environment(AppModel.self) private var model
-    @Environment(LateContent.self) private var late: LateContent?
     let turn: ConversationTurn
     let timeline: SessionTimeline
     let projection: SessionProjection
     @State private var documents: [GeneratedFile] = []
+
+    private var showsGeneratedFilesHere: Bool { !turn.continues || model.preferences.hideToolCalls }
 
     var body: some View {
         let _ = BodyCounter.hit("ConversationTurnView")
@@ -44,17 +45,12 @@ struct ConversationTurnView: View {
                 }
             }
             ForEach(turn.generatedImages) { GeneratedImageView(item: $0, session: projection.id) }
-            if !documents.isEmpty { GeneratedFilesView(files: documents) }
-            // O turno que segue em outros blocos mostra o total depois do último deles.
+            if showsGeneratedFilesHere, !documents.isEmpty { GeneratedFilesView(files: documents) }
+            // O turno que segue em outros blocos mostra os arquivos gerados e o total depois do último deles.
             if !turn.continues { TurnFilesView(turn: turn, projection: projection) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: documents) { late?.turnFilesArrived() }
-        .task(id: model.generatedFilesKey(turn, in: projection.id)) {
-            guard let key = model.generatedFilesKey(turn, in: projection.id) else { return }
-            let found = await model.generatedFiles(turn, key: key)
-            if !Task.isCancelled, documents != found { documents = found }
-        }
+        .modifier(TurnGeneratedFilesLoader(turn: turn, projection: projection, active: showsGeneratedFilesHere, documents: $documents))
     }
 
     private var header: some View {
@@ -147,6 +143,42 @@ extension View {
     }
 
     static var openImageSymbol: String { "arrow.up.left.and.arrow.down.right" }
+}
+
+/// Carrega os documentos e imagens do turno fora da thread principal, sempre ligado a uma view concreta.
+struct TurnGeneratedFilesLoader: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Environment(LateContent.self) private var late: LateContent?
+    let turn: ConversationTurn
+    let projection: SessionProjection
+    let active: Bool
+    @Binding var documents: [GeneratedFile]
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: documents) { late?.turnFilesArrived() }
+            .task(id: active ? model.generatedFilesKey(turn, in: projection.id) : nil) {
+                guard active, let key = model.generatedFilesKey(turn, in: projection.id) else { return }
+                let found = await model.generatedFiles(turn, key: key)
+                if !Task.isCancelled, documents != found { documents = found }
+            }
+    }
+}
+
+/// Fechamento de um turno que continuou em outros blocos: arquivos gerados e alterações do turno juntos.
+struct ContinuedTurnFooterView: View {
+    let turn: ConversationTurn
+    let projection: SessionProjection
+    @State private var documents: [GeneratedFile] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Size.conversationGap) {
+            if !documents.isEmpty { GeneratedFilesView(files: documents) }
+            TurnFilesView(turn: turn, projection: projection)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(TurnGeneratedFilesLoader(turn: turn, projection: projection, active: true, documents: $documents))
+    }
 }
 
 /// Documentos gerados no turno, cada um com o botão de copiar para colar no compositor.

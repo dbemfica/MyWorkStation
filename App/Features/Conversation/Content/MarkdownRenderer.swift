@@ -48,12 +48,22 @@ private extension MarkdownBlock {
     var isHeading: Bool { if case .heading = self { true } else { false } }
 }
 
+private struct AllowsLocalMarkdownLinksKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// Só mensagens da conversa convertem caminhos locais em links clicáveis; Markdown remoto nunca aponta para o disco.
+    var allowsLocalMarkdownLinks: Bool {
+        get { self[AllowsLocalMarkdownLinksKey.self] }
+        set { self[AllowsLocalMarkdownLinksKey.self] = newValue }
+    }
+}
+
 enum MarkdownInline {
     /// Distância entre o código e o texto ao lado, ocupada pelo fundo do trecho.
     static let codeMargin: CGFloat = 5
 
     /// Cores do código, do destaque e dos links. O texto não muda, então seleção e cópia continuam iguais.
-    static func styled(_ text: AttributedString, codeSize: CGFloat) -> AttributedString {
+    static func styled(_ text: AttributedString, codeSize: CGFloat, resolveLocalLinks: Bool = false) -> AttributedString {
         var styled = text
         for run in text.runs {
             let intent = run.inlinePresentationIntent ?? []
@@ -67,7 +77,11 @@ enum MarkdownInline {
                     styled[styled.characters.index(before: run.range.lowerBound)..<run.range.lowerBound].swiftUI.kern = codeMargin
                 }
             }
-            if run.link != nil {
+            if let link = run.link {
+                if resolveLocalLinks {
+                    let normalized = ConversationLink.clickableURL(for: link)
+                    if normalized != link { styled[run.range].link = normalized }
+                }
                 styled[run.range].swiftUI.foregroundColor = Palette.link
                 styled[run.range].swiftUI.underlineStyle = .single
             }
@@ -125,9 +139,10 @@ private struct MarkdownInlineView: View {
     let text: String
     var style = Typo.answer
     @Environment(\.fontPreferences) private var preferences
+    @Environment(\.allowsLocalMarkdownLinks) private var allowsLocalLinks
 
     private func styled(_ text: AttributedString) -> AttributedString {
-        MarkdownInline.styled(text, codeSize: preferences.pointSize(base: style.size) - 2)
+        MarkdownInline.styled(text, codeSize: preferences.pointSize(base: style.size) - 2, resolveLocalLinks: allowsLocalLinks)
     }
 
     @ViewBuilder private func content(_ text: AttributedString) -> some View {
