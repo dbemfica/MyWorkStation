@@ -59,8 +59,8 @@ extension SessionsController {
             selection = AgentSelection(providerID: ref.providerID, accountID: ref.accountID, modelID: model.id, effort: model.defaultEffort)
         }
         setSelection(new, selection)
-        // O planejamento e o card são da conversa de origem.
-        mutate(new) { $0.isPlanning = false }
+        // Só a escolha de cards do rascunho acompanha o planejamento, sem revisões ou aprovações.
+        mutate(new) { $0.referencePicks = origin.referencePicks }
         mutate(id) { s in
             s.draft = ""
             s.context = []
