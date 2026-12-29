@@ -221,6 +221,7 @@ struct ThreadView: View {
     @State private var follow = ScrollFollowBox()
     /// Vive com a conversa aberta: a linha que sai e volta pela rolagem não surge de novo.
     @State private var fades = BlockFadeMemory()
+    @State private var entrances = EntranceMemory()
     @State private var late = LateContent()
     @State private var glide = DrawnGlide()
 
@@ -232,6 +233,7 @@ struct ThreadView: View {
     private func history(_ timeline: SessionTimeline) -> some View {
         let thread = projection.thread
         fades.seed(timeline.openingMessages)
+        entrances.seed { timeline.openingKeys.union(thread.plan.map(PlanEntrance.keys) ?? []) }
         return ScrollView {
             // A linha de ações, com 28 pt no pé de cada mensagem, completa os 40 pt entre pergunta e resposta.
             LazyVStack(alignment: .leading, spacing: Size.conversationGap) {
@@ -268,6 +270,7 @@ struct ThreadView: View {
             .modifier(DrawnGlideModifier(glide: glide))
         }
         .environment(\.blockFadeMemory, fades)
+        .environment(\.entranceMemory, entrances)
         .environment(late)
         .scrollPosition($position)
         .scrollIndicators(.automatic)

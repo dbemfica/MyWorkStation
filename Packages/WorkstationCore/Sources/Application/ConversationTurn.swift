@@ -41,6 +41,8 @@ public struct ConversationTurn: Hashable, Sendable, Identifiable {
 
         public var hasActivity: Bool { !activities.isEmpty || !subagents.isEmpty }
         var changesFiles: Bool { activities.contains { $0.kind == .fileChange } }
+        /// Chave do surgimento na tela. O `id` não basta: o trecho que abre o turno tem o mesmo em todos os turnos.
+        public var entranceKey: String { "\(promptID?.uuidString ?? "")/\(id)" }
     }
 
     public enum Block: Hashable, Sendable, Identifiable {
@@ -59,6 +61,17 @@ public struct ConversationTurn: Hashable, Sendable, Identifiable {
             case .turn(let turn): turn.id
             case .segment(let segment): segment.id
             case .turnFiles(let turn): "files-\(turn.id)"
+            }
+        }
+
+        /// O que deste bloco surge aos poucos na tela. A resposta do agente fica de fora: o texto dela já surge por blocos.
+        public var entranceKeys: [String] {
+            switch self {
+            case .message(let message): message.role == .user ? [id] : []
+            case .activities: [id]
+            case .turn(let turn): [id] + turn.segments.filter(\.hasActivity).map(\.entranceKey)
+            case .segment(let segment): [segment.entranceKey]
+            case .turnFiles: []
             }
         }
 

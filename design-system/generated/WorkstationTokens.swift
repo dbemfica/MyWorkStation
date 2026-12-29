@@ -175,6 +175,9 @@ enum WorkstationTokens {
     enum Motion {
         static let feedback: Double = 120 / 1_000
         static let transition: Double = 180 / 1_000
+        static let entrance: Double = 200 / 1_000
+        static let stagger: Double = 40 / 1_000
+        static let staggerMax: Double = 320 / 1_000
         static let blockFade: Double = 600 / 1_000
         static let toastStandard: Double = 3600 / 1_000
     }

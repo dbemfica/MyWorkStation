@@ -107,11 +107,8 @@ struct ActivityGroupsView: View {
         let title = SubagentGroupPresentation.title(subagents)
         return CollapsibleActivityGroup(header: SubagentGroupPresentation.header(subagents), title: title,
                                         label: "Subagentes: \(title)") {
-            ForEach(entries) { entry in
+            CascadeRows(items: entries, isSeparated: true) { entry in
                 SubagentActivityRow(subagent: entry.subagent, items: entry.items, timeline: timeline)
-                if entry.id != entries.last?.id {
-                    Rectangle().fill(Palette.separator.opacity(0.5)).frame(height: 1)
-                }
             }
         }
     }
@@ -121,10 +118,10 @@ struct ActivityGroupsView: View {
         return CollapsibleActivityGroup(header: ActivityGroupPresentation.header(for: groups.fileChanges),
                                         title: "\(count) \(groups.fileCount == 1 ? "alterado" : "alterados")",
                                         label: "Arquivos alterados: \(count)") {
-            ForEach(groups.files) { file in
+            CascadeRows(items: groups.files) { file in
                 TurnFileRow(file: file, onCopy: copyFile.map { copy in { copy(file) } })
             }
-            ActivityRows(items: groups.fileChanges, subagentName: subagentName, timeline: timeline)
+            ActivityRows(items: groups.fileChanges, subagentName: subagentName, timeline: timeline, precedingRows: groups.files.count)
         }
     }
 }
@@ -166,7 +163,7 @@ struct TurnFilesView: View {
                 CollapsibleActivityGroup(header: ActivityGroupPresentation.header(for: []),
                                          title: "Alterações deste turno · \(count)",
                                          label: "Arquivos alterados: \(count)", value: "Total do turno") {
-                    ForEach(files) { file in
+                    CascadeRows(items: files) { file in
                         TurnFileRow(file: file) {
                             Task { await model.copyTurnFile(file.path, prompt: turn.promptID, in: projection.id) }
                         }
@@ -318,11 +315,31 @@ private struct ActivityRows: View {
     let items: [ActivityItem]
     let subagentName: (String?) -> String?
     let timeline: SessionTimeline?
+    var precedingRows = 0
 
     var body: some View {
-        ForEach(items) { item in
+        CascadeRows(items: items, isSeparated: true, precedingRows: precedingRows) { item in
             LiveActivityRow(item: item, node: timeline?.activity(item.id), subagentName: subagentName(item.subagentID))
-            if item.id != items.last?.id {
+        }
+    }
+}
+
+/// Linhas de um grupo aberto: surgem uma a uma ao abrir. A que chega com o grupo já aberto surge sem esperar as outras.
+private struct CascadeRows<Item: Identifiable, Row: View>: View {
+    let items: [Item]
+    var isSeparated = false
+    /// Linhas acima destas no mesmo grupo, para a cascata seguir de uma lista para a outra.
+    var precedingRows = 0
+    @ViewBuilder let row: (Item) -> Row
+    @State private var batch = EntranceBatch()
+
+    var body: some View {
+        let start = batch.start(count: items.count)
+        // Só na abertura as linhas de cima ainda estão surgindo.
+        let offset = start == 0 ? precedingRows : -start
+        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+            row(item).entrance(order: index + offset)
+            if isSeparated, index < items.count - 1 {
                 Rectangle().fill(Palette.separator.opacity(0.5)).frame(height: 1)
             }
         }
@@ -482,6 +499,8 @@ struct PlanCard: View {
     let projection: SessionProjection
     /// Escolha do usuário; sem ela, o plano concluído fica recolhido.
     @State private var expanded: Bool?
+    @State private var batch = EntranceBatch()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let _ = BodyCounter.hit("PlanCard")
@@ -507,7 +526,12 @@ struct PlanCard: View {
                 if let explanation = plan.explanation, !explanation.isEmpty {
                     Text(explanation).type(Typo.body).foregroundStyle(Palette.text)
                 }
-                ForEach(Array(plan.steps.enumerated()), id: \.offset) { _, step in row(step) }
+                let start = batch.start(count: plan.steps.count, of: PlanEntrance.cardKey(plan))
+                // A identidade inclui o turno: as etapas de outro plano são outras linhas.
+                ForEach(Array(plan.steps.enumerated()), id: \.offset) { index, step in
+                    let key = PlanEntrance.stepKey(plan, index)
+                    row(step).entrance(key: key, order: index - start).id(key)
+                }
             }
         }
         .padding(Size.space3)
@@ -533,6 +557,8 @@ struct PlanCard: View {
                 .foregroundStyle(step.status == .inProgress ? Palette.text : Palette.textSecondary)
                 .strikethrough(step.status == .completed, color: Palette.textSecondary)
         }
+        // O símbolo, a cor e o risco trocam sem salto quando a etapa muda de estado.
+        .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Motion.transition), value: step.status)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(step.text), \(step.label)")
     }

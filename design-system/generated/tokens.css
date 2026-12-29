@@ -182,6 +182,9 @@
 
   --mws-motion-feedback: 120ms;
   --mws-motion-transition: 180ms;
+  --mws-motion-entrance: 200ms;
+  --mws-motion-stagger: 40ms;
+  --mws-motion-stagger-max: 320ms;
   --mws-motion-block-fade: 600ms;
   --mws-motion-toast-standard: 3600ms;
 }
