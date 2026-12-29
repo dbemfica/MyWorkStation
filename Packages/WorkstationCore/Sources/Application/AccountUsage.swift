@@ -55,10 +55,13 @@ extension SessionsController {
                 let capabilities = runtimeCapabilities(ref)
                 var usage = usage(of: ref)
                 usage.isLoading = false
-                usage.quotaFailed = capabilities.usageLimits && windows == nil
+                // Um evento do turno já atualizou a cota, mas os tokens ainda são válidos.
+                if accountUsage[ref]?.isLoading == true {
+                    usage.quotaFailed = capabilities.usageLimits && windows == nil
+                    if let windows { usage.windows = windows; usage.windowsReadAt = Date() }
+                }
                 usage.tokensFailed = capabilities.accountTokens && tokens == nil
                 // Falha na leitura mantém o último valor lido, com o horário dele.
-                if let windows { usage.windows = windows; usage.windowsReadAt = Date() }
                 if let tokens { usage.tokens = tokens }
                 accountUsage[ref] = usage
             }
@@ -70,7 +73,6 @@ extension SessionsController {
         if case .identityChanged = accounts?.block(ref) { return }
         var usage = usage(of: ref)
         // Mais nova que qualquer leitura em andamento.
-        if usage.isLoading { _ = nextUsageReading(ref) }
         usage.isLoading = false
         usage.windows = windows
         usage.windowsReadAt = Date()
