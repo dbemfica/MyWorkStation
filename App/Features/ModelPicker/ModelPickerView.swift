@@ -12,7 +12,7 @@ struct ModelPickerView: View {
     @State private var query = ""
     @State private var provider: ModelPickerCatalog.Filter = .favorites
     /// Conta da linha escolhida; `nil` é a que a conversa usaria.
-    @State private var chosenAccount: AccountID?
+    @State private var chosen: AgentAccountRef?
     @State private var highlighted: String?
     @FocusState private var searchFocused: Bool
 
@@ -23,17 +23,17 @@ struct ModelPickerView: View {
         guard blockedAccount == nil else { return [] }
         return ModelPickerCatalog(catalog: model.sessions.catalog, favorites: model.sessions.favorites,
                                   account: { model.sessions.preferredAccount(for: $0, in: sessionID) })
-            .models(query: query, filter: provider, selectedAccount: chosenAccount)
+            .models(query: query, filter: provider, selectedAccount: chosen?.accountID, selectedProvider: chosen?.providerID)
     }
 
     /// Conta aberta na lista, quando um agente está escolhido.
     private var openAccount: AgentAccountRef? {
-        guard query.isEmpty, case .agent(let id) = provider else { return nil }
-        return AgentAccountRef(id, chosenAccount ?? model.sessions.preferredAccount(for: id, in: sessionID))
+        guard case .agent(let id) = provider else { return nil }
+        return AgentAccountRef(id, chosen?.accountID ?? model.sessions.preferredAccount(for: id, in: sessionID))
     }
 
     private var blockedAccount: AgentAccountRef? {
-        openAccount.flatMap { model.sessions.canSelect(sessionID, $0) ? nil : $0 }
+        (openAccount ?? chosen).flatMap { model.sessions.canSelect(sessionID, $0) ? nil : $0 }
     }
 
     var activeModel: ModelDescriptor? { session.flatMap { model.sessions.model(for: $0.selection) } }
@@ -113,7 +113,8 @@ struct ModelPickerView: View {
 
     @ViewBuilder private var providers: some View {
         PickerOption(label: "Favoritos", symbol: "star", isSelected: provider == .favorites && query.isEmpty) {
-            provider = .favorites; query = ""; chosenAccount = nil
+            if blockedAccount != nil { chosen = nil }
+            provider = .favorites; query = ""
         }
         ForEach(model.agentDescriptors) { descriptor in
             ForEach(model.pickerAgents(of: descriptor)) { agent in
@@ -122,7 +123,7 @@ struct ModelPickerView: View {
                              symbol: "sparkles",
                              iconAsset: ModelProviderIcon.asset(for: descriptor.id),
                              isSelected: openAccount == agent.ref) {
-                    provider = .agent(descriptor.id); query = ""; chosenAccount = agent.ref.accountID
+                    provider = .agent(descriptor.id); query = ""; chosen = agent.ref
                 }
             }
         }
