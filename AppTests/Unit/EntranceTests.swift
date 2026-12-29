@@ -16,6 +16,19 @@ struct EntranceTests {
         #expect(EntranceTiming.delay(order: 200) == Tokens.Motion.staggerMax)
     }
 
+    @Test("lista grande abre sem cascata, e a decisão não muda com a lista aberta")
+    func largeListsOpenAtOnce() {
+        let small = EntranceBatch(), large = EntranceBatch()
+        _ = small.start(count: EntranceTiming.limit)
+        _ = large.start(count: EntranceTiming.limit + 1)
+        #expect(small.animates == true)
+        #expect(large.animates == false)
+        _ = small.start(count: EntranceTiming.limit + 1)
+        _ = large.start(count: 1)
+        #expect(small.animates == true)
+        #expect(large.animates == false)
+    }
+
     @Test("os itens de uma leva contam a partir do primeiro novo")
     func batchCountsFromFirstNewItem() {
         let batch = EntranceBatch()

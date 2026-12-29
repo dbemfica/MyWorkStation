@@ -335,10 +335,11 @@ private struct CascadeRows<Item: Identifiable, Row: View>: View {
 
     var body: some View {
         let start = batch.start(count: items.count)
+        let animates = batch.animates == true
         // Só na abertura as linhas de cima ainda estão surgindo.
         let offset = start == 0 ? precedingRows : -start
         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-            row(item).entrance(order: index + offset)
+            if animates { row(item).entrance(order: index + offset) } else { row(item) }
             if isSeparated, index < items.count - 1 {
                 Rectangle().fill(Palette.separator.opacity(0.5)).frame(height: 1)
             }

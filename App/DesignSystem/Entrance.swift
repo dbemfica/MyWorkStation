@@ -3,6 +3,9 @@ import Domain
 
 /// Ritmo da cascata: um atraso curto por item, com teto. A lista longa termina no mesmo tempo que uma curta.
 enum EntranceTiming {
+    /// Lista que abre com mais linhas do que isto aparece direto. Com 200 linhas, a cascata custava 11% a mais de CPU ao abrir.
+    static let limit = 40
+
     static func delay(order: Int) -> Double {
         min(Double(max(0, order)) * Tokens.Motion.stagger, Tokens.Motion.staggerMax)
     }
@@ -14,8 +17,11 @@ enum EntranceTiming {
 final class EntranceBatch {
     private var count = 0
     private var first = 0
+    /// Decidido na abertura e fixo depois: trocar de ramo recriaria as linhas e fecharia as abertas.
+    private(set) var animates: Bool?
 
     func start(count: Int) -> Int {
+        if animates == nil { animates = count <= EntranceTiming.limit }
         if count != self.count {
             first = min(count, self.count)
             self.count = count
