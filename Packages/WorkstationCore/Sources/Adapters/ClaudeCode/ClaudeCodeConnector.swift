@@ -475,7 +475,9 @@ actor ClaudeSessions {
     final class Live {
         let transport: any LineTransport
         let config: [String?]
-        var claudeSessionID: String
+        /// Conversa que o processo mantém. A CLI pode trocar o ID; os anteriores continuam valendo para ele.
+        var claudeSessionID: String { didSet { knownSessionIDs.insert(claudeSessionID) } }
+        private(set) var knownSessionIDs: Set<String>
         let workingDirectory: String?
         var reader: Task<Void, Never>?
         var turn: Continuation?
@@ -509,6 +511,12 @@ actor ClaudeSessions {
             self.transport = transport
             self.config = config
             self.claudeSessionID = claudeSessionID
+            knownSessionIDs = [claudeSessionID]
+        }
+
+        /// O pedido continua a conversa deste processo. Sem referência ou com outra, ele precisa de um processo próprio.
+        func continues(_ request: AgentTurnRequest) -> Bool {
+            request.providerSessionRef.map(knownSessionIDs.contains) ?? false
         }
     }
 
@@ -528,7 +536,8 @@ actor ClaudeSessions {
 
     /// `acceptedRun` é a execução de uma mensagem que esperou o turno do agente: o app já a conhece.
     func startTurn(_ request: AgentTurnRequest, continuation: Continuation, acceptedRun: RunID? = nil, spawn: @escaping Spawn) throws {
-        if let existing = live[request.sessionID], existing.turn != nil, existing.isOwnTurn, existing.held == nil {
+        if let existing = live[request.sessionID], existing.turn != nil, existing.isOwnTurn, existing.held == nil,
+           existing.continues(request) {
             // O restante do turno do agente segue nesta execução, e a mensagem sai no fim dele.
             existing.turn?.finish()
             existing.turn = continuation
@@ -545,13 +554,14 @@ actor ClaudeSessions {
                       request.refusesEdits ? "refusesEdits" : nil]
         suggestions[request.sessionID] = nil
         var session = live[request.sessionID]
-        if let existing = session, existing.config != config || existing.turn != nil || (existing.proposedPlan && !request.isPlanning) {
+        if let existing = session, existing.config != config || existing.turn != nil || !existing.continues(request)
+            || (existing.proposedPlan && !request.isPlanning) {
             stop(request.sessionID, error: nil)
             session = nil
         }
         if session == nil {
             let newID = UUID().uuidString.lowercased()
-            var resume = request.providerSessionRef ?? live[request.sessionID]?.claudeSessionID
+            var resume = request.providerSessionRef
             var fork = false
             if resume == nil, let source = request.forkFromRef {
                 resume = source
