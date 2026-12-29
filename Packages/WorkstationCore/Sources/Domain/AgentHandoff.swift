@@ -2,7 +2,9 @@ import Foundation
 
 /// Sessão nativa de uma conta nesta conversa (thread do Codex, sessão do Claude Code…) e até onde ela conhece o histórico.
 public struct ProviderSessionBinding: Hashable, Sendable, Codable {
-    public var account: AgentAccountRef
+    public private(set) var providerID: ConnectorID
+    /// Sem valor, é a conta principal, como em `AgentSelection`.
+    public private(set) var accountID: AccountID?
     public var ref: String
     /// Pasta em que a sessão nasceu: noutra pasta ela não vale.
     public var workingDirectory: String?
@@ -16,12 +18,15 @@ public struct ProviderSessionBinding: Hashable, Sendable, Codable {
     public var runtimeInfo: RuntimeSessionInfo?
 
     public init(account: AgentAccountRef, ref: String, workingDirectory: String?, confirmedThrough: UUID? = nil, startedAt: UUID? = nil) {
-        self.account = account
+        providerID = account.providerID
+        accountID = account.isMain ? nil : account.accountID
         self.ref = ref
         self.workingDirectory = workingDirectory
         self.confirmedThrough = confirmedThrough
         self.startedAt = startedAt
     }
+
+    public var account: AgentAccountRef { AgentAccountRef(providerID, accountID ?? .main) }
 }
 
 /// O que um agente ainda não recebeu, já dentro do orçamento e na ordem da conversa.
@@ -87,7 +92,9 @@ public struct HandoffRecord: Hashable, Sendable, Codable, Identifiable {
     public static let limit = 20
 
     public var id: UUID
-    public var account: AgentAccountRef
+    public private(set) var providerID: ConnectorID
+    /// Sem valor, é a conta principal, como em `AgentSelection`.
+    public private(set) var accountID: AccountID?
     /// Mensagem do usuário que levou o histórico.
     public var messageID: UUID
     /// Geração do contexto em que a entrega foi montada.
@@ -102,7 +109,8 @@ public struct HandoffRecord: Hashable, Sendable, Codable, Identifiable {
     public init(id: UUID = UUID(), account: AgentAccountRef, messageID: UUID, generation: Int, plan: HandoffPlan, state: State = .prepared,
                 createdAt: Date = Date()) {
         self.id = id
-        self.account = account
+        providerID = account.providerID
+        accountID = account.isMain ? nil : account.accountID
         self.messageID = messageID
         self.generation = generation
         mode = plan.mode
@@ -112,6 +120,8 @@ public struct HandoffRecord: Hashable, Sendable, Codable, Identifiable {
         self.state = state
         self.createdAt = createdAt
     }
+
+    public var account: AgentAccountRef { AgentAccountRef(providerID, accountID ?? .main) }
 }
 
 // MARK: Sessões nativas da conversa
@@ -286,7 +296,7 @@ public enum HandoffPlanner {
                             redact: (String) -> String = { $0 }) -> HandoffPlan {
         let scan = scan(session, for: account, before: messageID)
         var items: [Item] = []
-        let records = records(session, scan: scan, redact: redact)
+        let records = records(session, scan: scan, limit: budget, redact: redact)
         for index in scan.unknown {
             let message = session.messages[index]
             if let text = text(of: message) {
@@ -367,19 +377,25 @@ public enum HandoffPlanner {
     }
 
     /// Um registro por mensagem, com o que os agentes fizeram depois dela. Sem saída, sem argumentos e sem caminho de fora do projeto.
-    private static func records(_ session: AgentSession, scan: Scan, redact: (String) -> String) -> [UUID: Item] {
+    /// Vai da ação mais nova à mais antiga e para no que já não caberia: `redact` custa caro numa conversa longa.
+    private static func records(_ session: AgentSession, scan: Scan, limit: Int, redact: (String) -> String) -> [UUID: Item] {
         guard !scan.unknown.isEmpty, !session.activities.isEmpty else { return [:] }
         let anchors = Set(scan.unknown.map { session.messages[$0].id })
         var lines: [UUID: [String]] = [:], important: Set<UUID> = []
-        for item in session.activities {
+        // Arquivos alterados e falhas têm espaço próprio, então os comandos comuns não os tiram da conta.
+        var used = 0, usedByImportant = 0
+        for item in session.activities.reversed() {
             guard let anchor = item.afterMessageID, anchors.contains(anchor), !item.isUserCommand else { continue }
-            guard var line = describe(item, folder: session.workingDirectory) else { continue }
+            let isImportant = item.kind == .fileChange || item.state == .failed
+            guard (isImportant ? usedByImportant : used) < limit, var line = describe(item, folder: session.workingDirectory) else { continue }
             line = "- " + redact(line)
-            if item.kind == .fileChange || item.state == .failed { important.insert(anchor) }
-            if lines[anchor]?.contains(line) != true { lines[anchor, default: []].append(line) }
+            if isImportant { important.insert(anchor) }
+            guard lines[anchor]?.contains(line) != true else { continue }
+            lines[anchor, default: []].append(line)
+            if isImportant { usedByImportant += line.count } else { used += line.count }
         }
         return lines.reduce(into: [:]) { result, pair in
-            result[pair.key] = Item(entry: .init(role: .record, text: "Ações do agente:\n" + pair.value.joined(separator: "\n")),
+            result[pair.key] = Item(entry: .init(role: .record, text: "Ações do agente:\n" + pair.value.reversed().joined(separator: "\n")),
                                     isImportant: important.contains(pair.key))
         }
     }

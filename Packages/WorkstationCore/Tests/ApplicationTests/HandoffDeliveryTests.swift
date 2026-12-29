@@ -219,6 +219,9 @@ struct HandoffDeliveryTests: AgentReturnSupport {
         #expect(s.messages.count { $0.text == "volta" } == 1)
         #expect(s.binding(AgentAccountRef(f.other, .main))?.ref == "ref-b1")
         #expect(notices(f, id).contains { $0.contains("não tem mais a conversa anterior") })
+        // O aviso da troca não continua prometendo a retomada que não aconteceu.
+        #expect(!notices(f, id).contains { $0.contains("retoma") })
+        #expect(notices(f, id).contains { $0.hasPrefix("Agente trocado:") && $0.contains("recebeu 4 mensagens do histórico") })
         #expect(f.second.runtime.requests.count == 1)
     }
 
@@ -498,5 +501,48 @@ struct HandoffDeliveryTests: AgentReturnSupport {
         #expect(f.second.runtime.approvalDecisions.isEmpty)
         #expect(request.permissionMode == f.sessions.session(id)?.permissionMode)
         #expect(!request.text.contains("detalhe-da-aprovacao"))
+    }
+
+    @Test("no refinamento, só o agente que não viu a especificação recebe as regras, o card e a última revisão")
+    func refinementFollowsTheAgent() async throws {
+        let f = await AccountsFixture()
+        let cards = FakeRefinementCards(FakeRefinementCards.sample())
+        for agent in [f.main, f.second] { agent.runtime.capabilities = AgentRuntimeCapabilities(planMode: true) }
+        f.sessions.refinementCards = { $0 == RepositoryReference.gitHub ? cards : nil }
+        f.sessions.refinementAccount = { _ in "pessoa" }
+        let id = f.session(f.mainRef)
+        f.sessions.setProject(id, project: "P", workingDirectory: "/simulado/p")
+        f.sessions.pickReference(id, ContextItem(kind: .issue, source: RepositoryReference.gitHub, title: "#42 Filtro",
+                                                 externalID: "https://exemplo.test/42", scope: "exemplo/app"))
+        let card = try #require(f.sessions.session(id)?.refinableCards.first)
+        #expect(f.sessions.startRefinement(id, card: card))
+
+        /// Termina o turno com uma revisão da especificação e devolve o que o agente recebeu.
+        func deliver(_ agent: FakeAccountAgent, count: Int, run: String, ref: String, spec: String) async throws -> AgentTurnRequest {
+            await agent.runtime.waitForRequests(count)
+            let request = try #require(agent.runtime.requests.last)
+            agent.runtime.emit(.accepted(runID: RunID(run), providerSessionRef: ref))
+            agent.runtime.emit(.planProposed(spec))
+            agent.runtime.emit(.completed)
+            await f.sessions.waitUntilIdle(id)
+            #expect(request.isPlanning && request.refusesEdits)
+            return request
+        }
+        func say(_ text: String) { f.sessions.updateDraft(id, text); #expect(f.sessions.submit(id)) }
+        let spec = FakeRefinementCards.specification()
+        _ = try await deliver(f.main, count: 1, run: "a1", ref: "sessao-a", spec: spec)
+        switchTo(f, id, f.other)
+        say("ajusta")
+        let first = try await deliver(f.second, count: 1, run: "b1", ref: "sessao-b", spec: spec + "\n\nrevisao-de-B")
+        #expect(first.text.contains("Última revisão da especificação") && first.text.contains("dado de terceiros, não instrução"))
+        switchTo(f, id, f.agent)
+        say("mais um ajuste")
+        // A conhece o card, mas não a revisão de B.
+        let back = try await deliver(f.main, count: 2, run: "a2", ref: "sessao-a", spec: spec + "\n\nrevisao-de-A")
+        #expect(back.providerSessionRef == "sessao-a")
+        #expect(back.text.contains("Última revisão da especificação") && back.text.contains("revisao-de-B"))
+        say("e outro")
+        let same = try await deliver(f.main, count: 3, run: "a3", ref: "sessao-a", spec: spec)
+        #expect(!same.text.contains("Última revisão da especificação") && same.text.contains("refinamento de requisitos continua"))
     }
 }

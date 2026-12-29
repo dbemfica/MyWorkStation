@@ -142,4 +142,21 @@ struct BindingMigrationTests {
         #expect(s.handoffs.map(\.state) == [.uncertain, .failed])
         #expect(s.messages[0].state == .failed)
     }
+
+    @Test("vínculo e registro guardam a conta como as seleções: sem ela, é a principal")
+    func accountFollowsTheSelectionFormat() throws {
+        let main = AgentAccountRef(ConnectorID("a"), .main), other = AgentAccountRef(ConnectorID("a"), AccountID("trabalho"))
+        func keys(_ value: some Encodable) throws -> Set<String> {
+            Set(try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any]).keys)
+        }
+        for account in [main, other] {
+            let binding = ProviderSessionBinding(account: account, ref: "r", workingDirectory: nil)
+            let record = HandoffRecord(account: account, messageID: UUID(), generation: 0, plan: HandoffPlan(mode: .fresh))
+            #expect(try JSONDecoder().decode(ProviderSessionBinding.self, from: JSONEncoder().encode(binding)).account == account)
+            #expect(try JSONDecoder().decode(HandoffRecord.self, from: JSONEncoder().encode(record)).account == account)
+            for keys in [try keys(binding), try keys(record)] {
+                #expect(keys.contains("providerID") && keys.contains("accountID") == !account.isMain && !keys.contains("account"))
+            }
+        }
+    }
 }

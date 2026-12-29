@@ -240,8 +240,10 @@ extension SessionsController {
         let text = record.mode == .resume
             ? "\(name) retomou a conversa que já tinha aqui e recebeu \(count) do que ainda não tinha visto\(omissions)\(accountSuffix(record.account))."
             : "\(name) recebeu \(count) do histórico\(omissions)\(accountSuffix(record.account))."
-        if index > 0, s.messages[index - 1].role == .system, s.messages[index - 1].text.hasPrefix(Self.handoffPrefix) {
-            s.messages[index - 1].text = "\(Self.handoffPrefix) \(text)"
+        // Entre o aviso e a mensagem pode haver outra nota, como a da sessão que não existe mais.
+        let notes = s.messages[..<index].indices.reversed().prefix { s.messages[$0].role == .system }
+        if let notice = notes.first(where: { s.messages[$0].text.hasPrefix(Self.handoffPrefix) }) {
+            s.messages[notice].text = "\(Self.handoffPrefix) \(text)"
         } else if !omissions.isEmpty {
             s.messages.insert(Message(role: .system, text: text.prefix(1).uppercased() + text.dropFirst()), at: index)
         }
