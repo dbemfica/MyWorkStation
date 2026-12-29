@@ -81,10 +81,7 @@ extension SessionsController {
     /// Seleção dos textos auxiliares: o agente fixo das Configurações na conta da conversa ou, em outro agente, na padrão dele.
     func auxiliarySelection(_ fixed: AgentSelection?, for s: AgentSession) -> AgentSelection {
         guard let fixed else { return s.selection }
-        let selection = helperSelection(fixed, from: s.id)
-        // O modelo fixo pode não existir na conta da conversa: vale o dela, sem mudar de conta.
-        if accounts != nil, selection.providerID == s.selection.providerID, model(for: selection) == nil { return s.selection }
-        return selection
+        return helperSelection(fixed, from: s.id)
     }
 
     func defaultModel(of ref: AgentAccountRef) -> ModelDescriptor? {
