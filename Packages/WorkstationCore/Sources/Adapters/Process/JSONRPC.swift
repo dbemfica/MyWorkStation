@@ -154,13 +154,24 @@ public final class ProcessLineTransport: LineTransport, @unchecked Sendable {
     private let errors = Pipe()
     private let lock = NSLock()
     private var buffer = Data()
-    private var continuation: AsyncStream<String>.Continuation?
+    private var recentErrors: [String] = []
+    private let continuation: AsyncStream<String>.Continuation
+    /// Termina quando o processo encerra e os canais chegam ao fim. Uma última linha sem quebra também é entregue.
     public let incoming: AsyncStream<String>
-    /// Últimas linhas de stderr, sem conteúdo sensível conhecido, para diagnóstico.
-    public private(set) var diagnostics: [String] = []
+    /// Últimas linhas de stderr, sem conteúdo sensível conhecido, para diagnóstico. Completas quando `incoming` termina.
+    public var diagnostics: [String] { lock.withLock { recentErrors } }
 
-    public init(executable: String, arguments: [String], workingDirectory: String? = nil,
-                environment: [String: String] = EnvironmentSanitizer.sanitize(ProcessInfo.processInfo.environment)) throws {
+    public convenience init(executable: String, arguments: [String], workingDirectory: String? = nil,
+                            environment: [String: String] = EnvironmentSanitizer.sanitize(ProcessInfo.processInfo.environment)) throws {
+        try self.init(executable: executable, arguments: arguments, workingDirectory: workingDirectory, environment: environment,
+                      read: { $0.availableData })
+    }
+
+    /// `read` é a costura dos testes: leitura de um canal com dados disponíveis.
+    /// `drainLimit` limita a espera pelo fim dos canais depois que o processo termina. Só se esgota quando outro processo herdou um canal.
+    init(executable: String, arguments: [String], workingDirectory: String? = nil,
+         environment: [String: String] = EnvironmentSanitizer.sanitize(ProcessInfo.processInfo.environment),
+         read: @escaping @Sendable (FileHandle) -> Data, drainLimit: Double = 1) throws {
         let (stream, continuation) = AsyncStream<String>.makeStream(bufferingPolicy: .unbounded)
         incoming = stream
         self.continuation = continuation
@@ -171,25 +182,31 @@ public final class ProcessLineTransport: LineTransport, @unchecked Sendable {
         process.standardInput = input
         process.standardOutput = output
         process.standardError = errors
-        output.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            if data.isEmpty { return }
-            self?.consume(data)
+        let lines = ChannelReader(output.fileHandleForReading, read: read) { [weak self] in self?.consume($0) }
+        let diagnostics = ChannelReader(errors.fileHandleForReading, read: read) { [weak self] in self?.diagnose($0) }
+        // As linhas só terminam com três avisos: o fim de cada canal e o término do processo.
+        let pending = DispatchGroup()
+        pending.enter()
+        lines.start(pending)
+        diagnostics.start(pending)
+        pending.notify(queue: .global()) { [weak self] in
+            self?.deliverLastLine()
+            continuation.finish()
         }
-        errors.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            let text = String(decoding: handle.availableData, as: UTF8.self)
-            guard let self, !text.isEmpty else { return }
-            self.lock.withLock {
-                self.diagnostics.append(contentsOf: text.split(separator: "\n").map { DiagnosticRedactor.redact(String($0)) })
-                if self.diagnostics.count > 50 { self.diagnostics.removeFirst(self.diagnostics.count - 50) }
+        process.terminationHandler = { [weak lines, weak diagnostics] _ in
+            pending.leave()
+            // Um neto pode herdar os canais e mantê-los abertos: a espera pelo fim deles tem limite.
+            DispatchQueue.global().asyncAfter(deadline: .now() + drainLimit) { [weak lines, weak diagnostics] in
+                lines?.stop()
+                diagnostics?.stop()
             }
         }
-        process.terminationHandler = { [weak self] _ in
-            self?.output.fileHandleForReading.readabilityHandler = nil
-            self?.errors.fileHandleForReading.readabilityHandler = nil
-            self?.lock.withLock { self?.continuation?.finish(); self?.continuation = nil }
+        do { try process.run() } catch {
+            lines.stop()
+            diagnostics.stop()
+            pending.leave()
+            throw error
         }
-        try process.run()
     }
 
     private func consume(_ data: Data) {
@@ -198,8 +215,25 @@ public final class ProcessLineTransport: LineTransport, @unchecked Sendable {
             while let newline = buffer.firstIndex(of: 0x0A) {
                 let line = buffer[buffer.startIndex..<newline]
                 buffer.removeSubrange(buffer.startIndex...newline)
-                if !line.isEmpty { continuation?.yield(String(decoding: line, as: UTF8.self)) }
+                if !line.isEmpty { continuation.yield(String(decoding: line, as: UTF8.self)) }
             }
+        }
+    }
+
+    /// O processo pode sair sem a última quebra de linha. Uma mensagem inteira chega a quem lê;
+    /// uma cortada ao meio não é JSON válido, e quem lê já a descarta.
+    private func deliverLastLine() {
+        lock.withLock {
+            if !buffer.isEmpty { continuation.yield(String(decoding: buffer, as: UTF8.self)) }
+            buffer = Data()
+        }
+    }
+
+    private func diagnose(_ data: Data) {
+        let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").map { DiagnosticRedactor.redact(String($0)) }
+        lock.withLock {
+            recentErrors.append(contentsOf: lines)
+            if recentErrors.count > 50 { recentErrors.removeFirst(recentErrors.count - 50) }
         }
     }
 
@@ -213,6 +247,72 @@ public final class ProcessLineTransport: LineTransport, @unchecked Sendable {
     }
 
     deinit { close() }
+}
+
+/// Repassa os dados de um canal, em ordem, até o fim dele ou até `stop()`, e avisa o grupo uma única vez.
+/// Ler e repassar ocorrem sob a mesma trava: quando o aviso sai, tudo o que foi lido já foi repassado.
+private final class ChannelReader: @unchecked Sendable {
+    /// Capacidade máxima de um canal no macOS.
+    private static let capacity = 65_536
+    private let handle: FileHandle
+    private let read: @Sendable (FileHandle) -> Data
+    private let receive: @Sendable (Data) -> Void
+    private let lock = NSLock()
+    private var pending: DispatchGroup?
+
+    init(_ handle: FileHandle, read: @escaping @Sendable (FileHandle) -> Data, receive: @escaping @Sendable (Data) -> Void) {
+        self.handle = handle
+        self.read = read
+        self.receive = receive
+    }
+
+    func start(_ group: DispatchGroup) {
+        group.enter()
+        lock.withLock { pending = group }
+        // O ciclo com o canal se desfaz em `finish`.
+        handle.readabilityHandler = { _ in
+            self.finish(unless: { self.forwardChunk() > 0 })
+        }
+    }
+
+    /// Encerra sem esperar o fim do canal, depois de repassar o que já estava nele.
+    func stop() {
+        finish(unless: {
+            // Um neto pode escrever sem parar; o que o processo deixou cabe na capacidade do canal.
+            var remaining = Self.capacity
+            while remaining > 0, hasInput {
+                let count = forwardChunk()
+                if count == 0 { break }
+                remaining -= count
+            }
+            return false
+        })
+    }
+
+    /// Roda `reading` se o canal ainda está aberto e o encerra quando ela devolve `false`.
+    /// Um aviso de leitura atrasado não pode ler, e bloquear, num canal já encerrado.
+    private func finish(unless reading: () -> Bool) {
+        let ended = lock.withLock { () -> DispatchGroup? in
+            guard let group = pending, !reading() else { return nil }
+            pending = nil
+            return group
+        }
+        guard let ended else { return }
+        handle.readabilityHandler = nil
+        ended.leave()
+    }
+
+    /// Devolve quantos bytes repassou; zero no fim do canal.
+    private func forwardChunk() -> Int {
+        let chunk = read(handle)
+        if !chunk.isEmpty { receive(chunk) }
+        return chunk.count
+    }
+
+    private var hasInput: Bool {
+        var descriptor = pollfd(fd: handle.fileDescriptor, events: Int16(POLLIN), revents: 0)
+        return poll(&descriptor, 1, 0) > 0
+    }
 }
 
 /// Oculta padrões de credenciais em textos de diagnóstico.
