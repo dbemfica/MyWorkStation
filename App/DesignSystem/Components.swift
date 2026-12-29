@@ -75,7 +75,8 @@ struct FocusRing: ViewModifier {
     }
 }
 
-enum WSButtonVariant { case primary, secondary, quiet, destructive, link }
+/// `interrupt` ocupa o lugar da ação primária enquanto há algo em andamento para interromper.
+enum WSButtonVariant { case primary, secondary, quiet, destructive, interrupt, link }
 
 struct WSButtonStyle: ButtonStyle {
     var variant: WSButtonVariant = .secondary
@@ -114,7 +115,7 @@ struct WSButtonStyle: ButtonStyle {
         var foreground: Color {
             switch variant {
             case .primary: Palette.onAccent
-            case .destructive: Palette.error
+            case .destructive, .interrupt: Palette.error
             case .link: Palette.accent
             default: isSelected ? Palette.accent : Palette.text
             }
@@ -122,6 +123,7 @@ struct WSButtonStyle: ButtonStyle {
         var background: Color {
             switch variant {
             case .primary: hovering && isEnabled ? Palette.accentHover : Palette.accent
+            case .interrupt: Palette.errorSurface
             case .link: .clear
             default:
                 if configuration.isPressed { Palette.hover }
@@ -133,6 +135,7 @@ struct WSButtonStyle: ButtonStyle {
         var border: Color {
             switch variant {
             case .primary: Palette.accent
+            case .interrupt: Palette.error.opacity(hovering && isEnabled ? 1 : 0.5)
             case .quiet, .link: .clear
             default: isSelected ? Palette.focus.opacity(0.6) : Palette.border.opacity(0.7)
             }

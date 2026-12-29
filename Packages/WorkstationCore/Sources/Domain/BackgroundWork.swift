@@ -29,4 +29,7 @@ extension AgentSession {
         backgroundWork != nil && status == .completed && pendingApprovals.isEmpty && pendingQuestions.isEmpty
             && !awaitsPlanDecision && refinement?.phase != .awaitingReply
     }
+
+    /// Há um turno ou uma tarefa em segundo plano para interromper. No compositor, o botão de enviar vira Interromper.
+    public var canInterrupt: Bool { status.isActive || isAwaitingBackground }
 }

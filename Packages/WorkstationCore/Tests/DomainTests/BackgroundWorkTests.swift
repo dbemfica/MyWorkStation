@@ -43,4 +43,12 @@ struct BackgroundWorkTests {
         let copy = try JSONDecoder().decode(AgentSession.self, from: JSONEncoder().encode(session()))
         #expect(copy.backgroundWork == nil)
     }
+
+    @Test("só há o que interromper com turno em andamento ou tarefa em segundo plano", arguments: [
+        (SessionStatus.running, false, true), (.awaitingAction, false, true), (.completed, true, true),
+        (.completed, false, false), (.failed, true, false), (.paused, true, false),
+    ])
+    func interruption(_ status: SessionStatus, waiting: Bool, expected: Bool) {
+        #expect(session(status, waiting: waiting).canInterrupt == expected)
+    }
 }
