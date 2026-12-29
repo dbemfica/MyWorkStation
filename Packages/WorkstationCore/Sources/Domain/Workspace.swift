@@ -262,6 +262,41 @@ public struct PatchFile: Hashable, Sendable, Identifiable {
         return files
     }
 
+    /// Junta os diffs em até `limit` bytes. Quando não cabem todos, os que sobram ficam só com o cabeçalho:
+    /// o arquivo continua listado, sem as linhas alteradas.
+    public static func joined(_ files: [PatchFile], limit: Int) -> String {
+        let headers = files.map(\.header)
+        var room = limit
+        var listed = 0
+        for header in headers {
+            guard header.utf8.count + 1 <= room else { break }
+            room -= header.utf8.count + 1
+            listed += 1
+        }
+        return (0..<listed).map { index in
+            let extra = files[index].patch.utf8.count - headers[index].utf8.count
+            guard extra <= room else { return headers[index] }
+            room -= extra
+            return files[index].patch
+        }.joined(separator: "\n")
+    }
+
+    /// Tudo o que vem antes das linhas alteradas.
+    private var header: String {
+        let marks = ["\n@@", "\nGIT binary patch"].compactMap { patch.range(of: $0)?.lowerBound }
+        return marks.min().map { String(patch[..<$0]) } ?? patch
+    }
+
+    /// Retira os arquivos de `reported`. Os caminhos do diff partem de `root`; os informados são completos ou partem de `directory`.
+    public static func excluding(_ reported: Set<String>, from files: [PatchFile], root: String, directory: String) -> [PatchFile] {
+        guard !reported.isEmpty else { return files }
+        func full(_ path: String, _ base: String) -> String {
+            URL(fileURLWithPath: path.hasPrefix("/") ? path : base + "/" + path).resolvingSymlinksInPath().path
+        }
+        let known = Set(reported.map { full($0, directory) })
+        return files.filter { !known.contains(full($0.path, root)) }
+    }
+
     /// `diff --git a/X b/X`: com o mesmo nome dos dois lados, divide ao meio (nomes com espaço).
     private static func pathFromHeader(_ line: Substring) -> String {
         let rest = line.dropFirst("diff --git ".count)

@@ -11,10 +11,31 @@ public protocol WorkspaceCheckpointPort: Sendable {
     func checkpoint(at directory: String, ref: String) async throws -> String?
     /// Diferença entre dois pontos; `to == nil` compara com o estado atual.
     func diff(from: String, to: String?, at directory: String) async throws -> String
+    /// O que mudou desde o ponto `commit`, com um ponto novo gravado em `ref`; `nil` sem suporte ou fora de um repositório.
+    func changes(since commit: String, at directory: String, ref: String) async throws -> WorkspaceStep?
     /// Mudanças ainda não commitadas (inclusive arquivos novos).
     func uncommittedDiff(at directory: String) async throws -> String
     /// Volta os arquivos ao ponto `commit`, guardando antes o estado atual em `backupRef`.
     func restore(_ commit: String, at directory: String, backupRef: String) async throws
+}
+
+extension WorkspaceCheckpointPort {
+    public func changes(since commit: String, at directory: String, ref: String) async throws -> WorkspaceStep? { nil }
+}
+
+/// Mudanças entre um ponto e o estado atual da pasta.
+public struct WorkspaceStep: Hashable, Sendable {
+    /// Ponto de onde parte a próxima comparação.
+    public var commit: String
+    /// Raiz do repositório, de onde partem os caminhos do diff.
+    public var root: String
+    public var patch: String
+
+    public init(commit: String, root: String, patch: String) {
+        self.commit = commit
+        self.root = root
+        self.patch = patch
+    }
 }
 
 /// Operações de Git da sessão (worktree, commit e envio).
@@ -211,6 +232,9 @@ public enum AuxiliaryText {
     public static func checkpointRef(_ session: SessionID, message: UUID, after: Bool) -> String {
         "refs/myworkstation/checkpoints/\(session.rawValue.uuidString)/\(message.uuidString)-\(after ? "depois" : "antes")"
     }
+
+    /// Última foto tirada durante um turno. Uma por sessão: cada comparação substitui a anterior.
+    public static func stepRef(_ session: SessionID) -> String { "refs/myworkstation/passos/\(session.rawValue.uuidString)" }
 
     public static func backupRef(_ session: SessionID, date: Date = Date()) -> String {
         "refs/myworkstation/backups/\(session.rawValue.uuidString)/\(Int(date.timeIntervalSince1970 * 1000))"
