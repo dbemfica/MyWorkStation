@@ -6,6 +6,8 @@ import Application
 struct SessionsSidebar: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+    /// Em que seção cada sessão já apareceu, para a que muda de lugar surgir no novo.
+    @State private var entrances = EntranceMemory()
 
     var body: some View {
         let _ = BodyCounter.hit("SessionsSidebar")
@@ -44,6 +46,8 @@ struct SessionsSidebar: View {
                 sessionList
             }
         }
+        // A largura do painel muda na hora; só o conteúdo surge.
+        .entrance(key: PanelEntrance.sidebar, lift: 0)
         .background(Palette.sidebar)
         .alert("Excluir sessão?", isPresented: Binding(
             get: { model.sessionToDelete != nil },
@@ -80,17 +84,21 @@ struct SessionsSidebar: View {
                 .padding(.bottom, Size.space3)
                 .frame(minHeight: viewport.size.height, alignment: .top)
             }
+            // Sem memória, as linhas aparecem direto: esta lista muda a cada letra da busca.
+            .environment(\.entranceMemory, nil)
             .accessibilityLabel("Sessões de agentes")
         }
     }
 
     private var sessionList: some View {
         let order = model.sessions.sidebarOrder()
+        for session in order.idle { entrances.place("\(session.id)", at: "idle") }
+        for session in order.working { entrances.place("\(session.id)", at: "working") }
 
         return GeometryReader { viewport in
             ScrollView {
                 VStack(spacing: 0) {
-                    sessionRows(order.idle)
+                    sessionRows(order.idle, in: "idle")
                     if order.idle.isEmpty && order.working.isEmpty {
                         EmptyState(message: "Nenhuma sessão.", detail: "Use Nova sessão para começar.")
                             .padding(.horizontal, Size.space3)
@@ -102,17 +110,18 @@ struct SessionsSidebar: View {
                             .padding(.horizontal, Size.space2)
                             .accessibilityAddTraits(.isHeader)
                     }
-                    sessionRows(order.working)
+                    sessionRows(order.working, in: "working")
                 }
                 .padding(.horizontal, 7)
                 .padding(.bottom, Size.space3)
                 .frame(minHeight: viewport.size.height)
             }
+            .environment(\.entranceMemory, entrances)
             .accessibilityLabel("Sessões de agentes")
         }
     }
 
-    private func sessionRows(_ sessions: [AgentSession]) -> some View {
+    private func sessionRows(_ sessions: [AgentSession], in section: String = "") -> some View {
         let colors = model.sessions.projectColors
         return LazyVStack(spacing: Size.space1) {
             ForEach(sessions) { session in
@@ -149,6 +158,7 @@ struct SessionsSidebar: View {
                     Divider()
                     Button("Excluir sessão", role: .destructive) { model.sessionToDelete = session }
                 }
+                .entrance(key: EntranceMemory.key("\(session.id)", at: section), lift: 0)
                 // As ações principais do menu, sem depender do botão direito.
                 .accessibilityActions {
                     Button("Detalhes da sessão") { model.showDetails(of: session.id) }

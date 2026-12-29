@@ -31,6 +31,7 @@ final class EntranceMemory {
     private var shown: Set<String> = []
     private var seeded = false
     private var batches: [String: EntranceBatch] = [:]
+    private var places: [String: String] = [:]
 
     /// Leva de uma lista da tela. Fica aqui, e não num `@State` da lista: um objeto novo a cada montagem faria a lista
     /// parecer mudada e ser refeita à toa.
@@ -55,6 +56,19 @@ final class EntranceMemory {
     /// Esquece o que não está mais na tela, para o item que sai e volta surgir de novo.
     func keep(_ keys: Set<String>) { shown.formIntersection(keys) }
 
+    /// Registra onde o item está; `nil` quando ele está fechado. Só surge quando muda: na primeira vez aparece direto.
+    func place(_ item: String, at place: String?) {
+        let place = place ?? ""
+        if let old = places[item] {
+            if old != place { shown.remove(Self.key(item, at: old)) }
+        } else if !place.isEmpty {
+            shown.insert(Self.key(item, at: place))
+        }
+        places[item] = place
+    }
+
+    static func key(_ item: String, at place: String) -> String { "\(place)/\(item)" }
+
     /// Para listas curtas: os itens da primeira vez aparecem direto, e depois só surge o que entra.
     func track(_ keys: [String]) {
         seed { keys }
@@ -67,6 +81,19 @@ enum PlanEntrance {
     static func cardKey(_ plan: AgentPlan) -> String { "plan-\(plan.runID?.rawValue ?? "")" }
     static func stepKey(_ plan: AgentPlan, _ index: Int) -> String { "\(cardKey(plan))-\(index)" }
     static func keys(_ plan: AgentPlan) -> [String] { [cardKey(plan)] + plan.steps.indices.map { stepKey(plan, $0) } }
+}
+
+/// Painéis que surgem quando a pessoa os abre. Navegar e trocar de sessão com o painel aberto mostram tudo direto.
+@MainActor
+enum PanelEntrance {
+    private static let open = "open"
+    static let sidebar = EntranceMemory.key("sidebar", at: open)
+    static func side(_ session: SessionID) -> String { EntranceMemory.key("side-\(session)", at: open) }
+
+    static func trackSidebar(isOpen: Bool, in memory: EntranceMemory) { memory.place("sidebar", at: isOpen ? open : nil) }
+    static func trackSide(_ session: SessionID, isOpen: Bool, in memory: EntranceMemory) {
+        memory.place("side-\(session)", at: isOpen ? open : nil)
+    }
 }
 
 extension EnvironmentValues {

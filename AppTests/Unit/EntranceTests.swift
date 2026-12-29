@@ -61,6 +61,28 @@ struct EntranceTests {
         #expect(!memory.shouldEnter("lista/b", reduceMotion: false))
     }
 
+    @Test("só surge o que mudou de lugar: a primeira vez, a navegação e a troca de sessão aparecem direto")
+    func onlyMovesEnter() {
+        let memory = EntranceMemory()
+        @MainActor func enters(_ item: String, at place: String) -> Bool {
+            memory.place(item, at: place)
+            let key = EntranceMemory.key(item, at: place)
+            defer { memory.markShown(key) }
+            return memory.shouldEnter(key, reduceMotion: false)
+        }
+        #expect(!enters("sessão", at: "lista"))
+        #expect(!enters("sessão", at: "lista"))
+        #expect(enters("sessão", at: "trabalhando"))
+        #expect(enters("sessão", at: "lista"))
+        // Painel já aberto na primeira vez; fechado e aberto de novo; e um que começou fechado.
+        #expect(!enters("painel", at: "aberto"))
+        memory.place("painel", at: nil)
+        #expect(enters("painel", at: "aberto"))
+        #expect(!enters("painel", at: "aberto"))
+        memory.place("outro painel", at: nil)
+        #expect(enters("outro painel", at: "aberto"))
+    }
+
     @Test("Reduzir Movimento mostra tudo direto")
     func reduceMotionShowsAtOnce() {
         #expect(!EntranceMemory().shouldEnter("nova", reduceMotion: true))
