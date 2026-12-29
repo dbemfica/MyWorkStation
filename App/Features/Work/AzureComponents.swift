@@ -46,7 +46,7 @@ struct AzureHeader<Actions: View>: View {
 }
 
 /// Rótulo persistente acima de um filtro.
-private struct FilterLabel<Field: View>: View {
+struct FilterLabel<Field: View>: View {
     let label: String
     @ViewBuilder var field: Field
     var body: some View {

@@ -2,12 +2,13 @@ import SwiftUI
 import Domain
 import Application
 
-extension IssueBoard.Column {
+private extension IssueBoard.Period {
     var label: String {
         switch self {
-        case .todo: "A fazer"
-        case .active: "Ativo"
-        case .done: "Finalizado"
+        case .open: "Em aberto"
+        case .currentWeek: "Concluídas nesta semana"
+        case .previousWeek: "Concluídas na semana passada"
+        case .older: "Concluídas há mais tempo"
         }
     }
 }
@@ -15,6 +16,8 @@ extension IssueBoard.Column {
 /// Quadro do repositório: criar por texto, buscar e acompanhar as issues.
 struct IssueBoardView: View {
     @Environment(AppModel.self) private var model
+    @State private var issueType: String?
+    @State private var choosingRepository = false
 
     var body: some View {
         @Bindable var area = model.gitHub
@@ -28,20 +31,24 @@ struct IssueBoardView: View {
         } else {
             GitHubNotices(error: area.issuesError) { await area.load() }
             IssueComposer()
-            TextField("Buscar por #id, título ou #label…", text: $area.search)
-                .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 360)
-                .padding(.bottom, Size.space3)
-                .accessibilityLabel("Buscar issues")
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .bottom, spacing: Size.space3) { filters() }
+                VStack(alignment: .leading, spacing: Size.space3) { filters() }
+            }
+            .padding(.bottom, Size.space3)
+            .onChange(of: area.repository) { _, _ in issueType = nil }
+            .onChange(of: area.issueTypes) { _, types in
+                if let issueType, !types.contains(issueType) { self.issueType = nil }
+            }
             if area.isTruncated { hint("Mostrando as 200 issues abertas mais recentes.") }
-            if !area.hasIssueLinks { hint("Esta versão do gh não informa quais issues cada PR fecha. Atualize o gh para completar a coluna Ativo.") }
+            if !area.hasIssueLinks { hint("Esta versão do gh não informa quais issues cada PR fecha. Atualize o gh para identificar as issues ativas.") }
             if !area.hasLoaded && area.isLoading {
                 GitHubLoading()
             } else if area.issues.isEmpty {
                 if area.issuesError == nil { EmptyState(message: "Este repositório ainda não tem issues.", symbol: "smallcircle.filled.circle") }
             } else {
-                let board = area.board(inSession: sessions).matching(area.search)
-                if board.isEmpty { EmptyState(message: "Nenhuma issue encontrada.", detail: "Ajuste a busca.") } else { columns(board, sessions) }
+                let board = area.board(inSession: sessions).matching(area.search, type: issueType)
+                if board.isEmpty { EmptyState(message: "Nenhuma issue encontrada.", detail: "Ajuste a busca.") } else { sections(board, sessions) }
             }
         }
     }
@@ -50,37 +57,43 @@ struct IssueBoardView: View {
         Text(text).type(Typo.metadata).foregroundStyle(Palette.textSecondary).padding(.bottom, Size.space3)
     }
 
-    private func columns(_ board: IssueBoard, _ sessions: Set<Int>) -> some View {
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 10) {
-                ForEach(IssueBoard.Column.allCases, id: \.self) { column in
-                    let list = board.issues(in: column)
-                    LazyVStack(alignment: .leading, spacing: Size.space3) {
-                        HStack {
-                            Text(column.label).type(Typo.bodyEmphasis).foregroundStyle(Palette.text)
-                            Spacer()
-                            Text("\(list.count)").type(Typo.metadata).foregroundStyle(Palette.textSecondary)
-                        }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(column.label), \(list.count) \(list.count == 1 ? "issue" : "issues")")
-                        if list.isEmpty { Text("Sem issues.").type(Typo.metadata).foregroundStyle(Palette.textSecondary) }
-                        ForEach(list) { issue in
-                            IssueCard(issue: issue, hasSession: sessions.contains(issue.number),
-                                      pullRequests: model.gitHub.pullRequests(closing: issue.number).filter(\.isOpen).map(\.pullRequest.number))
-                        }
-                    }
-                    .padding(12)
-                    .frame(minWidth: 220, maxWidth: 420, minHeight: 168, alignment: .topLeading)
-                    .background(RoundedRectangle(cornerRadius: Size.radiusSurface).fill(Palette.sidebar))
-                    .overlay(RoundedRectangle(cornerRadius: Size.radiusSurface).stroke(Palette.border, lineWidth: Size.borderWidth))
+    @ViewBuilder private func filters() -> some View {
+        @Bindable var area = model.gitHub
+        AzureSearchField(placeholder: "#id, título ou #label", identifier: "github-issues-search", text: $area.search)
+            .accessibilityLabel("Buscar issues")
+        FilterLabel(label: "Repositório") {
+            Button { choosingRepository = true } label: {
+                Label(area.repository ?? "Escolher repositório", systemImage: "folder")
+                    .lineLimit(1)
+            }
+            .buttonStyle(WSButtonStyle(variant: .secondary))
+            .accessibilityLabel("Repositório das issues")
+            .popover(isPresented: $choosingRepository) { RepositoryPicker() }
+        }
+        AzureSelect(label: "Tipo", options: [(String?.none, "Todos os tipos")] + area.issueTypes.map { (Optional($0), $0) },
+                    selection: $issueType)
+            .frame(minWidth: 150, maxWidth: 210)
+    }
+
+    private func sections(_ board: IssueBoard, _ sessions: Set<Int>) -> some View {
+        let sections = board.sections(now: .now, timeZone: .current)
+        let active = Set(board.issues(in: .active).map(\.number))
+        return LazyVStack(alignment: .leading, spacing: Size.space3) {
+            ForEach(sections, id: \.period) { section in
+                if section.period != sections.first?.period { Divider().padding(.vertical, Size.space2) }
+                Text(section.period.label)
+                    .type(Typo.bodyEmphasis).foregroundStyle(Palette.text)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(section.issues) { issue in
+                    IssueCard(issue: issue, hasSession: sessions.contains(issue.number),
+                              pullRequests: model.gitHub.pullRequests(closing: issue.number).filter(\.isOpen).map(\.pullRequest.number),
+                              openStatus: issue.isOpen ? (active.contains(issue.number) ? "Ativo" : "A fazer") : nil)
                 }
             }
-            // Um ponto de folga para a rolagem não cortar o contorno das colunas.
-            .padding(1)
-            .padding(.bottom, Size.space3)
-            .containerRelativeFrame(.horizontal) { width, _ in max(width, 680) }
         }
+        .padding(.bottom, Size.space3)
     }
+
 }
 
 struct IssueCard: View {
@@ -89,12 +102,17 @@ struct IssueCard: View {
     let issue: RepositoryIssue
     let hasSession: Bool
     let pullRequests: [Int]
+    var openStatus: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space2) {
             Button { model.gitHub.open(.issue(issue.number)) } label: {
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("#\(issue.number)").type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+                    HStack(spacing: Size.space2) {
+                        Text("#\(issue.number)").type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+                        if let type = issue.issueType { Pill(text: type) }
+                        if let openStatus { Pill(text: openStatus) }
+                    }
                     Text(issue.title).type(Typo.bodyEmphasis).foregroundStyle(Palette.text)
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     IssueTags(labels: issue.labels.map(\.name), hasSession: hasSession, pullRequests: pullRequests)
