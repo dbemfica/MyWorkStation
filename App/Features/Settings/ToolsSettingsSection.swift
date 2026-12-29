@@ -7,8 +7,8 @@ import Application
 struct ToolsSettingsSection: View {
     @Environment(AppModel.self) private var model
     let padding: CGFloat
-    @State private var creatingFor: ConnectorID?
-    @State private var skillToRemove: (skill: SkillInfo, provider: ConnectorID)?
+    @State private var creatingFor: AgentAccountRef?
+    @State private var skillToRemove: (skill: SkillInfo, account: AgentAccountRef)?
 
     private var agents: [ConnectorDescriptor] {
         model.agentDescriptors.filter { model.tools.support($0.id) != nil }
@@ -26,18 +26,18 @@ struct ToolsSettingsSection: View {
                 }
             }
             if agents.isEmpty { EmptyState(message: "Nenhum agente com servidores MCP ou skills.") }
-            ForEach(agents, id: \.id) { agentGroups($0) }
+            ForEach(agents.flatMap { model.accounts.accounts(of: $0.id) }.map(\.ref), id: \.self) { agentGroups($0) }
         }
         .task { await model.refreshTools() }
-        .sheet(item: Binding(get: { creatingFor.map(ProviderBox.init) }, set: { creatingFor = $0?.id })) { box in
-            NewSkillSheet(provider: box.id, agentName: model.agentShortName(box.id))
+        .sheet(item: Binding(get: { creatingFor.map(AccountBox.init) }, set: { creatingFor = $0?.id })) { box in
+            NewSkillSheet(account: box.id, agentName: model.agentLabel(box.id))
         }
         .confirmationDialog("Remover o skill \(skillToRemove?.skill.name ?? "")?",
                             isPresented: Binding(get: { skillToRemove != nil }, set: { if !$0 { skillToRemove = nil } }),
                             titleVisibility: .visible) {
             Button("Remover", role: .destructive) {
                 guard let target = skillToRemove else { return }
-                Task { await model.tools.remove(target.skill, provider: target.provider) }
+                Task { await model.tools.remove(target.skill, account: target.account) }
                 skillToRemove = nil
             }
             Button("Cancelar", role: .cancel) { skillToRemove = nil }
@@ -47,27 +47,27 @@ struct ToolsSettingsSection: View {
         }
     }
 
-    private func agentGroups(_ agent: ConnectorDescriptor) -> some View {
-        let servers = model.tools.servers[agent.id] ?? []
-        let skills = model.tools.skills[agent.id] ?? []
-        let name = model.agentShortName(agent.id)
+    private func agentGroups(_ account: AgentAccountRef) -> some View {
+        let servers = model.tools.servers(of: account)
+        let skills = model.tools.skills(of: account)
+        let name = model.agentLabel(account)
         return VStack(alignment: .leading, spacing: Size.space3) {
             SectionTitle(text: name)
             SettingsGroup(title: "Servidores MCP",
-                          note: "Para adicionar ou editar servidores MCP, use `\(model.tools.support(agent.id)?.mcpCommand ?? "")` no terminal; depois reinicie a sessão do agente.") {
+                          note: "Para adicionar ou editar servidores MCP, use `\(model.tools.support(account)?.mcpCommand ?? "")` no terminal; depois reinicie a sessão do agente.") {
                 if servers.isEmpty { SettingsNote(text: "Nenhum servidor MCP configurado.").settingsRowPadding() }
                 ForEach(servers) { serverRow($0) }
             }
             HStack {
                 Text("Skills").type(Typo.bodyEmphasis).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Novo skill", systemImage: "plus") { creatingFor = agent.id }
+                Button("Novo skill", systemImage: "plus") { creatingFor = account }
                     .buttonStyle(WSButtonStyle())
                     .accessibilityHint("Cria um skill do \(name)")
             }
             SettingsGroup {
                 if skills.isEmpty { SettingsNote(text: "Nenhum skill encontrado nas pastas do agente.").settingsRowPadding() }
-                ForEach(skills) { skillRow($0, of: agent.id) }
+                ForEach(skills) { skillRow($0, of: account) }
             }
         }
     }
@@ -87,7 +87,7 @@ struct ToolsSettingsSection: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func skillRow(_ skill: SkillInfo, of provider: ConnectorID) -> some View {
+    private func skillRow(_ skill: SkillInfo, of account: AgentAccountRef) -> some View {
         HStack(spacing: Size.space3) {
             VStack(alignment: .leading, spacing: Size.space1) {
                 Text(skill.name).type(Typo.body).foregroundStyle(Palette.text)
@@ -102,21 +102,21 @@ struct ToolsSettingsSection: View {
                 .labelsHidden()
                 .help("Mostrar \(skill.name) nos menus $ e :")
                 .accessibilityLabel("Mostrar \(skill.name) nos menus")
-            IconButton(symbol: "trash", label: "Remover \(skill.name)", size: Size.controlMinHeight) { skillToRemove = (skill, provider) }
+            IconButton(symbol: "trash", label: "Remover \(skill.name)", size: Size.controlMinHeight) { skillToRemove = (skill, account) }
         }
         .settingsRowPadding()
     }
 }
 
-private struct ProviderBox: Identifiable {
-    let id: ConnectorID
+private struct AccountBox: Identifiable {
+    let id: AgentAccountRef
 }
 
 /// Criação de skill: o arquivo só é gravado depois da confirmação.
 struct NewSkillSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    let provider: ConnectorID
+    let account: AgentAccountRef
     let agentName: String
     @State private var name = ""
     @State private var detail = ""
@@ -124,7 +124,8 @@ struct NewSkillSheet: View {
     @State private var confirming = false
 
     private var folder: String {
-        "~/\(model.tools.support(provider)?.skillsFolder ?? "")/" + (name.isEmpty ? "<nome>" : name)
+        let base = model.tools.support(account)?.skillsFolder ?? ""
+        return (base.hasPrefix("/") ? "" : "~/") + base + "/" + (name.isEmpty ? "<nome>" : name)
     }
 
     var body: some View {
@@ -149,7 +150,7 @@ struct NewSkillSheet: View {
         .confirmationDialog("Gravar \(folder)/SKILL.md?", isPresented: $confirming, titleVisibility: .visible) {
             Button("Gravar") {
                 Task {
-                    if await model.tools.install(provider: provider, name: name, description: detail, body: instructions) { dismiss() }
+                    if await model.tools.install(account: account, name: name, description: detail, body: instructions) { dismiss() }
                 }
             }
             Button("Cancelar", role: .cancel) {}

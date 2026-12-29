@@ -70,14 +70,23 @@ extension SessionsController {
     // MARK: Uso
 
     /// Uso agregado das sessões, refeito só quando muda o consumo, um título, um agente, a lista ou o calendário.
-    public func usageReport(calendar: Calendar = .current) -> UsageReport {
+    public func usageReport(calendar: Calendar = .current, filter: UsageReport.Filter = .all) -> UsageReport {
         let sources = sessionIDs.compactMap { projection($0) }.map { projection in
             UsageReport.Source(id: projection.id, title: projection.info.title, providerID: projection.info.selection.providerID,
                                records: projection.usageRecords)
         }
-        if let known = knownUsageReport, known.calendar == calendar, known.sources == sources { return known.report }
-        let report = UsageReport(sources: sources, calendar: calendar)
-        knownUsageReport = (sources, calendar, report)
+        let single = Set(sources.flatMap { $0.records.map(\.providerID) }).filter {
+            accounts?.hasAccountHistory($0) == false
+        }
+        var reports: [UsageReport.Filter: UsageReport] = [:]
+        if let known = knownUsageReport, known.calendar == calendar, known.single == single, known.sources == sources {
+            if let report = known.reports[filter] { return report }
+            // Guarda só o geral e o filtro aberto.
+            reports = known.reports.filter { $0.key == .all }
+        }
+        let report = UsageReport(sources: sources, calendar: calendar, filter: filter, single: single)
+        reports[filter] = report
+        knownUsageReport = (sources, calendar, single, reports)
         usageReportBuilds += 1
         return report
     }
@@ -131,8 +140,9 @@ extension SessionsController {
 
     // MARK: Execuções paralelas
 
-    /// Inicia o rascunho da sessão em vários modelos ao mesmo tempo. A primeira seleção usa a própria
-    /// sessão; as outras ganham sessões irmãs ligadas pelo mesmo grupo. Devolve as sessões iniciadas.
+    /// Inicia o rascunho da sessão em vários modelos ao mesmo tempo. A seleção do agente da
+    /// sessão usa a própria sessão, em qualquer posição; as outras ganham sessões irmãs ligadas pelo mesmo grupo. A sessão
+    /// nunca muda de agente: sem uma seleção dele, ela e o rascunho ficam como estão. Devolve as sessões iniciadas.
     @discardableResult
     public func startParallel(_ id: SessionID, selections: [AgentSelection]) -> [SessionID] {
         guard let origin = session(id), !selections.isEmpty,
@@ -140,12 +150,21 @@ extension SessionsController {
         let group = origin.parallelGroupID ?? UUID()
         let previousSelection = selectedSessionID
         var ids: [SessionID] = []
+        // A primeira troca muda a própria origem: as contas saem todas do que ela era.
+        let selections = selections.map { selection in
+            var result = selection
+            if accounts != nil { result.accountID = preferredAccount(for: selection.providerID, in: id) }
+            return result
+        }
+        guard selections.allSatisfy({ canSelect(id, $0.account) && isRuntimeAvailable($0.account) && accounts?.block($0.account) == nil }) else { return [] }
+        let own = selections.firstIndex { $0.account == origin.selection.account }
         for (index, selection) in selections.enumerated() {
-            let target = index == 0 ? id : sibling(of: origin)
+            let target = index == own ? id : sibling(of: origin)
             mutate(target) { $0.parallelGroupID = group }
             _ = setSelection(target, selection)
-            if send(target) { ids.append(target) }
+            if info(target)?.selection.account == selection.account && send(target) { ids.append(target) }
         }
+        if own == nil, !ids.isEmpty { mutate(id) { $0.parallelGroupID = group } }
         selectedSessionID = previousSelection
         return ids
     }
@@ -169,7 +188,7 @@ extension SessionsController {
         return infos.filter { $0.parallelGroupID == group && $0.id != id }
     }
 
-    private func sibling(of origin: AgentSession) -> SessionID {
+    func sibling(of origin: AgentSession) -> SessionID {
         let new = origin.projectID.flatMap { createSession(in: $0) }
             ?? createSession(project: origin.project, workingDirectory: origin.workingDirectory)
         mutate(new) { s in
@@ -190,7 +209,8 @@ extension SessionsController {
     @discardableResult
     public func delegate(from parentID: SessionID, to selection: AgentSelection, task: String) -> SessionID? {
         let text = task.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let parent = session(parentID), !text.isEmpty, isRuntimeAvailable(selection.providerID) else { return nil }
+        let selection = helperSelection(selection, from: parentID)
+        guard let parent = session(parentID), !text.isEmpty, isRuntimeAvailable(selection.account) else { return nil }
         let previousSelection = selectedSessionID
         let child = parent.projectID.flatMap { createSession(in: $0) }
             ?? createSession(project: parent.project, workingDirectory: parent.workingDirectory)
@@ -205,7 +225,7 @@ extension SessionsController {
         selectedSessionID = previousSelection
         guard ok else { deleteSession(child); return nil }
         let agent = model(for: selection)?.displayName ?? selection.providerID.rawValue
-        appendSystemMessage(parentID, "Tarefa delegada a \(agent): \(AgentSession.suggestedTitle(for: text))")
+        appendSystemMessage(parentID, "Tarefa delegada a \(agent)\(accountSuffix(selection.account)): \(AgentSession.suggestedTitle(for: text))")
         return child
     }
 

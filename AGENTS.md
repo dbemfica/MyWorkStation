@@ -114,6 +114,15 @@ O My Workstation é um app nativo para macOS 26, escrito em Swift 6 com SwiftUI 
 - `ConnectorsController` coordena a conexão e as capacidades por conector. `RailComposer` monta o trilho com Dashboard, Agentes, Entrada e Configurações entre os destinos nativos e inclui contribuições de conectores habilitados com conexão estabelecida, respeitando capacidades ausentes. Para uma contribuição com tela própria, associe seu ID à view em `App/Features/Contributed/ContributedViews.swift`.
 - Nos adaptadores, converta respostas e falhas do provedor para os tipos do projeto. Use o fluxo oficial de autenticação e siga as [regras de armazenamento de credenciais](#credenciais-no-código). Desconectar no app encerra a integração local e preserva o login compartilhado da ferramenta.
 
+## Contas dos agentes
+
+- Comportamento, isolamento de cada CLI e limites em [docs/contas-de-agentes.md](docs/contas-de-agentes.md). Atualize o documento quando eles mudarem.
+- Identifique a conta por `AgentAccountRef` (agente e conta), nunca só por `ConnectorID`. `AgentAccountsController` resolve o conector, o estado e o bloqueio de cada uma.
+- A conversa fica presa à conta do primeiro turno. Sem conexão, o envio é bloqueado: nunca recorra a outra conta.
+- Todo processo de uma conta adicional recebe o ambiente de `AgentProfile`. O perfil padrão da CLI não é alterado.
+- A pasta e a identidade da conta não vão para logs nem para erros salvos.
+- Cota e tokens são por conta em `AccountUsage`, só em memória. O consumo é filtrado pelos registros (`UsageRecord`), não pela conta atual da conversa. Percentuais de cota nunca são somados.
+
 ## Dashboard
 
 - `DashboardController` guarda uma cópia por conector e decide quando consultar o serviço. A tela lê só `summary` e nunca chama a porta.

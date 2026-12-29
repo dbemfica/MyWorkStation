@@ -4,6 +4,8 @@ import Foundation
 public struct ModelDescriptor: Hashable, Sendable, Codable, Identifiable {
     public var id: String
     public var providerID: ConnectorID
+    /// Conta que oferece o modelo; `nil` quando a lista não é de uma conta específica.
+    public var accountID: AccountID?
     public var displayName: String
     public var vendor: String
     public var detail: String?
@@ -28,21 +30,31 @@ public struct ModelDescriptor: Hashable, Sendable, Codable, Identifiable {
         self.isAvailable = isAvailable
         self.isDefault = isDefault
     }
+
+    /// Chave da linha no catálogo: o mesmo modelo pode aparecer em duas contas.
+    public var catalogID: String { "\(providerID.rawValue)/\((accountID ?? .main).rawValue)/\(id)" }
 }
 
 /// Escolha de agente, modelo e opções para o próximo envio de uma sessão.
 public struct AgentSelection: Hashable, Sendable, Codable {
     public var providerID: ConnectorID
+    /// Conta do agente; `nil` é o perfil padrão da CLI, como nas seleções gravadas antes das contas.
+    public var accountID: AccountID? {
+        didSet { if accountID == .main { accountID = nil } }
+    }
     public var modelID: String
     public var effort: String?
     public var speed: String?
 
-    public init(providerID: ConnectorID, modelID: String, effort: String? = nil, speed: String? = nil) {
+    public init(providerID: ConnectorID, accountID: AccountID? = nil, modelID: String, effort: String? = nil, speed: String? = nil) {
         self.providerID = providerID
+        self.accountID = accountID == .main ? nil : accountID
         self.modelID = modelID
         self.effort = effort
         self.speed = speed
     }
+
+    public var account: AgentAccountRef { AgentAccountRef(providerID, accountID ?? .main) }
 
     public enum Adjustment: Hashable, Sendable {
         case effortRemoved(String)
@@ -57,6 +69,12 @@ public struct AgentSelection: Hashable, Sendable, Codable {
         var result = self
         var adjustments: [Adjustment] = []
         result.modelID = model.id
+        // A conta só muda quando o modelo diz de qual é, ou quando o agente é outro.
+        if let account = model.accountID {
+            result.accountID = account
+        } else if model.providerID != providerID {
+            result.accountID = nil
+        }
         result.providerID = model.providerID
         if model.efforts.isEmpty {
             if let effort { adjustments.append(.effortRemoved(effort)) }

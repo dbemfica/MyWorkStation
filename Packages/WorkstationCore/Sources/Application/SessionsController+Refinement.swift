@@ -39,8 +39,8 @@ extension SessionsController {
     private func refinementBlock(_ p: SessionProjection, cards: [RefinementCardReference]) -> RefinementOffer.Block? {
         if p.isRunning || p.info.status.isActive { return .running }
         if p.info.status == .paused { return .paused }
-        guard isRuntimeAvailable(p.info.selection.providerID) else { return .agentDisconnected }
-        guard runtimeCapabilities(p.info.selection.providerID).planMode else { return .noPlanning }
+        guard isRuntimeAvailable(p.info.selection.account) else { return .agentDisconnected }
+        guard runtimeCapabilities(p.info.selection.account).planMode else { return .noPlanning }
         guard p.info.workingDirectory != nil else { return .noFolder }
         guard cards.contains(where: canRead) else { return .cardDisconnected(cards[0].originName) }
         return nil

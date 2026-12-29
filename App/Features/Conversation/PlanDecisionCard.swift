@@ -10,7 +10,7 @@ struct PlanDecisionCard: View {
     var body: some View {
         let _ = BodyCounter.hit("PlanDecisionCard")
         let session = projection.info
-        let modes = model.sessions.supportedPermissionModes(session.selection.providerID)
+        let modes = model.sessions.supportedPermissionModes(session.selection.account)
         let permission = modes.contains(session.permissionMode) ? session.permissionMode : .supervised
         VStack(alignment: .leading, spacing: Size.space3) {
             Label("Plano pronto", systemImage: "list.bullet.clipboard.fill")
@@ -22,7 +22,7 @@ struct PlanDecisionCard: View {
                 Button("Implementar") { _ = model.sessions.implementPlan(session.id) }
                     .buttonStyle(WSButtonStyle(variant: .primary))
                     // O plano chega um instante antes de o turno se encerrar, e até lá o pedido seria recusado.
-                    .disabled(projection.isRunning || !model.sessions.isRuntimeAvailable(session.selection.providerID))
+                    .disabled(projection.isRunning || !model.sessions.acceptsTurns(session.selection.account))
                 Button("Continuar planejando") { model.continuePlanning(session.id) }
                     .buttonStyle(WSButtonStyle(variant: .secondary))
                     .help("Escreva no compositor o que mudar no plano")

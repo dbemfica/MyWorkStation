@@ -103,6 +103,8 @@ public struct AgentRuntimeCapabilities: Hashable, Sendable {
     public var usageLimits: Bool
     /// Informa o total de tokens da conta, também fora deste app.
     public var accountTokens: Bool
+    /// Esse total vem do histórico local da CLI, e não do serviço.
+    public var accountTokensAreLocal = false
     /// Modos de permissão aceitos (vazio = só o modo padrão do provedor).
     public var permissionModes: [PermissionMode]
     /// Bifurcar a sessão do provedor (`/fork` leva o histórico ao agente).
@@ -117,6 +119,8 @@ public struct AgentRuntimeCapabilities: Hashable, Sendable {
     public var textGeneration: Bool
     /// Modo de planejamento nativo (`/plan`).
     public var planMode: Bool
+    /// Aceita mais de uma conta, cada uma com a própria pasta. A tela oferece **Adicionar conta** por esta capacidade.
+    public var multipleAccounts: Bool
 
     public init(activity: Bool = false, tokenUsage: Bool = false, plan: Bool = false, steer: Bool = false, queue: Bool = false,
                 commands: Bool = false, rewind: Bool = false, compact: Bool = false, goal: Bool = false,
@@ -124,7 +128,8 @@ public struct AgentRuntimeCapabilities: Hashable, Sendable {
                 accountTokens: Bool = false,
                 permissionModes: [PermissionMode] = [], fork: Bool = false, goalPause: Bool = false,
                 skillMention: SkillMentionStyle? = nil, turnIsCheckpoint: Bool = false, textGeneration: Bool = false,
-                planMode: Bool = false) {
+                planMode: Bool = false, multipleAccounts: Bool = false) {
+        self.multipleAccounts = multipleAccounts
         self.planMode = planMode
         self.accountTokens = accountTokens
         self.textGeneration = textGeneration
@@ -240,7 +245,7 @@ public enum PersistenceLoadResult: Equatable, Sendable {
 
 /// Como o app mostra e grava as ferramentas de um agente.
 public struct LocalToolsSupport: Hashable, Sendable {
-    /// Pasta dos skills novos, relativa à pasta do usuário.
+    /// Pasta dos skills novos, relativa à pasta do usuário ou, numa conta adicional, completa.
     public var skillsFolder: String
     /// Comando da CLI que edita os servidores MCP.
     public var mcpCommand: String
@@ -252,6 +257,8 @@ public struct LocalToolsSupport: Hashable, Sendable {
 
 /// Skills e servidores MCP das CLIs na máquina. Escrever é sempre uma ação deliberada do usuário.
 public protocol LocalToolsPort: Sendable {
+    /// As mesmas operações na pasta de uma conta adicional do agente.
+    func scoped(to folder: String, provider: ConnectorID) -> any LocalToolsPort
     /// Onde o agente guarda skills e servidores MCP; `nil` se o app não os lê.
     func support(provider: ConnectorID) -> LocalToolsSupport?
     func skills(provider: ConnectorID, workingDirectory: String?) async -> [SkillInfo]
@@ -264,4 +271,5 @@ public protocol LocalToolsPort: Sendable {
 
 extension LocalToolsPort {
     public func support(provider: ConnectorID) -> LocalToolsSupport? { nil }
+    public func scoped(to folder: String, provider: ConnectorID) -> any LocalToolsPort { self }
 }

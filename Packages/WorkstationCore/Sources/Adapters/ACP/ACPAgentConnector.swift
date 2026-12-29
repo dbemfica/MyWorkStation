@@ -4,7 +4,7 @@ import Application
 
 /// Antigravity e OpenCode pelo servidor ACP da própria CLI (`agy acp`, `opencode acp`).
 /// Instalação, login, cota e tokens da conta continuam nos comandos comuns da CLI.
-public actor ACPAgentConnector: WorkstationConnector, AgentRuntimePort, ConnectorConfigurable {
+public actor ACPAgentConnector: WorkstationConnector, AgentRuntimePort, AgentAccountsPort, ConnectorConfigurable {
     public typealias TransportFactory = @Sendable (String, [String], String) throws -> any LineTransport
 
     public nonisolated let descriptor: ConnectorDescriptor
@@ -13,6 +13,7 @@ public actor ACPAgentConnector: WorkstationConnector, AgentRuntimePort, Connecto
     public nonisolated var runtimeCapabilities: AgentRuntimeCapabilities {
         var capabilities = cli.runtimeCapabilities
         capabilities.activity = true
+        capabilities.accountTokensAreLocal = provider == .openCode
         capabilities.plan = true
         capabilities.tokenUsage = true
         capabilities.commands = true
@@ -25,6 +26,8 @@ public actor ACPAgentConnector: WorkstationConnector, AgentRuntimePort, Connecto
         capabilities.textGeneration = provider == .openCode
         capabilities.permissionModes = provider.permissionModes
         capabilities.planMode = true
+        // O Antigravity divide o login entre as pastas: veja docs/contas-de-agentes.md.
+        capabilities.multipleAccounts = provider == .openCode
         return capabilities
     }
     public nonisolated var configurationFields: [ConnectorConfigurationField] { cli.configurationFields }
@@ -32,6 +35,7 @@ public actor ACPAgentConnector: WorkstationConnector, AgentRuntimePort, Connecto
     private nonisolated let provider: AgentCLI
     private nonisolated let cli: HeadlessAgentConnector
     private nonisolated let runtime: ACPRuntime
+    private nonisolated let makeConnector: @Sendable (String) -> ACPAgentConnector
     private var manualPath: String?
     /// Consulta de modelos em andamento ou pronta: pedidos simultâneos não abrem a CLI mais de uma vez.
     private var catalog: Task<[ModelDescriptor], Error>?
@@ -41,17 +45,20 @@ public actor ACPAgentConnector: WorkstationConnector, AgentRuntimePort, Connecto
                 openTerminal: @escaping @Sendable ([String]) -> Void) {
         self.init(provider, locator: locator, runner: runner, launch: { executable, arguments, directory, extra in
             if let transportFactory { return try transportFactory(executable, arguments, directory) }
-            let environment = ProcessInfo.processInfo.environment.merging(extra) { $1 }
+            let environment = AgentProfile.apply(extra, to: ProcessInfo.processInfo.environment)
             return try ProcessLineTransport(executable: executable, arguments: arguments, workingDirectory: directory, environment: environment)
         }, openTerminal: openTerminal)
     }
 
-    init(_ provider: AgentCLI, locator: ExecutableLocator, runner: any CommandRunning,
+    init(_ provider: AgentCLI, locator: ExecutableLocator, runner: any CommandRunning, folder: String? = nil,
          timing: ACPBackgroundTiming = ACPBackgroundTiming(), watchExit: @escaping ProcessExit.Watcher = ProcessExit.watch,
          launch: @escaping ACPRuntime.TransportFactory, openTerminal: @escaping @Sendable ([String]) -> Void) {
+        let runnerBase = runner
         self.provider = provider
         descriptor = provider.descriptor
-        cli = HeadlessAgentConnector(provider, locator: locator, runner: runner, openTerminal: openTerminal)
+        let profile = AgentProfile.environment(provider.descriptor.id, folder: folder)
+        let runner: any CommandRunning = profile.isEmpty ? runner : ProfileRunner(base: runner, profile: profile)
+        cli = HeadlessAgentConnector(provider, locator: locator, runner: runner, profile: profile, openTerminal: openTerminal)
         let name = provider == .antigravity ? "Antigravity" : "OpenCode"
         runtime = ACPRuntime(
             ACPProvider(code: provider.descriptor.id.rawValue, name: name, cliName: "\(name) CLI", arguments: ["acp"],
@@ -60,7 +67,25 @@ public actor ACPAgentConnector: WorkstationConnector, AgentRuntimePort, Connecto
                         hiddenCommands: provider == .antigravity ? ["schedule"] : [], environment: provider.turnEnvironment(runner),
                         textOnly: provider == .openCode ? ACPTextOnly(environment: OpenCodePermissions.textOnly) : nil,
                         answersAfterTurn: provider == .openCode),
-            timing: timing, watchExit: watchExit, transportFactory: launch)
+            timing: timing, watchExit: watchExit, transportFactory: { try launch($0, $1, $2, $3.merging(profile) { $1 }) })
+        makeConnector = { [original = runnerBase] in
+            ACPAgentConnector(provider, locator: locator, runner: original, folder: $0, timing: timing, watchExit: watchExit,
+                              launch: launch, openTerminal: openTerminal)
+        }
+    }
+
+    // MARK: Contas
+
+    public nonisolated func makeAccount(folder: String) -> any AgentAccountConnector { makeConnector(folder) }
+
+    public nonisolated var defaultAccountFolder: String? {
+        provider == .openCode ? AgentProfile.defaultFolder("XDG_DATA_HOME", ".local/share") : nil
+    }
+
+    public nonisolated var accountNotice: String? {
+        guard provider == .openCode else { return nil }
+        return "No OpenCode, a conta é um perfil: ele pode reunir logins de vários provedores, e a CLI não informa de quem são. "
+            + "Regras, skills e servidores MCP continuam os mesmos. Os comandos que o agente rodar também recebem as pastas de dados do perfil."
     }
 
     public func apply(configuration: [String: String]) async {

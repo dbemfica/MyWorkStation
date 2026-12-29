@@ -511,14 +511,15 @@ public final class SessionWorkspaceController {
 
     public func canGenerate(for id: SessionID) -> Bool {
         guard let s = sessions.session(id) else { return false }
-        let selection = auxiliarySelection ?? s.selection
-        return sessions.runtimeCapabilities(selection.providerID).textGeneration && sessions.runtime(for: selection.providerID) != nil
+        let selection = sessions.auxiliarySelection(auxiliarySelection, for: s)
+        return sessions.accounts?.block(selection.account) == nil && sessions.runtimeCapabilities(selection.account).textGeneration
     }
 
     public func generate(_ kind: AuxiliaryTextKind, for id: SessionID) async throws -> String {
         guard let s = sessions.session(id) else { throw fail("no-session", "Sessão não encontrada.") }
-        let selection = auxiliarySelection ?? s.selection
-        guard let runtime = sessions.runtime(for: selection.providerID), runtime.runtimeCapabilities.textGeneration else {
+        let selection = sessions.auxiliarySelection(auxiliarySelection, for: s)
+        if let block = sessions.accounts?.block(selection.account) { throw block.error }
+        guard let runtime = sessions.runtime(for: selection.account), runtime.runtimeCapabilities.textGeneration else {
             throw fail("generation-unsupported", "O agente escolhido não gera textos auxiliares.",
                        "Escolha outro agente em Configurações → Conversa.")
         }
@@ -531,6 +532,7 @@ public final class SessionWorkspaceController {
         }
         let first = s.messages.first { $0.role == .user }?.text ?? s.draft
         let prompt = AuxiliaryText.prompt(kind, title: s.title, firstMessage: first, diff: diff)
+        if let failure = await sessions.accounts?.verifyLogin(selection.account) { throw failure }
         let text = try await runtime.generateText(TextGenerationRequest(prompt: prompt, selection: selection,
                                                                         workingDirectory: s.workingDirectory))
         switch kind {

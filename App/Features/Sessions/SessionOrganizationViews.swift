@@ -94,18 +94,18 @@ struct SessionOrganizationMenu: View {
             get: { session.completionRule == .pullRequestMerged },
             set: { model.sessions.setCompletionRule(session.id, $0 ? .pullRequestMerged : nil) }))
 
-        let agents = model.agentDefaultSelections
+        let agents = model.helperAgents(for: session)
         let hasDraft = model.sessions.projection(session.id)?.hasDraft == true
         Divider()
         Menu("Executar rascunho em paralelo") {
             Button("Em todos os agentes conectados") {
-                let ids = model.sessions.startParallel(session.id, selections: agents.map(\.selection))
-                model.showToast("\(ids.count) execuções iniciadas em sessões ligadas.")
+                model.requestParallel(session.id)
             }
-            .disabled(agents.count < 2)
+            .disabled(!model.canRunInAllAgents(session.id))
             ForEach(agents, id: \.selection) { agent in
-                Button("Também em \(agent.name)") {
-                    model.sessions.startParallel(session.id, selections: [session.selection, agent.selection])
+                let provider = agent.selection.providerID
+                Button("Também em \(model.parallelLabel(provider, in: session.id))") {
+                    model.requestParallel(session.id, providers: [session.selection.providerID, provider])
                 }
             }
         }
@@ -131,7 +131,7 @@ struct SessionOrganizationMenu: View {
         if !siblings.isEmpty {
             Menu("Execuções ligadas") {
                 ForEach(siblings) { sibling in
-                    Button("\(sibling.title) · \(model.agentShortName(sibling.selection.providerID))") { model.openSession(sibling.id) }
+                    Button("\(sibling.title) · \(model.agentLabel(sibling.selection.account))") { model.openSession(sibling.id) }
                 }
             }
         }

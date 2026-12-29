@@ -205,13 +205,16 @@ public struct TokenUsage: Hashable, Sendable, Codable {
 public struct UsageRecord: Hashable, Sendable, Codable {
     public var runID: RunID
     public var providerID: ConnectorID
+    /// Conta que executou o turno; `nil` nos registros anteriores às contas ("Sem conta identificada").
+    public var accountID: AccountID?
     public var modelID: String
     public var date: Date
     public var usage: TokenUsage
 
-    public init(runID: RunID, providerID: ConnectorID, modelID: String, date: Date, usage: TokenUsage) {
+    public init(runID: RunID, providerID: ConnectorID, accountID: AccountID? = nil, modelID: String, date: Date, usage: TokenUsage) {
         self.runID = runID
         self.providerID = providerID
+        self.accountID = accountID
         self.modelID = modelID
         self.date = date
         self.usage = usage

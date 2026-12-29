@@ -50,7 +50,7 @@ struct SessionDetailsSheet: View {
     private func header(_ session: AgentSession) -> some View {
         HStack(alignment: .top, spacing: Size.space3) {
             VStack(alignment: .leading, spacing: Size.space1) {
-                Text("\(session.project) · \(model.agentShortName(session.selection.providerID))")
+                Text("\(session.project) · \(model.agentLabel(session.selection.account))")
                     .type(Typo.metadata).foregroundStyle(Palette.textSecondary)
                 Text(session.title).type(Typo.sectionTitle).foregroundStyle(Palette.textEmphasis)
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).accessibilityAddTraits(.isHeader)
@@ -127,7 +127,7 @@ struct SessionDetailsSheet: View {
         let line = SessionReferenceLine([item])
         return HStack(spacing: Size.space2) {
             if let asset = line.iconAsset {
-                Image(asset).renderingMode(.template).resizable().scaledToFit().frame(width: 14, height: 14)
+                Image(appAsset: asset).renderingMode(.template).resizable().scaledToFit().frame(width: 14, height: 14)
                     .foregroundStyle(Palette.textSecondary).accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 0) {
@@ -149,6 +149,7 @@ struct SessionDetailsSheet: View {
     private func agentSection(_ session: AgentSession) -> some View {
         section("Agente") {
             row("Agente", model.agentShortName(session.selection.providerID))
+            if let account = model.sessions.accountLabel(session.selection.account) { row("Conta", account) }
             row("Modelo", modelText(session))
             row("Raciocínio", (session.runtimeInfo?.effort ?? session.selection.effort).map(EffortLabel.text) ?? "Padrão do modelo")
             row("Velocidade", session.runtimeInfo?.speed ?? session.selection.speed ?? "Padrão")

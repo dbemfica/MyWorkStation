@@ -174,7 +174,7 @@ actor ACPRuntime {
     // MARK: Turno
 
     nonisolated func startTurn(_ request: AgentTurnRequest,
-                               locate: @escaping @Sendable () async -> String?) -> AsyncThrowingStream<AgentEvent, Error> {
+                               locate: @escaping @Sendable () async throws -> String?) -> AsyncThrowingStream<AgentEvent, Error> {
         let (stream, continuation) = AsyncThrowingStream<AgentEvent, Error>.makeStream()
         let runID = RunID(UUID().uuidString)
         let task = Task { await run(request, id: runID, locate: locate, events: continuation) }
@@ -520,7 +520,7 @@ actor ACPRuntime {
 
     // MARK: Execução
 
-    private func run(_ request: AgentTurnRequest, id: RunID, locate: @Sendable () async -> String?, events: Events) async {
+    private func run(_ request: AgentTurnRequest, id: RunID, locate: @Sendable () async throws -> String?, events: Events) async {
         defer {
             turns[id] = nil
             permissions[id] = nil
@@ -535,7 +535,7 @@ actor ACPRuntime {
         }
         let expectedRevision = revision
         do {
-            guard let path = await locate() else { throw missingTool }
+            guard let path = try await locate() else { throw missingTool }
             try Task.checkCancellation()
             guard revision == expectedRevision else { throw CancellationError() }
             let cwd = request.workingDirectory ?? FileManager.default.homeDirectoryForCurrentUser.path

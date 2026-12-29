@@ -6,9 +6,30 @@ import Application
 /// e só quando o app pede por ação do usuário. Servidores MCP são lidos sem os valores secretos.
 public struct LocalToolsSource: LocalToolsPort {
     private let home: URL
+    /// Pasta da conta adicional e o agente dela; os demais agentes continuam na pasta do usuário.
+    private var account: (provider: ConnectorID, folder: URL)?
 
     public init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         self.home = home
+    }
+
+    public func scoped(to folder: String, provider: ConnectorID) -> any LocalToolsPort {
+        var copy = self
+        // O OpenCode divide só dados e estado: skills e MCP seguem na configuração do usuário.
+        if Self.profileFolders[provider] != nil { copy.account = (provider, URL(fileURLWithPath: folder)) }
+        return copy
+    }
+
+    /// Pasta de cada CLI que a conta substitui.
+    private static let profileFolders: [ConnectorID: String] = [claude: ".claude", codex: ".codex", copilot: ".copilot"]
+
+    /// Caminho do usuário, trocado pela pasta da conta quando faz parte dela.
+    private func user(_ path: String, _ provider: ConnectorID) -> URL {
+        guard let account, account.provider == provider, let profile = Self.profileFolders[provider] else { return home.appendingPathComponent(path) }
+        // O Claude guarda `.claude.json` ao lado da pasta padrão, mas dentro da pasta de uma conta.
+        if provider == Self.claude, path == ".claude.json" { return account.folder.appendingPathComponent(path) }
+        guard path.hasPrefix(profile + "/") else { return home.appendingPathComponent(path) }
+        return account.folder.appendingPathComponent(String(path.dropFirst(profile.count + 1)))
     }
 
     private struct Root {
@@ -43,7 +64,14 @@ public struct LocalToolsSource: LocalToolsPort {
     ]
 
     public func support(provider: ConnectorID) -> LocalToolsSupport? {
-        Self.layouts[provider].map { LocalToolsSupport(skillsFolder: $0.user[0], mcpCommand: $0.mcpCommand) }
+        Self.layouts[provider].map { layout in
+            guard let account, account.provider == provider else {
+                return LocalToolsSupport(skillsFolder: layout.user[0], mcpCommand: layout.mcpCommand)
+            }
+            let variables = AgentProfile.environment(provider, folder: account.folder.path).sorted { $0.key < $1.key }
+                .map { "\($0.key)=\"\($0.value)\" " }.joined()
+            return LocalToolsSupport(skillsFolder: user(layout.user[0], provider).path, mcpCommand: variables + layout.mcpCommand)
+        }
     }
 
     private func roots(_ provider: ConnectorID, workingDirectory: String?) -> [Root] {
@@ -51,7 +79,7 @@ public struct LocalToolsSource: LocalToolsPort {
         let project = workingDirectory.map { URL(fileURLWithPath: $0) }
         return layout.project.compactMap { path in
             project.map { Root(url: $0.appendingPathComponent(path), source: "\(layout.name) · projeto") }
-        } + layout.user.map { Root(url: home.appendingPathComponent($0), source: "\(layout.name) · usuário") }
+        } + layout.user.map { Root(url: user($0, provider), source: "\(layout.name) · usuário") }
     }
 
     // MARK: Skills
@@ -88,7 +116,7 @@ public struct LocalToolsSource: LocalToolsPort {
         guard let layout = Self.layouts[provider] else {
             throw NormalizedError(code: "skill-provider", message: "Este agente não tem pasta de skills.")
         }
-        let folder = home.appendingPathComponent(layout.user[0]).appendingPathComponent(name)
+        let folder = user(layout.user[0], provider).appendingPathComponent(name)
         let file = folder.appendingPathComponent("SKILL.md")
         let fm = FileManager.default
         guard !fm.fileExists(atPath: folder.path) else {
@@ -166,7 +194,7 @@ public struct LocalToolsSource: LocalToolsPort {
     }
 
     private func claudeServers(workingDirectory: String?) -> [MCPServerInfo] {
-        let config = Self.config(home.appendingPathComponent(".claude.json"))
+        let config = Self.config(user(".claude.json", Self.claude))
         var result = Self.servers(config?["mcpServers"], scope: "usuário")
         if let cwd = workingDirectory {
             result += Self.servers(config?["projects"]?[cwd]?["mcpServers"], scope: "projeto")
@@ -178,7 +206,7 @@ public struct LocalToolsSource: LocalToolsPort {
     }
 
     private func copilotServers(workingDirectory: String?) -> [MCPServerInfo] {
-        let user = Self.servers(Self.config(home.appendingPathComponent(".copilot/mcp-config.json"))?["mcpServers"], scope: "usuário")
+        let user = Self.servers(Self.config(user(".copilot/mcp-config.json", Self.copilot))?["mcpServers"], scope: "usuário")
         guard let project = workingDirectory.map({ URL(fileURLWithPath: $0) }) else { return user }
         // O `.github/mcp.json` só vale na pasta que não tem `.mcp.json`.
         let main = project.appendingPathComponent(".mcp.json")
@@ -203,7 +231,7 @@ public struct LocalToolsSource: LocalToolsPort {
     }
 
     private func codexServers() -> [MCPServerInfo] {
-        guard let text = try? String(contentsOf: home.appendingPathComponent(".codex/config.toml"), encoding: .utf8) else { return [] }
+        guard let text = try? String(contentsOf: user(".codex/config.toml", Self.codex), encoding: .utf8) else { return [] }
         struct Entry { var url: String?; var command: String?; var args: [String] = []; var secrets: [String] = [] }
         var entries: [String: Entry] = [:]
         var order: [String] = []

@@ -2,7 +2,7 @@ import SwiftUI
 import Domain
 import Application
 
-/// Seletor de agente e modelo (`.model-picker`): provedores à esquerda, busca e modelos
+/// Seletor de agente e modelo (`.model-picker`): provedores à esquerda, com uma linha por conta, busca e modelos
 /// no centro, raciocínio à direita, velocidade e favoritos conforme capacidades.
 struct ModelPickerView: View {
     @Environment(AppModel.self) private var model
@@ -10,21 +10,27 @@ struct ModelPickerView: View {
     let sessionID: SessionID
 
     @State private var query = ""
-    @State private var provider: ProviderFilter = .favorites
+    @State private var provider: ModelPickerCatalog.Filter = .favorites
+    /// Conta da linha escolhida; `nil` é a que a conversa usaria.
+    @State private var chosen: AgentAccountRef?
     @State private var highlighted: String?
     @FocusState private var searchFocused: Bool
-
-    enum ProviderFilter: Hashable { case favorites, agent(ConnectorID) }
 
     var session: AgentSession? { model.sessions.info(sessionID) }
 
     var results: [ModelDescriptor] {
-        let catalog = model.sessions.catalog
-        if !query.trimmingCharacters(in: .whitespaces).isEmpty { return ModelSearch.filter(catalog, query: query) }
-        switch provider {
-        case .favorites: return model.sessions.favorites.compactMap { id in catalog.first { $0.id == id } }
-        case .agent(let id): return catalog.filter { $0.providerID == id }
-        }
+        // Uma conta que a conversa não pode usar oferece uma conversa nova em vez de modelos.
+        let state = state
+        guard state.blockedAccount == nil else { return [] }
+        return ModelPickerCatalog(catalog: model.sessions.catalog, favorites: model.sessions.favorites,
+                                  account: { model.sessions.preferredAccount(for: $0, in: sessionID) })
+            .models(query: query, filter: provider, selectedAccount: state.modelAccount?.accountID, selectedProvider: state.modelAccount?.providerID)
+    }
+
+    private var state: ModelPickerState {
+        ModelPickerState(query: query, filter: provider, chosen: chosen,
+                         account: { model.sessions.preferredAccount(for: $0, in: sessionID) },
+                         canSelect: { model.sessions.canSelect(sessionID, $0) })
     }
 
     var activeModel: ModelDescriptor? { session.flatMap { model.sessions.model(for: $0.selection) } }
@@ -51,14 +57,14 @@ struct ModelPickerView: View {
             if let s = session {
                 provider = model.sessions.favorites.isEmpty || !model.sessions.favorites.contains(s.selection.modelID)
                     ? .agent(s.selection.providerID) : .favorites
-                highlighted = s.selection.modelID
+                highlighted = model.sessions.model(for: s.selection)?.catalogID
             }
             searchFocused = true
         }
         .onKeyPress(.downArrow) { moveHighlight(1); return .handled }
         .onKeyPress(.upArrow) { moveHighlight(-1); return .handled }
         .onKeyPress(.return) {
-            if let id = highlighted, let m = results.first(where: { $0.id == id }) { select(m, close: true) }
+            if let id = highlighted, let m = results.first(where: { $0.catalogID == id }) { select(m, close: true) }
             return .handled
         }
         .onKeyPress(.escape) { dismiss(); return .handled }
@@ -74,7 +80,7 @@ struct ModelPickerView: View {
                 .type(Typo.body)
                 .focused($searchFocused)
                 .accessibilityLabel("Buscar modelos")
-                .onChange(of: query) { _, _ in highlighted = results.first?.id }
+                .onChange(of: query) { _, _ in highlighted = results.first?.catalogID }
             if !query.isEmpty {
                 IconButton(symbol: "xmark.circle.fill", label: "Limpar busca", size: 28) { query = "" }
             }
@@ -104,33 +110,53 @@ struct ModelPickerView: View {
 
     @ViewBuilder private var providers: some View {
         PickerOption(label: "Favoritos", symbol: "star", isSelected: provider == .favorites && query.isEmpty) {
+            chosen = state.modelAccount
             provider = .favorites; query = ""
         }
+        let selected = state.selectedRow
         ForEach(model.agentDescriptors) { descriptor in
-            let available = model.sessions.isRuntimeAvailable(descriptor.id)
-            PickerOption(label: model.agentShortName(descriptor.id),
-                         detail: descriptor.isSimulated ? "Simulado" : available ? nil : "Não conectado",
-                         symbol: "sparkles",
-                         iconAsset: ModelProviderIcon.asset(for: descriptor.id),
-                         isSelected: provider == .agent(descriptor.id) && query.isEmpty) {
-                provider = .agent(descriptor.id); query = ""
+            ForEach(model.pickerAgents(of: descriptor)) { agent in
+                PickerOption(label: agent.name,
+                             detail: agent.detail,
+                             symbol: "sparkles",
+                             iconAsset: ModelProviderIcon.asset(for: descriptor.id),
+                             isSelected: selected == agent.ref) {
+                    provider = .agent(descriptor.id); query = ""; chosen = agent.ref
+                }
             }
         }
     }
 
+    /// A conversa já tem turnos em outra conta: em vez de trocar, abre outra conversa.
+    private func newConversationOffer(_ ref: AgentAccountRef) -> some View {
+        let name = model.accounts.name(of: ref)
+        let current = model.accounts.name(of: AgentAccountRef(ref.providerID, model.sessions.preferredAccount(for: ref.providerID, in: sessionID)))
+        return VStack(alignment: .leading, spacing: Size.space3) {
+            Text("Esta conversa já usa a conta “\(current)” e continua nela.").type(Typo.body)
+            Text("A conversa nova mantém projeto, pasta e permissões, sem levar o histórico.").type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+            Button("Nova conversa com a conta \(name)") { model.startConversation(from: sessionID, with: ref) }
+                .buttonStyle(WSButtonStyle(variant: .primary))
+                .disabled(!model.sessions.isRuntimeAvailable(ref))
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(6)
+    }
+
     @ViewBuilder private var models: some View {
-        if results.isEmpty {
+        if let blockedAccount = state.blockedAccount {
+            newConversationOffer(blockedAccount)
+        } else if results.isEmpty {
             Text(emptyMessage).type(Typo.metadata).foregroundStyle(Palette.textSecondary).padding(6)
                 .accessibilityAddTraits(.updatesFrequently)
         }
-        ForEach(results) { entry in
+        ForEach(results, id: \.catalogID) { entry in
             let favorite = model.sessions.favorites.contains(entry.id)
             HStack(spacing: 1) {
                 PickerOption(label: entry.displayName,
-                             detail: query.isEmpty && provider != .favorites ? entry.detail : "\(model.agentShortName(entry.providerID)) · \(entry.vendor)",
+                             detail: query.isEmpty && provider != .favorites ? entry.detail : "\(model.agentLabel(AgentAccountRef(entry.providerID, entry.accountID ?? .main))) · \(entry.vendor)",
                              iconAsset: ModelProviderIcon.asset(for: entry),
-                             isSelected: entry.id == session?.selection.modelID && entry.providerID == session?.selection.providerID,
-                             isHighlighted: highlighted == entry.id,
+                             isSelected: entry.catalogID == activeModel?.catalogID,
+                             isHighlighted: highlighted == entry.catalogID,
                              isDisabled: !entry.isAvailable) {
                     select(entry, close: entry.efforts.isEmpty && entry.speeds.count <= 1)
                 }
@@ -158,12 +184,16 @@ struct ModelPickerView: View {
         switch provider {
         case .favorites: return "Nenhum modelo favorito."
         case .agent(let id):
-            return model.sessions.providerNotes[id] ?? "Nenhum modelo disponível para esta conta."
+            let open = state.openAccount ?? AgentAccountRef(id, .main)
+            if model.accounts.hasSeveral(id), !model.sessions.isRuntimeAvailable(open) {
+                return "Conecte a conta “\(model.accounts.name(of: open))” em Configurações → Conectores."
+            }
+            return model.sessions.catalogNote(open) ?? "Nenhum modelo disponível para esta conta."
         }
     }
 
     @ViewBuilder private var efforts: some View {
-        if let active = activeModel, results.contains(where: { $0.id == active.id }), let session {
+        if let active = activeModel, results.contains(where: { $0.catalogID == active.catalogID }), let session {
             if active.efforts.isEmpty {
                 Text("Este modelo usa o raciocínio padrão.").type(Typo.metadata).foregroundStyle(Palette.textSecondary).padding(6)
             } else {
@@ -202,7 +232,7 @@ struct ModelPickerView: View {
     }
 
     private func moveHighlight(_ delta: Int) {
-        let ids = results.map(\.id)
+        let ids = results.map(\.catalogID)
         guard !ids.isEmpty else { return }
         let current = highlighted.flatMap { ids.firstIndex(of: $0) } ?? -1
         highlighted = ids[(current + delta + ids.count) % ids.count]
@@ -211,8 +241,8 @@ struct ModelPickerView: View {
     private func select(_ entry: ModelDescriptor, close: Bool) {
         guard entry.isAvailable, let session else { return }
         let adjustments = model.sessions.setSelection(session.id, AgentSelection(
-            providerID: entry.providerID, modelID: entry.id, effort: session.selection.effort, speed: session.selection.speed))
-        highlighted = entry.id
+            providerID: entry.providerID, accountID: entry.accountID, modelID: entry.id, effort: session.selection.effort, speed: session.selection.speed))
+        highlighted = entry.catalogID
         if !adjustments.isEmpty {
             model.showToast("Opções ajustadas para \(entry.displayName): " + adjustments.map(describe).joined(separator: "; ") + ".")
         }
@@ -274,7 +304,7 @@ struct ModelProviderIcon: View {
     }
 
     private var mark: some View {
-        Image(imageName)
+        Image(appAsset: imageName)
             .renderingMode(asset == "AntigravityMark" ? .original : .template)
             .resizable()
             .scaledToFit()

@@ -18,7 +18,8 @@ final class AppComposition {
     /// Versão e build instalados, como "0.1.1 (2)".
     let appVersion: String
 
-    init(preferences: Preferences, uiTesting: Bool = false, git simulatedGit: (any LocalGitPort)? = nil, simulatedAzure: Bool = false) {
+    init(preferences: Preferences, uiTesting: Bool = false, git simulatedGit: (any LocalGitPort)? = nil, simulatedAzure: Bool = false,
+         agents: [any WorkstationConnector] = []) {
         self.uiTesting = uiTesting
         let simulatedGitHub = uiTesting ? SimulatedGitHubCLI() : nil
         self.simulatedGitHub = simulatedGitHub
@@ -53,6 +54,7 @@ final class AppComposition {
                 locator: ExecutableLocator(isExecutable: { $0 == SimulatedGitHubCLI.path }, loginShellPath: { nil }, processPath: "/simulado/bin"),
                 runnerFactory: { _ in simulatedGitHub }, openTerminal: { _ in }))
         }
+        connectors += agents
         connectors += [SimulatedAgentConnector(), SimulatedServiceConnector()]
         do {
             registry = try ConnectorRegistry(connectors)

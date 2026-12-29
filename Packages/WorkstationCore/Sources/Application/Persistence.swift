@@ -39,6 +39,8 @@ public struct Preferences: Hashable, Sendable, Codable {
     public var gitHubRepository: String?
     /// Último projeto escolhido por conector, quando a conexão abrange vários.
     public var selectedProjects: [String: String] = [:]
+    /// Contas de cada agente e a padrão. Nome, identidade e pasta ficam só aqui.
+    public var agentAccounts = AgentAccountBook()
 
     public init() {}
 
@@ -67,6 +69,7 @@ public struct Preferences: Hashable, Sendable, Codable {
         sidePanels = try c.decodeIfPresent([String: SidePanelState].self, forKey: .sidePanels) ?? [:]
         gitHubRepository = try c.decodeIfPresent(String.self, forKey: .gitHubRepository)
         selectedProjects = try c.decodeIfPresent([String: String].self, forKey: .selectedProjects) ?? [:]
+        agentAccounts = try c.decodeIfPresent(AgentAccountBook.self, forKey: .agentAccounts) ?? AgentAccountBook()
     }
 }
 

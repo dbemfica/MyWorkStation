@@ -7,7 +7,7 @@ import Application
 /// (o mesmo que o Claude Agent SDK usa por baixo). O login é o que a própria CLI já tem;
 /// o app nunca pede, lê ou guarda chaves ou tokens. Uso pessoal: distribuir um app que usa o
 /// login claude.ai de terceiros exige aprovação prévia da Anthropic.
-public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, ConnectorConfigurable, @unchecked Sendable {
+public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, AgentAccountsPort, ConnectorConfigurable, @unchecked Sendable {
     public typealias TransportFactory = @Sendable (_ executable: String, _ arguments: [String], _ workingDirectory: String?) throws -> any LineTransport
 
     public let descriptor = ConnectorDescriptors.claudeCode
@@ -18,12 +18,17 @@ public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, 
         AgentRuntimeCapabilities(activity: true, tokenUsage: true, plan: true, steer: true, queue: true, commands: true,
                                  rewind: true, compact: true, goal: true, imageAttachments: true, promptSuggestion: true,
                                  usageLimits: true, permissionModes: [.acceptEdits, .auto, .fullAccess], fork: true,
-                                 skillMention: .slash, textGeneration: true, planMode: true)
+                                 skillMention: .slash, textGeneration: true, planMode: true, multipleAccounts: true)
     }
 
     private let locator: ExecutableLocator
     private let runner: any CommandRunning
-    private let transportFactory: TransportFactory
+    /// Abre um processo da CLI com as variáveis da conta, vazias no perfil padrão.
+    typealias Launch = @Sendable (_ executable: String, _ arguments: [String], _ workingDirectory: String?, _ profile: [String: String]) throws -> any LineTransport
+    private let launch: Launch
+    private let profile: [String: String]
+    private let baseRunner: any CommandRunning
+    private let idleLimit: Duration
     private let openTerminal: @Sendable ([String]) -> Void
     private let sessions: ClaudeSessions
     private let lock = NSLock()
@@ -31,16 +36,26 @@ public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, 
     private var resolved: (path: String, version: SemanticVersion)?
     private var cachedModels: [ModelDescriptor]?
 
-    public init(locator: ExecutableLocator = ExecutableLocator(),
+    public convenience init(locator: ExecutableLocator = ExecutableLocator(),
                 runner: any CommandRunning = ProcessRunner(environment: ClaudeCodeConnector.environment()),
-                transportFactory: @escaping TransportFactory = {
-                    try ProcessLineTransport(executable: $0, arguments: $1, workingDirectory: $2, environment: ClaudeCodeConnector.turnEnvironment())
-                },
+                transportFactory: TransportFactory? = nil,
                 idleLimit: Duration = .seconds(900),
                 openTerminal: @escaping @Sendable ([String]) -> Void) {
+        self.init(locator: locator, runner: runner, folder: nil, idleLimit: idleLimit, launch: { executable, arguments, directory, profile in
+            if let transportFactory { return try transportFactory(executable, arguments, directory) }
+            return try ProcessLineTransport(executable: executable, arguments: arguments, workingDirectory: directory,
+                                            environment: AgentProfile.apply(profile, to: ClaudeCodeConnector.turnEnvironment()))
+        }, openTerminal: openTerminal)
+    }
+
+    init(locator: ExecutableLocator, runner: any CommandRunning, folder: String? = nil, idleLimit: Duration = .seconds(900),
+         launch: @escaping Launch, openTerminal: @escaping @Sendable ([String]) -> Void) {
+        profile = AgentProfile.environment(ConnectorDescriptors.claudeCode.id, folder: folder)
         self.locator = locator
-        self.runner = runner
-        self.transportFactory = transportFactory
+        baseRunner = runner
+        self.runner = folder == nil ? runner : ProfileRunner(base: runner, profile: profile)
+        self.idleLimit = idleLimit
+        self.launch = launch
         self.openTerminal = openTerminal
         sessions = ClaudeSessions(idleLimit: idleLimit)
     }
@@ -57,6 +72,18 @@ public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, 
     /// ela vem como `TodoWrite`, que traz a lista inteira a cada mudança.
     public static func turnEnvironment(_ base: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
         environment(base).merging(["CLAUDE_CODE_ENABLE_TODO_TOOLS": "1", "CLAUDE_CODE_ENABLE_TASKS": "0"]) { $1 }
+    }
+
+    // MARK: Contas
+
+    public func makeAccount(folder: String) -> any AgentAccountConnector {
+        ClaudeCodeConnector(locator: locator, runner: baseRunner, folder: folder, idleLimit: idleLimit, launch: launch, openTerminal: openTerminal)
+    }
+
+    public var defaultAccountFolder: String? { AgentProfile.defaultFolder("CLAUDE_CONFIG_DIR", ".claude") }
+
+    private func open(_ path: String, _ arguments: [String], _ directory: String?) throws -> any LineTransport {
+        try launch(path, arguments, directory, profile)
     }
 
     // MARK: Configuração
@@ -119,7 +146,7 @@ public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, 
     public func connect() async -> ConnectionState {
         let state = await currentState()
         guard state == .loginRequired || state == .sessionExpired, let path = lock.withLock({ resolved?.path }) else { return state }
-        openTerminal([path, "auth", "login"])
+        openTerminal(AgentProfile.command([path, "auth", "login"], profile))
         return .loginRequired
     }
 
@@ -137,7 +164,7 @@ public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, 
         if let cached = lock.withLock({ cachedModels }) { return cached }
         let path = try await executable()
         // Processo de curta duração: o `initialize` lista os modelos da conta sem chamar o modelo.
-        let transport = try transportFactory(path, Self.baseArguments, nil)
+        let transport = try open(path, Self.baseArguments, nil)
         defer { transport.close() }
         let response = try await Self.initialize(transport, timeout: 30)
         let models = Self.models(from: response, providerID: providerID)
@@ -152,7 +179,7 @@ public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, 
     /// Cota da assinatura pelo pedido de controle `get_usage`, o mesmo do `/usage`; não chama o modelo.
     public func usageLimits() async -> [UsageLimitWindow]? {
         guard let path = try? await executable(),
-              let transport = try? transportFactory(path, Self.baseArguments + ["--no-session-persistence"], nil) else { return nil }
+              let transport = try? open(path, Self.baseArguments + ["--no-session-persistence"], nil) else { return nil }
         defer { transport.close() }
         guard (try? await Self.initialize(transport, timeout: 30)) != nil,
               let response = try? await Self.control(transport, subtype: "get_usage", timeout: 30) else { return nil }
@@ -178,7 +205,7 @@ public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, 
                         // `/fork`: a CLI cria uma sessão nova com o histórico da origem.
                         if fork { args.append("--fork-session") }
                     } else { args += ["--session-id", sessionID] }
-                    return try self.transportFactory(path, args, request.workingDirectory)
+                    return try self.open(path, args, request.workingDirectory)
                 }
             } catch {
                 continuation.yield(.failed(normalize(error)))
@@ -196,7 +223,7 @@ public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, 
         let path = try await executable()
         var args = Self.baseArguments + ["--model", request.selection.modelID, "--tools", "", "--no-session-persistence"]
         if let effort = request.selection.effort { args += ["--effort", effort] }
-        let transport = try transportFactory(path, args, request.workingDirectory)
+        let transport = try open(path, args, request.workingDirectory)
         defer { transport.close() }
         let message: JSONValue = ["type": "user", "session_id": "", "parent_tool_use_id": .null,
                                   "message": ["role": "user", "content": [["type": "text", "text": .string(request.prompt)]]]]
@@ -331,7 +358,10 @@ public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, 
         }
         let email = status["email"]?.string ?? "Conta claude.ai"
         let plan = (status["subscriptionType"]?.string).map { " (Claude \($0.capitalized))" } ?? ""
-        return .ready(ConnectionDetails(account: email + plan, host: status["orgName"]?.string, toolPath: path, toolVersion: version))
+        let organization = status["orgName"]?.string
+        // O plano muda sem trocar de conta, então não entra na identidade.
+        let identity = (status["email"]?.string).map { [$0, organization].compactMap { $0 }.joined(separator: " · ") }
+        return .ready(ConnectionDetails(account: email + plan, identity: identity, host: organization, toolPath: path, toolVersion: version))
     }
 
     static func initialize(_ transport: any LineTransport, timeout: Double) async throws -> JSONValue {

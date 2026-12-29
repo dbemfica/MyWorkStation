@@ -129,7 +129,7 @@ struct SessionsSidebar: View {
                     session: session,
                     projection: model.sessions.projection(session.id),
                     projectColor: session.projectID.flatMap { colors[$0] },
-                    agentName: model.agentShortName(session.selection.providerID),
+                    agentName: model.agentLabel(session.selection.account),
                     isSelected: model.connectors.destination == .agents && model.sessions.selectedSessionID == session.id,
                     connection: model.sessionConnection(for: session),
                     onSelect: {
@@ -226,7 +226,7 @@ struct SessionRow: View {
     private func referenceLabel(_ reference: SessionReferenceLine) -> some View {
         HStack(spacing: Size.space1) {
             if let asset = reference.iconAsset {
-                Image(asset).renderingMode(.template).resizable().scaledToFit().frame(width: 12, height: 12)
+                Image(appAsset: asset).renderingMode(.template).resizable().scaledToFit().frame(width: 12, height: 12)
             }
             Text(reference.text).lineLimit(1).truncationMode(.tail)
             if let counter = reference.counter { Text(counter).fixedSize() }
