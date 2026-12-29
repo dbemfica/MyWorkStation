@@ -114,7 +114,10 @@ public final class SessionsController {
 
     public func restore(sessions: [AgentSession], selected: SessionID?, favorites: [String],
                         projects: [LocalProject] = []) {
-        let projects = Self.coloring(projects)
+        var projects = Self.coloring(projects)
+        for index in projects.indices where projects[index].lastUsedAt == nil {
+            projects[index].lastUsedAt = projects[index].lastUse(in: sessions)
+        }
         self.projects = projects
         let previous = Set(self.sessions.map(\.id))
         let projectsByID = Dictionary(projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -196,10 +199,19 @@ public final class SessionsController {
 
     @discardableResult
     public func createProject(directory: URL, name: String? = nil, color: ProjectColor? = nil) -> LocalProject {
-        let project = LocalProject(directory: directory, name: name, color: color ?? suggestedProjectColor)
+        var project = LocalProject(directory: directory, name: name, color: color ?? suggestedProjectColor)
+        project.lastUsedAt = now()
         projects.append(project)
         changed()
         return project
+    }
+
+    /// Registra que o usuário usou o projeto da sessão. Só ações do usuário chamam: turnos automáticos, a fila e
+    /// eventos do agente não contam.
+    func noteProjectUse(_ id: SessionID) {
+        guard let projectID = info(id)?.projectID, let index = projects.firstIndex(where: { $0.id == projectID }) else { return }
+        projects[index].lastUsedAt = now()
+        changed()
     }
 
     /// Cor de cada projeto, para as listas. Só muda quando um projeto muda.
@@ -332,6 +344,7 @@ public final class SessionsController {
         sessions.insert(session, at: 0)
         syncList(refreshing: [])
         selectedSessionID = session.id
+        noteProjectUse(session.id)
         changed()
         return session.id
     }
@@ -684,7 +697,9 @@ public final class SessionsController {
         if outcome == .turn, !s.pendingQuestions.isEmpty, SlashCommand.parse(s.draft) == nil {
             mutate(id) { $0.pendingQuestions = [] }
         }
-        return outcome != .rejected
+        guard outcome != .rejected else { return false }
+        noteProjectUse(id)
+        return true
     }
 
     /// Devolve ao campo um texto recusado ou interrompido antes do aceite. Se o usuário já digitou outra coisa,
@@ -722,6 +737,7 @@ public final class SessionsController {
     public func submit(_ id: SessionID, alternate: Bool = false) -> Bool {
         guard runTasks[id] != nil else { return send(id) }
         guard canSubmit(id), let s = session(id) else { return false }
+        noteProjectUse(id)
         let message = QueuedMessage(text: s.draft.trimmingCharacters(in: .whitespacesAndNewlines), context: s.context,
                                     attachments: s.draftAttachments)
         mutate(id) {
@@ -945,6 +961,7 @@ public final class SessionsController {
             mutate(id) { $0.isPlanning = s.isPlanning }
             return false
         }
+        noteProjectUse(id)
         return true
     }
 
@@ -1028,6 +1045,7 @@ public final class SessionsController {
         sessions.insert(copy, at: 0)
         syncList(refreshing: [])
         selectedSessionID = copy.id
+        noteProjectUse(copy.id)
         changed()
         return true
     }
@@ -1505,6 +1523,7 @@ public final class SessionsController {
 
     public func respond(_ id: SessionID, approval: ApprovalRequest, decision: ApprovalDecision) async {
         guard let s = session(id), let runtime = runtimeFor(run: id) ?? runtime(for: s.selection.account) else { return }
+        noteProjectUse(id)
         mutate(id) { s in
             s.pendingApprovals.removeAll { $0.id == approval.id }
             s.resumeIfAnswered()
@@ -1518,6 +1537,7 @@ public final class SessionsController {
         guard question.isBlocking else { return answerWithMessage(id, question, response) }
         guard let s = session(id), let runtime = runtimeFor(run: id) ?? runtime(for: s.selection.account),
               settle(id, question, response) else { return }
+        noteProjectUse(id)
         await runtime.respond(to: question, response: response)
     }
 
@@ -1529,6 +1549,7 @@ public final class SessionsController {
         switch response {
         case .dismissed:
             settle(id, question, response)
+            noteProjectUse(id)
             return
         case .reply(let reply): text = reply
         case .answers: text = question.record(of: response)
@@ -1539,6 +1560,7 @@ public final class SessionsController {
             guard s.status != .paused, startTurn(id, text: text, context: []) else { return }
         }
         mutate(id) { $0.pendingQuestions.removeAll { $0.id == question.id } }
+        noteProjectUse(id)
     }
 
     /// Tira a pergunta da espera e registra a resposta na conversa.

@@ -117,6 +117,7 @@ extension SessionsController {
             mutate(id) { $0.isPlanning = true }
             return
         }
+        noteProjectUse(id)
         mutate(id) { s in
             guard let messageID = s.planProposal?.implementationMessageID else { return }
             s.refinement?.approval = .init(revision: revision.number, date: now(), messageID: messageID)
