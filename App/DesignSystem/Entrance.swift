@@ -12,18 +12,14 @@ enum EntranceTiming {
 /// Não é observada: é lida e atualizada no corpo sem refazer nada.
 @MainActor
 final class EntranceBatch {
-    private var group: String?
     private var count = 0
     private var first = 0
 
-    func start(count: Int, of group: String = "") -> Int {
-        if group != self.group {
-            self.group = group
-            first = 0
-        } else if count != self.count {
+    func start(count: Int) -> Int {
+        if count != self.count {
             first = min(count, self.count)
+            self.count = count
         }
-        self.count = count
         return first
     }
 }
@@ -34,6 +30,16 @@ final class EntranceBatch {
 final class EntranceMemory {
     private var shown: Set<String> = []
     private var seeded = false
+    private var batches: [String: EntranceBatch] = [:]
+
+    /// Leva de uma lista da tela. Fica aqui, e não num `@State` da lista: um objeto novo a cada montagem faria a lista
+    /// parecer mudada e ser refeita à toa.
+    func batch(of list: String) -> EntranceBatch {
+        if let batch = batches[list] { return batch }
+        let batch = EntranceBatch()
+        batches[list] = batch
+        return batch
+    }
 
     /// O que já existia quando a tela abriu. Só a primeira chamada vale.
     func seed(_ keys: () -> some Sequence<String>) {
@@ -45,6 +51,15 @@ final class EntranceMemory {
     func shouldEnter(_ key: String, reduceMotion: Bool) -> Bool { !reduceMotion && !shown.contains(key) }
 
     func markShown(_ key: String) { shown.insert(key) }
+
+    /// Esquece o que não está mais na tela, para o item que sai e volta surgir de novo.
+    func keep(_ keys: Set<String>) { shown.formIntersection(keys) }
+
+    /// Para listas curtas: os itens da primeira vez aparecem direto, e depois só surge o que entra.
+    func track(_ keys: [String]) {
+        seed { keys }
+        keep(Set(keys))
+    }
 }
 
 /// Chaves do cartão do plano. Incluem o turno: o plano do turno seguinte surge de novo.

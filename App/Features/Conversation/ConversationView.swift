@@ -27,7 +27,7 @@ struct ConversationView: View {
                     }
                     if let goal = session.goal { GoalStrip(goal: goal) }
                     QueueStrip(session: session)
-                    if !session.context.isEmpty { ContextStrip(session: session) }
+                    ContextStrip(session: session)
                     ComposerView(session: session, projection: projection, compact: compact)
                 }
             }
@@ -318,15 +318,19 @@ struct ThreadView: View {
         }
         .onAppear { position.scrollTo(edge: .bottom) }
         .overlay(alignment: .bottom) {
-            if hasUnseen {
-                Button("Ir para o fim", systemImage: "arrow.down") {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: Tokens.Motion.transition)) { position.scrollTo(edge: .bottom) }
-                    hasUnseen = false
+            ZStack {
+                if hasUnseen {
+                    Button("Ir para o fim", systemImage: "arrow.down") {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: Tokens.Motion.transition)) { position.scrollTo(edge: .bottom) }
+                        hasUnseen = false
+                    }
+                    .buttonStyle(WSButtonStyle(variant: .secondary))
+                    .background(RoundedRectangle(cornerRadius: Size.radiusControl).fill(Palette.overlay))
+                    .padding(.bottom, Size.space2)
+                    .transition(.opacity)
                 }
-                .buttonStyle(WSButtonStyle(variant: .secondary))
-                .background(RoundedRectangle(cornerRadius: Size.radiusControl).fill(Palette.overlay))
-                .padding(.bottom, Size.space2)
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Motion.transition), value: hasUnseen)
         }
     }
 
@@ -477,6 +481,7 @@ struct MessageView: View {
     @State private var confirmingEdit = false
     @State private var hovering = false
     @FocusState private var focusedAction: Action?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private enum Action: Hashable { case menu, copy, speech }
     private var isUser: Bool { message.role == .user }
@@ -547,7 +552,9 @@ struct MessageView: View {
                 bodyContent
             }
             actionRow
-                .opacity(hovering || focusedAction != nil ? 1 : 0.001)
+                .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Motion.feedback)) {
+                    $0.opacity(hovering || focusedAction != nil ? 1 : 0.001)
+                }
         }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
@@ -738,8 +745,15 @@ struct ApprovalCard: View {
 struct ContextStrip: View {
     @Environment(AppModel.self) private var model
     let session: AgentSession
+    /// Vive mesmo com a faixa vazia: o que já estava nela ao abrir a sessão aparece direto.
+    @State private var entrances = EntranceMemory()
 
     var body: some View {
+        let _ = entrances.track(session.context.map { "\($0.id)" })
+        if !session.context.isEmpty { strip.environment(\.entranceMemory, entrances) }
+    }
+
+    private var strip: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 0) {
                 ForEach(Array(session.context.enumerated()), id: \.element.id) { index, item in
@@ -747,6 +761,7 @@ struct ContextStrip: View {
                     ContextChip(item: item, sourceName: item.source.map(model.displayName),
                                 onRemove: { model.sessions.removeContext(session.id, item.id) },
                                 onComment: { model.sessions.setComment(session.id, itemID: item.id, $0) })
+                        .entrance(key: "\(item.id)")
                 }
             }
         }

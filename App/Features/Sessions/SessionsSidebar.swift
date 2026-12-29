@@ -171,6 +171,7 @@ struct SessionRow: View {
     var connection: SessionBadgeConnection?
     let onSelect: () -> Void
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var status: SessionCardStatus? { projection?.cardStatus(now: Date(), connection: connection) }
     private var statusDescription: String { status?.label ?? session.status.label }
@@ -196,7 +197,10 @@ struct SessionRow: View {
             .padding(.vertical, 9)
             .padding(.horizontal, Size.space3)
             .frame(maxWidth: .infinity, minHeight: Size.sessionRowHeight, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10).fill(isSelected ? Palette.selection : hovering ? Palette.hover : .clear))
+            .background {
+                RoundedRectangle(cornerRadius: 10).fill(isSelected ? Palette.selection : hovering ? Palette.hover : .clear)
+                    .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Motion.feedback), value: hovering)
+            }
             .contentShape(Rectangle())
         }
         .clickableCursor()

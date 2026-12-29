@@ -499,7 +499,7 @@ struct PlanCard: View {
     let projection: SessionProjection
     /// Escolha do usuário; sem ela, o plano concluído fica recolhido.
     @State private var expanded: Bool?
-    @State private var batch = EntranceBatch()
+    @Environment(\.entranceMemory) private var entrances
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -526,7 +526,7 @@ struct PlanCard: View {
                 if let explanation = plan.explanation, !explanation.isEmpty {
                     Text(explanation).type(Typo.body).foregroundStyle(Palette.text)
                 }
-                let start = batch.start(count: plan.steps.count, of: PlanEntrance.cardKey(plan))
+                let start = entrances?.batch(of: PlanEntrance.cardKey(plan)).start(count: plan.steps.count) ?? 0
                 // A identidade inclui o turno: as etapas de outro plano são outras linhas.
                 ForEach(Array(plan.steps.enumerated()), id: \.offset) { index, step in
                     let key = PlanEntrance.stepKey(plan, index)

@@ -27,8 +27,11 @@ struct EntranceTests {
         // Uma lista que encolhe recomeça do que sobrou.
         #expect(batch.start(count: 3) == 3)
         #expect(batch.start(count: 4) == 3)
-        // Outro grupo, como o plano de outro turno, começa do zero mesmo com a mesma contagem.
-        #expect(batch.start(count: 4, of: "outro") == 0)
+        // Outra lista, como o plano de outro turno, começa do zero mesmo com a mesma contagem.
+        let memory = EntranceMemory()
+        #expect(memory.batch(of: "a").start(count: 4) == 0)
+        #expect(memory.batch(of: "a").start(count: 5) == 4)
+        #expect(memory.batch(of: "b").start(count: 5) == 0)
     }
 
     @Test("cada chave surge uma vez, e o que já existia na abertura não surge")
@@ -42,6 +45,20 @@ struct EntranceTests {
         // Só a abertura semeia: o que chega depois tem direito a surgir.
         memory.seed { ["depois"] }
         #expect(memory.shouldEnter("depois", reduceMotion: false))
+    }
+
+    @Test("o item que sai e volta surge de novo, e o que ficou não repete")
+    func returningItemEntersAgain() {
+        let memory = EntranceMemory()
+        memory.seed { ["lista/a", "lista/b"] }
+        // "a" passa para outra seção e depois volta.
+        memory.keep(["trabalhando/a", "lista/b"])
+        #expect(memory.shouldEnter("trabalhando/a", reduceMotion: false))
+        #expect(!memory.shouldEnter("lista/b", reduceMotion: false))
+        memory.markShown("trabalhando/a")
+        memory.keep(["lista/a", "lista/b"])
+        #expect(memory.shouldEnter("lista/a", reduceMotion: false))
+        #expect(!memory.shouldEnter("lista/b", reduceMotion: false))
     }
 
     @Test("Reduzir Movimento mostra tudo direto")

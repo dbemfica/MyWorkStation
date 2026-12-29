@@ -33,14 +33,7 @@ struct RootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             }
-            .overlay(alignment: .bottomTrailing) {
-                if let toast = model.toast {
-                    ToastView(message: toast, tone: model.toastTone).padding(14)
-                        // A tela do Git tem uma barra de status no rodapé.
-                        .padding(.bottom, model.connectors.destination == .git ? Size.scmStatusBarHeight : 0)
-                        .transition(.opacity)
-                }
-            }
+            .overlay(alignment: .bottomTrailing) { ToastHost() }
         }
         .frame(minWidth: Size.windowMinWidth, minHeight: Size.windowMinHeight)
         .background(Palette.canvas)
@@ -106,6 +99,24 @@ struct RootView: View {
                     prefs.sidebarWidth = min(max(prefs.sidebarWidth + delta, Size.sessionSidebarMinWidth), Size.sessionSidebarMaxWidth)
                 }
             }
+    }
+}
+
+/// Aviso no canto da janela. Fica fora do corpo da raiz: só esta parte lê o aviso, e mostrá-lo não refaz as telas.
+private struct ToastHost: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            if let toast = model.toast {
+                ToastView(message: toast, tone: model.toastTone).padding(14)
+                    // A tela do Git tem uma barra de status no rodapé.
+                    .padding(.bottom, model.connectors.destination == .git ? Size.scmStatusBarHeight : 0)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Motion.entrance), value: model.toast == nil)
     }
 }
 
