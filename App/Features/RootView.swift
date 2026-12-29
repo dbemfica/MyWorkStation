@@ -7,9 +7,11 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     /// Quanto o painel de sessões cresceu no arraste em andamento. A largura só vai para as preferências ao soltar.
     @GestureState private var dragGrowth: Double?
+    @State private var entrances = EntranceMemory()
 
     var body: some View {
         let _ = BodyCounter.hit("RootView")
+        let _ = PanelEntrance.trackSidebar(isOpen: !model.preferences.sidebarCollapsed, in: entrances)
         GeometryReader { proxy in
             VStack(spacing: 0) {
             // Faixa da barra de título: dá um fundo próprio aos controles da janela.
@@ -33,14 +35,7 @@ struct RootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             }
-            .overlay(alignment: .bottomTrailing) {
-                if let toast = model.toast {
-                    ToastView(message: toast, tone: model.toastTone).padding(14)
-                        // A tela do Git tem uma barra de status no rodapé.
-                        .padding(.bottom, model.connectors.destination == .git ? Size.scmStatusBarHeight : 0)
-                        .transition(.opacity)
-                }
-            }
+            .overlay(alignment: .bottomTrailing) { ToastHost() }
         }
         .frame(minWidth: Size.windowMinWidth, minHeight: Size.windowMinHeight)
         .background(Palette.canvas)
@@ -65,6 +60,7 @@ struct RootView: View {
             await model.git.refreshPeriodically { NSApplication.shared.occlusionState.contains(.visible) }
         }
         .environment(\.fontPreferences, model.preferences.font)
+        .environment(\.entranceMemory, entrances)
     }
 
     /// A área do GitHub tem painel próprio, no mesmo lugar e com a mesma largura.
@@ -109,6 +105,24 @@ struct RootView: View {
     }
 }
 
+/// Aviso no canto da janela. Fica fora do corpo da raiz: só esta parte lê o aviso, e mostrá-lo não refaz as telas.
+private struct ToastHost: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            if let toast = model.toast {
+                ToastView(message: toast, tone: model.toastTone).padding(14)
+                    // A tela do Git tem uma barra de status no rodapé.
+                    .padding(.bottom, model.connectors.destination == .git ? Size.scmStatusBarHeight : 0)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Motion.entrance), value: model.toast == nil)
+    }
+}
+
 /// Leva a pasta da sessão aberta para o Git. Fica fora do corpo da raiz: só esta parte lê a sessão.
 private struct GitFolderSync: ViewModifier {
     @Environment(AppModel.self) private var model
@@ -122,6 +136,7 @@ private struct GitFolderSync: ViewModifier {
 struct WorkspaceView: View {
     @Environment(AppModel.self) private var model
     let windowWidth: CGFloat
+    @State private var entrances = EntranceMemory()
 
     var padding: CGFloat {
         if windowWidth >= Size.layoutWideFrom { return Size.workspacePaddingWide }
@@ -134,12 +149,14 @@ struct WorkspaceView: View {
         Group {
             switch model.connectors.destination {
             case .agents:
+                let selected = model.sessions.selectedSessionID
+                let _ = selected.map { PanelEntrance.trackSide($0, isOpen: model.panels.state(for: $0).isVisible, in: entrances) }
                 HStack(spacing: 0) {
                     ConversationView(padding: padding, compact: windowWidth < Size.layoutCompactBelow)
                         .frame(minWidth: Size.workspaceMinWidth)
-                    if let id = model.sessions.selectedSessionID, model.panels.state(for: id).isVisible,
+                    if let id = selected, model.panels.state(for: id).isVisible,
                        let session = model.sessions.info(id) {
-                        SidePanelView(session: session)
+                        SidePanelView(session: session).environment(\.entranceMemory, entrances)
                     }
                 }
             case .dashboard:

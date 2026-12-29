@@ -373,8 +373,11 @@ extension PermissionMode {
 struct QueueStrip: View {
     @Environment(AppModel.self) private var model
     let session: AgentSession
+    /// Vive mesmo com a fila vazia: o que já estava nela ao abrir a sessão aparece direto.
+    @State private var entrances = EntranceMemory()
 
     var body: some View {
+        let _ = entrances.track(session.queuedMessages.map { "\($0.id)" })
         if !session.queuedMessages.isEmpty {
             VStack(alignment: .leading, spacing: Size.space1) {
                 Text(session.queuedMessages.count == 1 ? "1 mensagem na fila" : "\(session.queuedMessages.count) mensagens na fila")
@@ -396,6 +399,7 @@ struct QueueStrip: View {
                         }
                     }
                     .accessibilityElement(children: .contain)
+                    .entrance(key: "\(queued.id)")
                 }
                 Text("⌥ + ↑ no compositor vazio edita a última.").type(Typo.caption).foregroundStyle(Palette.textSecondary)
             }
@@ -405,6 +409,7 @@ struct QueueStrip: View {
             .background(RoundedRectangle(cornerRadius: Size.radiusSurface).fill(Palette.surface))
             .overlay(RoundedRectangle(cornerRadius: Size.radiusSurface).strokeBorder(Palette.separator))
             .accessibilityElement(children: .contain)
+            .environment(\.entranceMemory, entrances)
         }
     }
 }

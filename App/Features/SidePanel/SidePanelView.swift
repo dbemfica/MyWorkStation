@@ -60,6 +60,8 @@ struct SidePanelView: View {
                         .id(tab.id)
                 }
             }
+            // Só o conteúdo, ao abrir o painel. A largura muda na hora: animá-la refaria o layout da conversa a cada quadro.
+            .entrance(key: PanelEntrance.side(session.id), lift: 0)
             .background(Palette.sidebar)
         }
         .frame(width: width)

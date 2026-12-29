@@ -58,6 +58,8 @@ struct GitHubSidebar: View {
                 .padding(.bottom, Size.space3)
             }
         }
+        // A largura do painel muda na hora; só o conteúdo surge.
+        .entrance(key: PanelEntrance.sidebar, lift: 0)
         .background(Palette.sidebar)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Painel do GitHub")

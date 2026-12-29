@@ -93,6 +93,8 @@ public final class SessionTimeline {
     /// Mensagens que já existiam quando a conversa foi montada: `nil` para as terminadas e o texto da resposta
     /// em andamento. Serve à tela para não repetir o surgimento do que já estava ali.
     @ObservationIgnored public private(set) var openingMessages: [UUID: String?] = [:]
+    /// `entranceKeys` do que já existia quando a conversa foi montada, pelo mesmo motivo.
+    @ObservationIgnored public private(set) var openingKeys: Set<String> = []
     @ObservationIgnored private let pacing: RevealPacing
     /// Mensagens com texto retido à espera do prazo.
     @ObservationIgnored private var held: Set<UUID> = []
@@ -278,6 +280,7 @@ public final class SessionTimeline {
         structure.activities = session.activities.map(\.structure)
         let new = ConversationTurn.blocks(in: structure, hideActivity: hidesActivity)
         let ids = new.map(\.id)
+        if rebuilds == 1 { openingKeys = Set(new.flatMap(\.entranceKeys)) }
         var changed = false
         for block in new {
             if let node = blocks[block.id] {
