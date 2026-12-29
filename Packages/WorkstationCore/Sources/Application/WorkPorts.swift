@@ -18,6 +18,11 @@ public struct PullRequestDraft: Sendable, Hashable {
     }
 }
 
+public protocol AssignedWorkHistoryPort: Sendable {
+    func listAssignedIncludingCompleted() async throws -> [WorkItem]
+    func listWorkItemTypes(in project: String) async throws -> [String]
+}
+
 public enum ReviewAction: String, Sendable, Hashable, CaseIterable { case approve, requestChanges, comment }
 public enum MergeMethod: String, Sendable, Hashable, CaseIterable { case merge, squash, rebase }
 

@@ -75,10 +75,11 @@ public struct WorkItem: Identifiable, Hashable, Sendable, Codable {
     public var labels: [String]
     public var url: URL?
     public var updatedAt: Date?
+    public var completedAt: Date?
     /// Revisão usada para detectar conflito de edição (Azure DevOps).
     public var revision: Int?
     public init(number: Int, title: String, scope: String, kind: String = "Issue", state: String, isOpen: Bool,
-                assignee: String? = nil, labels: [String] = [], url: URL? = nil, updatedAt: Date? = nil, revision: Int? = nil) {
+                assignee: String? = nil, labels: [String] = [], url: URL? = nil, updatedAt: Date? = nil, revision: Int? = nil, completedAt: Date? = nil) {
         self.number = number
         self.title = title
         self.scope = scope
@@ -90,6 +91,7 @@ public struct WorkItem: Identifiable, Hashable, Sendable, Codable {
         self.url = url
         self.updatedAt = updatedAt
         self.revision = revision
+        self.completedAt = completedAt
     }
 }
 

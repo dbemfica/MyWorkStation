@@ -3,8 +3,8 @@ import Domain
 import Application
 
 /// Azure Boards: consulta WIQL, leitura em lotes e escrita em JSON Patch.
-extension AzureDevOpsConnector: WorkItemDetailPort {
-    static let fields = ["System.Id", "System.TeamProject", "System.Title", "System.State", "System.WorkItemType", "System.AssignedTo", "System.Tags", "System.ChangedDate"]
+extension AzureDevOpsConnector: WorkItemDetailPort, AssignedWorkHistoryPort {
+    static let fields = ["System.Id", "System.TeamProject", "System.Title", "System.State", "System.WorkItemType", "System.AssignedTo", "System.Tags", "System.ChangedDate", "Microsoft.VSTS.Common.ClosedDate"]
     static let closedStates = ["Closed", "Done", "Removed", "Completed"]
     private static let open = "[System.State] NOT IN ('Closed', 'Done', 'Removed', 'Completed') ORDER BY [System.ChangedDate] DESC"
     static let openWIQL = "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND \(open)"
@@ -18,6 +18,16 @@ extension AzureDevOpsConnector: WorkItemDetailPort {
 
     public func listAssigned() async throws -> [WorkItem] { try await items(target.project.isEmpty ? Self.organizationAssignedWIQL : Self.assignedWIQL) }
     public func listOpenItems() async throws -> [WorkItem] { try await items(target.project.isEmpty ? Self.organizationOpenWIQL : Self.openWIQL) }
+
+    public func listAssignedIncludingCompleted() async throws -> [WorkItem] {
+        let project = target.project.isEmpty ? "" : "[System.TeamProject] = @project AND "
+        return try await items("SELECT [System.Id] FROM WorkItems WHERE \(project)[System.AssignedTo] = @Me ORDER BY [System.ChangedDate] DESC")
+    }
+
+    public func listWorkItemTypes(in project: String) async throws -> [String] {
+        let json = try await get("wit/workitemtypes", in: try checkedProject(project), scope: .work)
+        return (json["value"]?.array ?? []).compactMap { $0["name"]?.string }
+    }
 
     func wiql(_ query: String, top: Int) async throws -> [Int] {
         let json = try await request("POST", "wit/wiql", query: [("$top", String(top))], body: ["query": .string(query)], scope: .work)
@@ -51,7 +61,7 @@ extension AzureDevOpsConnector: WorkItemDetailPort {
                         isOpen: !Self.closedStates.contains(state),
                         assignee: f?["System.AssignedTo"]?["displayName"]?.string, labels: tags,
                         url: webURL("_workitems/edit/\(id)", project: project), updatedAt: Self.date(f?["System.ChangedDate"]),
-                        revision: w["rev"]?.number.map(Int.init))
+                        revision: w["rev"]?.number.map(Int.init), completedAt: Self.date(f?["Microsoft.VSTS.Common.ClosedDate"]))
     }
 
     /// Lê o item na hora: traz a revisão atual, além da descrição e da iteração.

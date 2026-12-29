@@ -26,6 +26,13 @@ final class SimulatedAzureHTTP: HTTPClient, @unchecked Sendable {
         if path.hasSuffix("/_apis/projects") { return #"{"value":[{"name":"Loja"},{"name":"Portal"}]}"# }
         if path.hasSuffix("/wiql"), sent.contains("State] IN") || sent.contains("System.Id] = 3 ") { return #"{"workItems":[{"id":3}]}"# }
         if path.hasSuffix("/wiql"), sent.contains("System.Id] =") { return #"{"workItems":[]}"# }
+        if path.hasSuffix("/wiql"), ProcessInfo.processInfo.environment["MW_PRINTS"] != nil,
+           sent.contains("AssignedTo] = @Me"), !sent.contains("State] NOT IN") {
+            return #"{"workItems":[{"id":1},{"id":2},{"id":3},{"id":4}]}"#
+        }
+        if path.hasSuffix("/workitemtypes") {
+            return #"{"value":[{"name":"Bug"},{"name":"Task"},{"name":"Feature"},{"name":"User Story"},{"name":"Epic"}]}"#
+        }
         if path.hasSuffix("/wiql") { return #"{"workItems":[{"id":1},{"id":2}]}"# }
         if path.hasSuffix("/workitemtypes/Bug/states") {
             return #"{"value":[{"name":"New","category":"Proposed"},{"name":"Active","category":"InProgress"},{"name":"Resolved","category":"Resolved"},{"name":"Closed","category":"Completed"}]}"#
@@ -48,11 +55,15 @@ final class SimulatedAzureHTTP: HTTPClient, @unchecked Sendable {
             """
         }
         if path.hasSuffix("/workitemsbatch") {
+            let previousWeek = Calendar(identifier: .iso8601).dateInterval(of: .weekOfYear, for: .now)?.start
+                .addingTimeInterval(-86_400) ?? .distantPast
+            let closedDate = previousWeek.ISO8601Format()
             return """
             {"value":[
             {"id":1,"rev":1,"fields":{"System.TeamProject":"Loja","System.Title":"Corrigir carrinho","System.WorkItemType":"Bug","System.State":"\(state(1))","System.Tags":"\(Self.tags[1]!)"}},
             {"id":2,"rev":1,"fields":{"System.TeamProject":"Portal","System.Title":"Publicar portal","System.WorkItemType":"Task","System.State":"\(state(2))","System.Tags":"\(Self.tags[2]!)"}},
-            {"id":3,"rev":1,"fields":{"System.TeamProject":"Loja","System.Title":"Remover banner antigo","System.WorkItemType":"Task","System.State":"\(state(3))"}}]}
+            {"id":3,"rev":1,"fields":{"System.TeamProject":"Loja","System.Title":"Remover banner antigo","System.WorkItemType":"Task","System.State":"\(state(3))","Microsoft.VSTS.Common.ClosedDate":"\(closedDate)"}},
+            {"id":4,"rev":1,"fields":{"System.TeamProject":"Portal","System.Title":"Revisar navegação","System.WorkItemType":"Task","System.State":"Done","Microsoft.VSTS.Common.ClosedDate":"2000-01-01T12:00:00Z"}}]}
             """
         }
         if path.hasSuffix("/git/pullrequests"), project == "Loja", url.query()?.contains("status=active") == true {
