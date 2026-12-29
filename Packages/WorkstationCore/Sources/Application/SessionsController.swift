@@ -20,7 +20,7 @@ public final class SessionsController {
     @ObservationIgnored var searchIndex = SessionSearchIndex()
     /// Cresce quando pode ter mudado o texto de alguma conversa; rascunho e saída de comando ficam de fora.
     private var searchRevision = 0
-    @ObservationIgnored var knownUsageReport: (sources: [UsageReport.Source], calendar: Calendar, reports: [UsageReport.Filter: UsageReport])?
+    @ObservationIgnored var knownUsageReport: (sources: [UsageReport.Source], calendar: Calendar, single: Set<ConnectorID>, reports: [UsageReport.Filter: UsageReport])?
     /// Relatórios de uso calculados de fato; usado pelos testes.
     @ObservationIgnored var usageReportBuilds = 0
     /// Preferência de esconder as ações na conversa.

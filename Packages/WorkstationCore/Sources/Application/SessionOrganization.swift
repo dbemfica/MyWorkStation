@@ -75,15 +75,18 @@ extension SessionsController {
             UsageReport.Source(id: projection.id, title: projection.info.title, providerID: projection.info.selection.providerID,
                                records: projection.usageRecords)
         }
+        let single = Set(sources.flatMap { $0.records.map(\.providerID) }).filter {
+            accounts?.hasAccountHistory($0) == false
+        }
         var reports: [UsageReport.Filter: UsageReport] = [:]
-        if let known = knownUsageReport, known.calendar == calendar, known.sources == sources {
+        if let known = knownUsageReport, known.calendar == calendar, known.single == single, known.sources == sources {
             if let report = known.reports[filter] { return report }
             // Guarda só o geral e o filtro aberto.
             reports = known.reports.filter { $0.key == .all }
         }
-        let report = UsageReport(sources: sources, calendar: calendar, filter: filter)
+        let report = UsageReport(sources: sources, calendar: calendar, filter: filter, single: single)
         reports[filter] = report
-        knownUsageReport = (sources, calendar, reports)
+        knownUsageReport = (sources, calendar, single, reports)
         usageReportBuilds += 1
         return report
     }

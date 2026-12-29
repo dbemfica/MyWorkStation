@@ -75,6 +75,7 @@ public protocol AgentAccountsSource: AnyObject {
     func block(_ ref: AgentAccountRef) -> AgentAccountBlock?
     func name(of ref: AgentAccountRef) -> String
     func hasSeveral(_ provider: ConnectorID) -> Bool
+    func hasAccountHistory(_ provider: ConnectorID) -> Bool
     func defaultAccount(of provider: ConnectorID) -> AccountID
     func isRemoved(_ ref: AgentAccountRef) -> Bool
     /// O mesmo erro sem a pasta e a identidade da conta.
@@ -117,6 +118,7 @@ public final class AgentAccountsController: AgentAccountsSource {
     // MARK: Consulta
 
     public func accounts(of provider: ConnectorID) -> [AgentAccount] { book.accounts(of: provider) }
+    public func hasAccountHistory(_ provider: ConnectorID) -> Bool { book.accountsWithHistory(of: provider).count > 1 }
     public func hasSeveral(_ provider: ConnectorID) -> Bool { book.hasSeveral(provider) }
     public func defaultAccount(of provider: ConnectorID) -> AccountID { book.defaultAccount(of: provider) }
     public func name(of ref: AgentAccountRef) -> String { book.name(of: ref) }

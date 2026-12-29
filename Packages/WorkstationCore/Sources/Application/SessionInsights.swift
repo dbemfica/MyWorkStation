@@ -166,7 +166,7 @@ public struct UsageReport: Sendable {
                   calendar: calendar, filter: filter)
     }
 
-    public init(sources: [Source], calendar: Calendar = .current, filter: Filter = .all) {
+    public init(sources: [Source], calendar: Calendar = .current, filter: Filter = .all, single: Set<ConnectorID> = []) {
         var total = TokenUsage()
         var sessionsRows: [SessionRow] = []
         var models: [String: ModelRow] = [:]
@@ -181,10 +181,12 @@ public struct UsageReport: Sendable {
             if records.isEmpty { continue }
             var parts: [SessionRow] = []
             for r in records {
-                if let i = parts.firstIndex(where: { $0.providerID == r.providerID && $0.accountID == r.accountID }) {
+                // Agrupa só as linhas visíveis. Os registros antigos continuam sem identificação.
+                let account: AccountID? = filter == .all && single.contains(r.providerID) ? .main : r.accountID
+                if let i = parts.firstIndex(where: { $0.providerID == r.providerID && $0.accountID == account }) {
                     parts[i].usage = parts[i].usage + r.usage
                 } else {
-                    parts.append(SessionRow(sessionID: s.id, title: s.title, providerID: r.providerID, accountID: r.accountID, usage: TokenUsage() + r.usage))
+                    parts.append(SessionRow(sessionID: s.id, title: s.title, providerID: r.providerID, accountID: account, usage: TokenUsage() + r.usage))
                 }
             }
             sessionsRows += parts
