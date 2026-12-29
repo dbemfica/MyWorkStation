@@ -506,6 +506,8 @@ actor ClaudeSessions {
         var idle: Task<Void, Never>?
         /// Última mensagem do assistente na conversa principal: ponto de retorno do turno.
         var lastAssistantUUID: String?
+        /// A mensagem do turno saiu, e o agente ainda não reagiu a ela.
+        var awaitsReceipt = false
         init(transport: any LineTransport, config: [String?], claudeSessionID: String, workingDirectory: String?) {
             self.workingDirectory = workingDirectory
             self.transport = transport
@@ -593,7 +595,36 @@ actor ClaudeSessions {
         session.proposedPlan = false
         session.refusesEdits = request.refusesEdits
         session.lastAssistantUUID = nil
-        try session.transport.send(ClaudeLine.encode(ClaudeCodeConnector.userMessage(for: request)))
+        session.awaitsReceipt = request.reportsDelivery
+        if request.reportsDelivery { continuation.yield(.delivery(.sending)) }
+        do {
+            try session.transport.send(ClaudeLine.encode(ClaudeCodeConnector.userMessage(for: request)))
+        } catch {
+            // A linha não foi escrita: a mensagem não chegou ao agente.
+            if request.reportsDelivery { continuation.yield(.delivery(.rejected)) }
+            throw error
+        }
+    }
+
+    /// O agente reagiu à mensagem do turno: ela está na conversa dele.
+    private func noteReceipt(_ session: Live) {
+        guard session.awaitsReceipt else { return }
+        session.awaitsReceipt = false
+        session.turn?.yield(.delivery(.received))
+    }
+
+    /// `--resume` de uma conversa que não existe mais: a CLI responde isso e sai, sem ler a mensagem.
+    private func refuseResume(_ message: JSONValue, session: Live, id: SessionID) -> Bool {
+        guard session.awaitsReceipt, message["type"]?.string == "result", let turn = session.turn else { return false }
+        let errors = (message["errors"]?.array ?? []).compactMap(\.string)
+        guard message["startup_failure_reason"]?.string == "resume_target_not_found"
+            || errors.contains(where: { $0.hasPrefix("No conversation found with session ID") }) else { return false }
+        session.turn = nil
+        turn.yield(.delivery(.resumeRefused))
+        stop(id, error: nil)
+        turn.yield(.failed(NormalizedError(code: "claude-resume", message: "O Claude Code não tem mais esta conversa.")))
+        turn.finish()
+        return true
     }
 
     /// O agente voltou a trabalhar sem um pedido: abre um turno para o que ele fizer.
@@ -774,6 +805,7 @@ actor ClaudeSessions {
             return
         }
         if type == "control_response" || type == "keep_alive" { return }
+        if refuseResume(message, session: session, id: id) { return }
         if let sid = message["session_id"]?.string, !sid.isEmpty { session.claudeSessionID = sid }
         if type == "prompt_suggestion" {
             // Chega depois do resultado, com o turno já fechado.
@@ -788,6 +820,7 @@ actor ClaudeSessions {
         if session.turn == nil, isMain, type == "assistant" || type == "stream_event" { openOwnTurn(id, session) }
         guard let turn = session.turn else { return }
         accept(session)
+        if type == "assistant" || type == "stream_event" { noteReceipt(session) }
         switch type {
         case "system":
             if message["subtype"]?.string == "init" {
@@ -885,9 +918,11 @@ actor ClaudeSessions {
                 turn.yield(.failed(NormalizedError(code: "claude-turn-failed",
                                                    message: detail.isEmpty ? "A execução do Claude Code falhou." : DiagnosticRedactor.redact(detail))))
             } else {
+                noteReceipt(session)
                 if let uuid = session.lastAssistantUUID { turn.yield(.checkpoint(uuid)) }
                 turn.yield(.completed)
             }
+            session.awaitsReceipt = false
             if held == nil { turn.finish() }
             session.held = nil
             session.isOwnTurn = false
@@ -916,6 +951,7 @@ actor ClaudeSessions {
             return
         }
         accept(session)
+        noteReceipt(session)
         let key = UUID().uuidString
         let input = request["input"] ?? .object([:])
         if request["tool_name"]?.string == ClaudeMapping.questionTool {

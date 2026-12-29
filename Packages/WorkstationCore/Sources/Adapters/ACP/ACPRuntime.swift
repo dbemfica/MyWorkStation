@@ -105,6 +105,8 @@ actor ACPRuntime {
         /// Comandos anunciados antes de o turno ser aceito, por sessão.
         var announced: [String: [String]] = [:]
         var commands: [String]?
+        /// A mensagem saiu, e a CLI ainda não reagiu a ela.
+        var awaitsReceipt = false
     }
 
     private struct Permission {
@@ -565,10 +567,18 @@ actor ACPRuntime {
                     ref = liveRef
                     session = live.state
                 } else if let savedRef = request.providerSessionRef {
-                    guard info["agentCapabilities"]?["loadSession"]?.bool == true else { throw invalidSession }
+                    guard info["agentCapabilities"]?["loadSession"]?.bool == true else {
+                        if request.reportsDelivery { events.yield(.delivery(.resumeRefused)) }
+                        throw invalidSession
+                    }
                     ref = savedRef
                     params["sessionId"] = .string(ref)
-                    session = try await client.request("session/load", .object(params))
+                    do {
+                        session = try await client.request("session/load", .object(params))
+                    } catch {
+                        if request.reportsDelivery, (error as? JSONRPCError)?.deniesSession == true { events.yield(.delivery(.resumeRefused)) }
+                        throw error
+                    }
                 } else if let source = request.forkFromRef {
                     guard info["agentCapabilities"]?["sessionCapabilities"]?["fork"] != nil else { throw unsupportedFork }
                     params["sessionId"] = .string(source)
@@ -601,11 +611,22 @@ actor ACPRuntime {
                 }
                 let reader = lives[token]?.reader
                 let prompt = Self.prompt(request)
+                if request.reportsDelivery {
+                    turns[id]?.awaitsReceipt = true
+                    events.yield(.delivery(.sending))
+                }
                 let result: Result<JSONValue, any Error>
                 do {
                     result = .success(try await client.request("session/prompt", ["sessionId": .string(ref), "prompt": prompt], timeout: 3600))
+                    noteReceipt(id)
                 } catch {
                     result = .failure(error)
+                    // Um erro interno pode vir depois de a CLI guardar a mensagem; só o pedido recusado é certeza.
+                    if let rpc = error as? JSONRPCError, rpc.isAnswer, [-32600, -32601, -32602, -32000].contains(rpc.code),
+                       turns[id]?.awaitsReceipt == true {
+                        turns[id]?.awaitsReceipt = false
+                        events.yield(.delivery(.rejected))
+                    }
                 }
                 // Só depois de ler tudo se sabe se ficou alguma tarefa.
                 if provider.answersAfterTurn { await drain(client) }
@@ -795,6 +816,12 @@ actor ACPRuntime {
         turn.events.finish()
     }
 
+    private static func session(of message: ServerMessage) -> String? {
+        switch message {
+        case let .notification(_, params), let .request(_, _, params): params["sessionId"]?.string
+        }
+    }
+
     /// Só conteúdo novo abre um turno: avisos de estado chegam a qualquer momento.
     private static func opensTurn(_ message: ServerMessage) -> Bool {
         switch message {
@@ -864,8 +891,16 @@ actor ACPRuntime {
         await handle(message, runID: run, events: events)
     }
 
+    /// A CLI respondeu à mensagem do turno: ela chegou.
+    private func noteReceipt(_ id: RunID) {
+        guard turns[id]?.awaitsReceipt == true else { return }
+        turns[id]?.awaitsReceipt = false
+        turns[id]?.events.yield(.delivery(.received))
+    }
+
     private func handle(_ message: ServerMessage, runID: RunID, events: Events) async {
         guard let turn = turns[runID], !turn.cancelled else { return }
+        if turn.awaitsReceipt, Self.opensTurn(message), Self.session(of: message) == turn.sessionRef { noteReceipt(runID) }
         switch message {
         case let .notification("session/update", params):
             guard params["sessionId"]?.string == turn.sessionRef, let update = params["update"] else { return }
