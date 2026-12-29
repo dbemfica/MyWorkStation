@@ -9,6 +9,15 @@ struct AzureWorkItemsView: View {
     @State private var board = WorkBoard()
     @State private var search = ""
     @State private var kind: String?
+    @State private var project: String?
+    @State private var projects: [String] = []
+    @State private var typesByProject: [String: [String]] = [:]
+
+    private var kinds: [String] {
+        let catalog = project.map { typesByProject[$0] ?? [] } ?? typesByProject.values.flatMap { $0 }
+        return Set(catalog + board.items.filter { project == nil || $0.scope == project }.map(\.kind))
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
     @State private var error: String?
     @State private var loading = true
     @State private var isNarrow = false
@@ -17,29 +26,40 @@ struct AzureWorkItemsView: View {
 
     var body: some View {
         @Bindable var model = model
-        let visible = board.items(kind: kind, titleOrNumber: search)
+        let sections = board.assignedSections(scope: project, kind: kind, search: search,
+                                              now: .now, timeZone: .current)
+        let count = sections.reduce(0) { $0 + $1.items.count }
         VStack(alignment: .leading, spacing: 0) {
             AzureHeader(source: "Azure Boards", symbol: "rectangle.split.3x1", title: "Itens de trabalho", subtitle: "Itens atribuídos a mim") {}
-            HStack(alignment: .bottom, spacing: Size.space3) {
-                AzureSearchField(placeholder: "Título ou ID", identifier: "azure-items-search", text: $search)
-                AzureSelect(label: "Tipo", options: [(String?.none, "Todos os tipos")] + board.kinds.map { (Optional($0), $0) }, selection: $kind)
-                    .frame(width: 180)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .bottom, spacing: Size.space3) { filters(compact: false) }
+                VStack(alignment: .leading, spacing: Size.space3) { filters(compact: true) }
             }
             .padding(.bottom, Size.space5)
             notices
             if loading && board.items.isEmpty {
                 HStack { ProgressView().controlSize(.small); Text("Carregando…").type(Typo.metadata) }
             } else if !board.items.isEmpty || error == nil {
-                AzureCount(count: visible.count, singular: "item", plural: "itens")
-                if visible.isEmpty {
+                AzureCount(count: count, singular: "item", plural: "itens")
+                if count == 0 {
                     Text(board.items.isEmpty ? "Nenhum item atribuído a você." : "Nenhum item encontrado.")
                         .type(Typo.body).foregroundStyle(Palette.textSecondary)
                         .frame(maxWidth: .infinity).padding(Size.space6)
                 }
                 LazyVStack(spacing: Size.space2) {
-                    ForEach(visible) { item in
-                        WorkItemCard(item: item, phase: board.phase(of: item), isNarrow: isNarrow) {
-                            model.openWorkItem = OpenWorkItem(item: item, states: board.states(for: item))
+                    ForEach(sections, id: \.period) { section in
+                        if section.period != sections.first?.period {
+                            Divider().padding(.vertical, Size.space2)
+                        }
+                        Text(title(for: section.period))
+                            .type(Typo.bodyEmphasis)
+                            .foregroundStyle(Palette.textEmphasis)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(section.items) { item in
+                            WorkItemCard(item: item, phase: board.phase(of: item), isNarrow: isNarrow) {
+                                model.openWorkItem = OpenWorkItem(item: item, states: board.states(for: item))
+                            }
                         }
                     }
                 }
@@ -48,8 +68,30 @@ struct AzureWorkItemsView: View {
             }
         }
         .onGeometryChange(for: Bool.self, of: { $0.size.width < 520 }) { isNarrow = $0 }
+        .onChange(of: project) { _, _ in resetKind() }
         .task(id: model.workRefreshToken) { await load() }
         .sheet(item: $model.openWorkItem) { AzureWorkItemDetailView(connector: connector, open: $0, isOffline: isOffline) }
+    }
+
+    @ViewBuilder private func filters(compact: Bool) -> some View {
+        AzureSearchField(placeholder: "Título ou ID", identifier: "azure-items-search", text: $search)
+        AzureSelect(label: "Projeto", options: [(String?.none, "Todos os projetos")] + projects.map { (Optional($0), $0) }, selection: $project)
+            .frame(width: compact ? nil : 180)
+        AzureSelect(label: "Tipo", options: [(String?.none, "Todos os tipos")] + kinds.map { (Optional($0), $0) }, selection: $kind)
+            .frame(width: compact ? nil : 180)
+    }
+
+    private func resetKind() {
+        if let kind, !kinds.contains(kind) { self.kind = nil }
+    }
+
+    private func title(for period: AssignedWorkPeriod) -> String {
+        switch period {
+        case .open: "Em aberto"
+        case .currentWeek: "Concluídos nesta semana"
+        case .previousWeek: "Concluídos na semana passada"
+        case .older: "Concluídos há mais tempo"
+        }
     }
 
     @ViewBuilder private var notices: some View {
@@ -73,11 +115,24 @@ struct AzureWorkItemsView: View {
         loading = true
         defer { loading = false }
         do {
-            let result = try await model.loadBoard(on: connector, onlyAssigned: true)
+            let result = try await model.loadBoard(on: connector, onlyAssigned: true, includesCompleted: true)
             guard !Task.isCancelled else { return }
             board = result
-            if let kind, !result.kinds.contains(kind) { self.kind = nil }
-            error = nil
+            projects = result.scopes
+            let available = try await model.loadProjects(on: connector)
+            guard !Task.isCancelled else { return }
+            projects = Set(available + result.scopes).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            if let project, !projects.contains(project) { self.project = nil }
+            var catalogs: [String: [String]] = [:]
+            var catalogError: String?
+            for project in projects {
+                do { catalogs[project] = try await model.loadWorkItemTypes(in: project, on: connector) }
+                catch { catalogError = WorkErrorText.describe(error) }
+                guard !Task.isCancelled else { return }
+            }
+            typesByProject = catalogs
+            resetKind()
+            error = catalogError
         } catch {
             guard !Task.isCancelled else { return }
             self.error = WorkErrorText.describe(error)

@@ -6,10 +6,12 @@ import Adapters
 /// Operações externas pedidas pelas telas. Todas passam pela confirmação do `OperationsController`.
 extension AppModel {
     /// Itens do quadro: os atribuídos à conta ou, se o conector oferecer, todos os abertos do projeto.
-    func loadBoard(on connector: ConnectorID, onlyAssigned: Bool) async throws -> WorkBoard {
+    func loadBoard(on connector: ConnectorID, onlyAssigned: Bool, includesCompleted: Bool = false) async throws -> WorkBoard {
         guard let workItems = composition.port(connector, (any WorkItemsPort).self) else { return WorkBoard() }
         let items: [WorkItem]
-        if !onlyAssigned, let board = composition.port(connector, (any BoardPort).self) {
+        if includesCompleted, let history = composition.port(connector, (any AssignedWorkHistoryPort).self) {
+            items = try await history.listAssignedIncludingCompleted()
+        } else if !onlyAssigned, let board = composition.port(connector, (any BoardPort).self) {
             items = try await board.listOpenItems()
         } else {
             items = try await workItems.listAssigned()
@@ -22,6 +24,10 @@ extension AppModel {
         }
         return WorkBoard(items: items, states: Dictionary(uniqueKeysWithValues: states.map { ($0.0, $0.1) }),
                          phases: Dictionary(uniqueKeysWithValues: states.map { ($0.0, $0.2) }))
+    }
+
+    func loadWorkItemTypes(in project: String, on connector: ConnectorID) async throws -> [String] {
+        try await composition.port(connector, (any AssignedWorkHistoryPort).self)?.listWorkItemTypes(in: project) ?? []
     }
 
     /// Projetos que a conexão alcança; vazio quando o conector não agrupa por projeto.

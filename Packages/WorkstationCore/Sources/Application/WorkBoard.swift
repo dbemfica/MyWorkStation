@@ -11,6 +11,10 @@ public struct WorkItemType: Hashable, Sendable {
     }
 }
 
+public enum AssignedWorkPeriod: String, CaseIterable, Sendable {
+    case open, currentWeek, previousWeek, older
+}
+
 /// Quadro de itens de trabalho em colunas por estado: ordem das colunas, busca e rótulos.
 public struct WorkBoard: Hashable, Sendable {
     /// Teto de itens lidos por quadro.
@@ -75,6 +79,26 @@ public struct WorkBoard: Hashable, Sendable {
             (kind == nil || item.kind == kind)
                 && (query.isEmpty || item.title.localizedStandardContains(query) || "#\(item.number)".contains(query))
         }
+    }
+
+    public func assignedSections(scope: String?, kind: String?, search: String, now: Date,
+                                 timeZone: TimeZone) -> [(period: AssignedWorkPeriod, items: [WorkItem])] {
+        let current = DashboardWeek.containing(now, timeZone: timeZone)
+        let previous = current.previous(timeZone: timeZone)
+        var groups: [AssignedWorkPeriod: [WorkItem]] = [:]
+        for item in items(kind: kind, titleOrNumber: search) where scope == nil || item.scope == scope {
+            let period: AssignedWorkPeriod
+            switch phase(of: item) {
+            case .removed: continue
+            case .completed:
+                if let date = item.completedAt, current.contains(date) { period = .currentWeek }
+                else if let date = item.completedAt, previous.contains(date) { period = .previousWeek }
+                else { period = .older }
+            default: period = .open
+            }
+            groups[period, default: []].append(item)
+        }
+        return AssignedWorkPeriod.allCases.compactMap { period in groups[period].map { (period, $0) } }
     }
 
     public func phase(of item: WorkItem) -> WorkItemPhase? {
