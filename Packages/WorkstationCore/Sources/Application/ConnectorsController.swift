@@ -35,6 +35,11 @@ public final class ConnectorsController {
         self.destination = RailComposer.resolve(route: destination, in: railItems)
     }
 
+    func confirmDetails(_ details: ConnectionDetails, for id: ConnectorID) {
+        guard states[id]?.isEstablished == true else { return }
+        states[id] = .ready(details)
+    }
+
     public func refreshAll() async {
         await withTaskGroup(of: Void.self) { group in
             for d in registry.descriptors {

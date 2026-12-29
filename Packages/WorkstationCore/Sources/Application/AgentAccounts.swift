@@ -91,7 +91,7 @@ public final class AgentAccountsController: AgentAccountsSource {
     private var states: [AgentAccountRef: ConnectionState] = [:]
     private var busyAccounts: Set<AgentAccountRef> = []
     /// Identidade nova, à espera de confirmação.
-    private var pendingIdentities: [AgentAccountRef: String] = [:]
+    private var pendingIdentities: [AgentAccountRef: ConnectionDetails] = [:]
 
     @ObservationIgnored private let connectors: ConnectorsController
     @ObservationIgnored private let root: String
@@ -169,7 +169,7 @@ public final class AgentAccountsController: AgentAccountsSource {
 
     public func block(_ ref: AgentAccountRef) -> AgentAccountBlock? {
         if book.isRemoved(ref) { return .removed }
-        if let new = pendingIdentities[ref] { return .identityChanged(from: book.account(ref)?.identity ?? "", to: new) }
+        if let new = pendingIdentities[ref] { return .identityChanged(from: book.account(ref)?.identity ?? "", to: new.identity ?? "") }
         // Com uma conta só, vale o aviso de agente desconectado que já existia.
         guard book.hasSeveral(ref.providerID) || !ref.isMain, runtime(for: ref) == nil, state(ref) != .checking else { return nil }
         return .needsConnection
@@ -237,8 +237,10 @@ public final class AgentAccountsController: AgentAccountsSource {
     }
 
     public func confirmIdentity(_ ref: AgentAccountRef) {
-        guard let new = pendingIdentities.removeValue(forKey: ref) else { return }
-        book.setIdentity(new, of: ref)
+        guard let new = pendingIdentities.removeValue(forKey: ref), state(ref).isEstablished else { return }
+        book.setIdentity(new.identity, of: ref)
+        if ref.isMain { connectors.confirmDetails(new, for: ref.providerID) }
+        else { states[ref] = .ready(new) }
         bookChanged()
     }
 
@@ -342,7 +344,10 @@ public final class AgentAccountsController: AgentAccountsSource {
     }
 
     private func noteIdentity(_ state: ConnectionState, of ref: AgentAccountRef) {
-        guard let identity = state.details?.identity, !identity.isEmpty else { return }
+        guard let details = state.details, let identity = details.identity, !identity.isEmpty else {
+            if !state.isEstablished { pendingIdentities[ref] = nil }
+            return
+        }
         guard let known = book.account(ref)?.identity else {
             book.setIdentity(identity, of: ref)
             bookChanged()
@@ -350,8 +355,8 @@ public final class AgentAccountsController: AgentAccountsSource {
         }
         if known == identity {
             if pendingIdentities[ref] != nil { pendingIdentities[ref] = nil }
-        } else if pendingIdentities[ref] != identity {
-            pendingIdentities[ref] = identity
+        } else if pendingIdentities[ref]?.identity != identity {
+            pendingIdentities[ref] = details
             onIdentityChange?(ref)
         }
     }
