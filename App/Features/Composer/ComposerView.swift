@@ -213,7 +213,7 @@ struct ComposerView: View {
                     .accessibilityIdentifier("dictation-status")
                     .accessibilityAddTraits(.updatesFrequently)
             } else if isShell {
-                Text("Roda em \(((session.workingDirectory ?? NSHomeDirectory()) as NSString).lastPathComponent) sem chamar o agente. Apague o ! para voltar.")
+                Text("Enter roda em \(((session.workingDirectory ?? NSHomeDirectory()) as NSString).lastPathComponent) sem chamar o agente. Apague o ! para voltar.")
                     .lineLimit(1)
             } else if session.status == .paused {
                 HStack(spacing: Size.space1) {
@@ -225,9 +225,9 @@ struct ComposerView: View {
             } else if !model.sessions.isRuntimeAvailable(session.selection.account) {
                 Text("\(model.agentShortName(session.selection.providerID)) não está conectado. Conecte em Configurações ou escolha outro agente.")
             } else if !session.pendingApprovals.isEmpty {
-                Text("Escreva e envie para recusar a aprovação e orientar o agente.")
+                Text("Escreva e tecle Enter para recusar a aprovação e orientar o agente.")
             } else if let question = session.pendingQuestions.first {
-                Text(question.acceptsReply && session.pendingQuestions.count == 1 ? "Escolha uma opção ou escreva e envie a sua resposta."
+                Text(question.acceptsReply && session.pendingQuestions.count == 1 ? "Escolha uma opção ou escreva a sua resposta e tecle Enter."
                         : "Responda no cartão. Enviar um texto dispensa a pergunta e orienta o agente.")
             } else if session.isRefining, !session.status.isActive, let refinement = session.refinement {
                 Text(refiningHint(refinement))
@@ -238,7 +238,7 @@ struct ComposerView: View {
                 Text(submitAction == .steer ? "Enter orienta o turno em andamento; ⌘ + Enter põe na fila." :
                         (model.sessions.runtimeCapabilities(session.selection.account).steer ? "Enter põe na fila; ⌘ + Enter orienta o turno em andamento." : "Enter põe na fila; a mensagem sai quando o turno terminar."))
             } else if session.isAwaitingBackground {
-                Text("O agente espera uma tarefa em segundo plano. Você já pode enviar outra mensagem.")
+                Text("O agente espera uma tarefa em segundo plano. Enter já envia outra mensagem.")
             } else if !session.context.isEmpty {
                 Text("Enter para enviar. \(session.context.count) \(session.context.count == 1 ? "item de contexto será enviado" : "itens de contexto serão enviados") a \(model.agentLabel(session.selection.account)).")
             } else {

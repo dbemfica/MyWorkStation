@@ -16,7 +16,7 @@ extension AppFlowTests {
             @MainActor func frames() -> (container: NSRect, attachment: NSRect, send: NSRect, picker: NSRect)? {
                 guard let container = app.element(id: "composer-container"),
                       let attachment = container.subtree.first(where: { @MainActor in $0.label == "Anexar arquivos ou imagens" }),
-                      let send = container.subtree.first(where: { @MainActor in $0.isButton && $0.label == "Enviar" }),
+                      let send = container.subtree.first(where: { @MainActor in $0.isButton && ["Enviar", "Interromper"].contains($0.label) }),
                       let picker = container.subtree.first(where: { @MainActor in $0.label == "Selecionar agente e modelo" }) else { return nil }
                 return (container.frame, attachment.frame, send.frame, picker.frame)
             }

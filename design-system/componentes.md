@@ -54,7 +54,7 @@ Abrir move foco para busca. Tab percorre controles, setas navegam opções, Ente
 
 ## Botões e formulários
 
-Na implementação, variantes primária, secundária, discreta, ícone e destrutiva compartilham altura 36, mínimo 32, raio 8 e padding horizontal 12. Ícone 16/20 e gap 8. Uma ação primária por contexto. Campos têm rótulo persistente, descrição e erro associados. Placeholder não substitui rótulo. Validar no momento apropriado e indicar correção em texto. Estados de foco, inválido, somente leitura e desabilitado são distinguíveis. **Critério de aceite.** Ordem de tabulação segue ordem visual e mensagens de erro são anunciadas.
+Na implementação, variantes primária, secundária, discreta, ícone e destrutiva compartilham altura 36, mínimo 32, raio 8 e padding horizontal 12. Ícone 16/20 e gap 8. Uma ação primária por contexto. A variante de interrupção (`error` sobre `error-surface`) ocupa o lugar da primária enquanto o agente trabalha. Campos têm rótulo persistente, descrição e erro associados. Placeholder não substitui rótulo. Validar no momento apropriado e indicar correção em texto. Estados de foco, inválido, somente leitura e desabilitado são distinguíveis. **Critério de aceite.** Ordem de tabulação segue ordem visual e mensagens de erro são anunciadas.
 
 ## Badges, vazios, diálogos e notificações
 

@@ -9,7 +9,6 @@ struct ComposerTools: View {
     let projection: SessionProjection
     let compact: Bool
 
-    private var submitAction: SendWhileRunning? { model.sessions.pendingSubmitAction(session.id) }
     private var isShell: Bool { projection.draftMode.isShell }
     private var spacing: CGFloat { compact ? Size.space2 : Size.space4 }
 
@@ -99,55 +98,42 @@ struct ComposerTools: View {
             .background(Palette.neutralSurface, in: RoundedRectangle(cornerRadius: Size.radiusControl))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("composer-settings")
-            if session.status.isActive || session.isAwaitingBackground {
-                Button("Interromper", systemImage: "stop.fill") { Task { await model.sessions.cancel(session.id) } }
-                    .buttonStyle(WSButtonStyle(variant: .secondary))
-                    .help(session.isAwaitingBackground ? "Encerrar o que o agente deixou em segundo plano (⌘ + .)" : "Interromper execução (⌘ + .)")
-            }
-            Button {
-                model.send()
-            } label: {
-                HStack(spacing: Size.space2) {
-                    Text(sendLabel)
-                    Image(systemName: sendSymbol)
-                }
-            }
-            .buttonStyle(WSButtonStyle(variant: .primary))
-            .disabled(!model.canSubmitDraft(session.id))
-            .help(sendHelp)
-            .accessibilityHint(sendHelp)
+            if session.canInterrupt { interruptButton } else { sendButton }
         }
     }
 
-    private var sendLabel: String {
-        if isShell { return "Executar" }
-        return agentSendLabel
-    }
-    private var agentSendLabel: String {
-        switch submitAction {
-        case .queue?: "Na fila"
-        case .steer?: "Orientar"
-        case nil: "Enviar"
+    /// Ocupa o lugar do envio enquanto a sessão trabalha. O teclado continua enviando: Enter e ⌘ + Enter.
+    private var interruptButton: some View {
+        Button {
+            Task { await model.sessions.cancel(session.id) }
+        } label: {
+            HStack(spacing: Size.space2) {
+                Text("Interromper")
+                Image(systemName: "xmark")
+            }
         }
+        .buttonStyle(WSButtonStyle(variant: .interrupt))
+        .accessibilityLabel("Interromper")
+        .help(session.isAwaitingBackground ? "Encerrar o que o agente deixou em segundo plano (⌘ + .)" : "Interromper execução (⌘ + .)")
     }
-    private var sendSymbol: String {
-        if isShell { return "terminal" }
-        return agentSendSymbol
-    }
-    private var agentSendSymbol: String {
-        switch submitAction {
-        case .queue?: "text.badge.plus"
-        case .steer?: "arrow.turn.down.right"
-        case nil: "arrow.right"
+
+    private var sendButton: some View {
+        Button {
+            model.send()
+        } label: {
+            HStack(spacing: Size.space2) {
+                Text(isShell ? "Executar" : "Enviar")
+                Image(systemName: isShell ? "terminal" : "arrow.right")
+            }
         }
+        .buttonStyle(WSButtonStyle(variant: .primary))
+        .disabled(!model.canSubmitDraft(session.id))
+        .help(sendHelp)
+        .accessibilityHint(sendHelp)
     }
+
     private var sendHelp: String {
         if isShell { return "Executar no terminal, sem chamar o agente (Enter)" }
-        guard let action = submitAction else {
-            return model.sessions.refinementOffer(session.id) == nil ? "Enviar (Enter)" : "Executar diretamente, sem refinar (Enter)"
-        }
-        let other = model.sessions.pendingSubmitAction(session.id, alternate: true)
-        let alternate = other == action ? "" : (other == .steer ? " ⌘ + Enter orienta o turno." : " ⌘ + Enter põe na fila.")
-        return (action == .steer ? "Orientar o turno em andamento (Enter)." : "Colocar na fila (Enter); sai quando o turno terminar.") + alternate
+        return model.sessions.refinementOffer(session.id) == nil ? "Enviar (Enter)" : "Executar diretamente, sem refinar (Enter)"
     }
 }
