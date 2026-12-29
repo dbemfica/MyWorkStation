@@ -35,9 +35,22 @@ extension AppModel {
 
     /// Autor de uma resposta: agente, conta e modelo com que ela foi feita.
     func authorLabel(_ selection: AgentSelection) -> String {
-        let name = sessions.catalog.first { $0.id == selection.modelID && $0.providerID == selection.providerID }?.displayName
-            ?? sessions.catalog.first { $0.id == selection.modelID }?.displayName ?? selection.modelID
+        let name = modelName(selection)
         return name.isEmpty ? agentLabel(selection.account) : "\(agentLabel(selection.account)) · \(name)"
+    }
+
+    /// Cabeçalho do turno, ao lado do ícone do agente: "Opus 5.6 · Baixo" ou, com mais de uma conta, "Opus 5.6 · Baixo · Empresa".
+    func turnLabel(_ selection: AgentSelection) -> String? {
+        let name = modelName(selection)
+        let parts = [name.isEmpty ? nil : name, selection.effort.map(EffortLabel.text), sessions.accountLabel(selection.account)]
+        let label = parts.compactMap { $0 }.joined(separator: " · ")
+        return label.isEmpty ? nil : label
+    }
+
+    /// Nome do modelo no catálogo, com a versão; fora dele, o ID.
+    private func modelName(_ selection: AgentSelection) -> String {
+        sessions.catalog.first { $0.id == selection.modelID && $0.providerID == selection.providerID }?.displayName
+            ?? sessions.catalog.first { $0.id == selection.modelID }?.displayName ?? selection.modelID
     }
 
     /// Linhas de um agente no seletor, uma por conta. Se algum agente tem mais de uma, todos mostram o nome da conta no subtítulo.

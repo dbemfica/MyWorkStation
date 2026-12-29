@@ -84,7 +84,9 @@ public struct ConversationTurn: Hashable, Sendable, Identifiable {
 
     public let id: String
     public let promptID: UUID?
-    public let providerID: ConnectorID?
+    /// Agente, conta, modelo e esforço com que o turno foi enviado, mesmo se a escolha da conversa mudar depois.
+    public let selection: AgentSelection?
+    public var providerID: ConnectorID? { selection?.providerID }
     public let status: Status
     public let messages: [Message]
     /// Todas as ações do turno, inclusive as que aparecem depois do bloco dele.
@@ -265,7 +267,7 @@ public struct ConversationTurn: Hashable, Sendable, Identifiable {
                 status = .completed
             }
         }
-        return Self(id: id, promptID: prompt?.id, providerID: prompt?.selection?.providerID ?? messages.first?.selection?.providerID,
+        return Self(id: id, promptID: prompt?.id, selection: prompt?.selection ?? messages.first?.selection,
                     status: status, messages: messages, activities: hideActivity ? [] : activities,
                     segments: layout?.segments ?? messages.map { Segment(id: "s-\($0.id)", promptID: prompt?.id, message: $0, activities: [], subagents: []) },
                     continues: layout?.last != nil, changesFilesInManySegments: layout?.changesFilesInManySegments ?? false,

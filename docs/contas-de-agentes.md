@@ -13,6 +13,7 @@ Em **Configurações → Conectores**, os agentes compatíveis aceitam mais de u
 - Cada conta adicional é uma pasta de perfil da própria CLI. O login é o oficial, feito pela CLI, que também guarda as credenciais. O app não lê, copia nem salva credencial.
 - A conta principal é o perfil padrão da CLI, o mesmo usado no Terminal. O app não o altera.
 - Depois do primeiro turno, a conversa fica presa à conta. Para usar outra, o app abre uma conversa nova, sem o histórico.
+- O cabeçalho de cada turno mostra o modelo e o esforço usados no envio. Quando o agente tem mais de uma conta, mostra também o nome da conta.
 - Uma conta sem conexão bloqueia o envio. Nenhum turno vai para outra conta por conta própria.
 - Se o login de uma conta mudar fora do app, a cota lida é descartada e o próximo turno espera a confirmação, mesmo que a troca só seja notada no envio. A confirmação fica acima do compositor e em **Configurações → Conectores**, também com uma conta só. Enquanto isso, só funcionam os comandos que não enviam nada ao agente, como `/fork` e `/plan off`.
 - Remover uma conta desfaz só o vínculo no app. O login, a pasta e o histórico de uso continuam.
