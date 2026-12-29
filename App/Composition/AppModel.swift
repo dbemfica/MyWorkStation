@@ -43,6 +43,7 @@ final class AppModel {
     let composition: AppComposition
     var git: GitController { composition.git }
     var preferences: Preferences
+    var pendingParallel: ParallelConfirmation?
     var toast: String?
     private(set) var toastTone = Tone.good
     var recoveryWarning: String?

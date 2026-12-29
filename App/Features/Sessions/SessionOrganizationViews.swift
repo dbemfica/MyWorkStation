@@ -99,13 +99,12 @@ struct SessionOrganizationMenu: View {
         Divider()
         Menu("Executar rascunho em paralelo") {
             Button("Em todos os agentes conectados") {
-                let ids = model.sessions.startParallel(session.id, selections: agents.map(\.selection))
-                model.showToast("\(ids.count) execuções iniciadas em sessões ligadas.")
+                model.requestParallel(session.id)
             }
-            .disabled(agents.count < 2)
             ForEach(agents, id: \.selection) { agent in
-                Button("Também em \(agent.name)") {
-                    model.sessions.startParallel(session.id, selections: [session.selection, agent.selection])
+                let provider = agent.selection.providerID
+                Button("Também em \(model.parallelLabel(provider, in: session.id))") {
+                    model.requestParallel(session.id, providers: [session.selection.providerID, provider], keepFirst: true)
                 }
             }
         }

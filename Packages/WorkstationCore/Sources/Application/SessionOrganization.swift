@@ -147,12 +147,17 @@ extension SessionsController {
         let previousSelection = selectedSessionID
         var ids: [SessionID] = []
         // A primeira troca muda a própria origem: as contas saem todas do que ela era.
-        let selections = selections.map { helperSelection($0, from: id) }
+        let selections = selections.map { selection in
+            var result = selection
+            if accounts != nil { result.accountID = preferredAccount(for: selection.providerID, in: id) }
+            return result
+        }
+        guard selections.allSatisfy({ canSelect(id, $0.account) && isRuntimeAvailable($0.account) && accounts?.block($0.account) == nil }) else { return [] }
         for (index, selection) in selections.enumerated() {
             let target = index == 0 ? id : sibling(of: origin)
             mutate(target) { $0.parallelGroupID = group }
             _ = setSelection(target, selection)
-            if send(target) { ids.append(target) }
+            if info(target)?.selection.account == selection.account && send(target) { ids.append(target) }
         }
         selectedSessionID = previousSelection
         return ids

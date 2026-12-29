@@ -53,6 +53,14 @@ struct RootView: View {
                                     set: { if !$0 { model.operations.dismiss() } })) {
             if let request = model.operations.awaitingConfirmation { ConfirmationSheet(request: request) }
         }
+        .alert("Continuar com os agentes disponíveis?",
+               isPresented: Binding(get: { model.pendingParallel != nil }, set: { if !$0 { model.pendingParallel = nil } }),
+               presenting: model.pendingParallel) { request in
+            Button("Continuar") { model.confirmParallel(request) }
+            Button("Cancelar", role: .cancel) {}
+        } message: { request in
+            Text(request.message)
+        }
         .alert("Dados locais recuperados", isPresented: Binding(get: { model.recoveryWarning != nil },
                                                                set: { if !$0 { model.recoveryWarning = nil } })) {
             Button("Entendi") { model.recoveryWarning = nil }

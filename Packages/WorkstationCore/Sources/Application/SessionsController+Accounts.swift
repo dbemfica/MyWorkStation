@@ -16,6 +16,14 @@ extension SessionsController {
         return fixedAccount(for: ref.providerID, in: s).map { $0 == ref.accountID } ?? true
     }
 
+    /// Inclui agentes já usados mesmo quando a conta vinculada está desconectada.
+    public func parallelAccount(_ provider: ConnectorID, in id: SessionID) -> AgentAccountRef? {
+        guard let session = session(id) else { return nil }
+        if let fixed = fixedAccount(for: provider, in: session) { return AgentAccountRef(provider, fixed) }
+        if session.selection.providerID == provider { return session.selection.account }
+        return nil
+    }
+
     /// Conta que entra ao escolher o agente no seletor: a da conversa, se ela já o usa, ou a padrão dele.
     public func preferredAccount(for provider: ConnectorID, in id: SessionID?) -> AccountID {
         if let s = id.flatMap(session) {

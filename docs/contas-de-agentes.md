@@ -18,6 +18,10 @@ Em **Configurações → Conectores**, os agentes compatíveis aceitam mais de u
 - Remover uma conta desfaz só o vínculo no app. O login, a pasta e o histórico de uso continuam.
 - O nome, a identidade e a pasta da conta ficam no estado local e saem das mensagens de erro salvas na conversa.
 
+## Execução em paralelo
+
+Em **Todos os agentes conectados**, cada agente recebe um pedido na conta já usada na conversa. Para um agente novo, vale a conta padrão. Se alguma conta necessária estiver indisponível, o app mostra os destinos disponíveis e pede confirmação antes de enviar. Cancelar preserva o rascunho.
+
 ## Isolamento por agente
 
 | Agente | Versão conferida | Variável do perfil | Observações |
