@@ -214,6 +214,17 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(self.new_version(publish="s"), 0, self.output)
         self.assertFalse(self.state()["releases"]["v1.0.1"]["draft"])
 
+    def test_publish_defaults_to_yes(self):
+        self.assertEqual(self.new_version(publish=""), 0, self.output)
+        self.assertFalse(self.state()["releases"]["v1.0.1"]["draft"])
+
+    def test_every_question_shows_its_default(self):
+        self.assertEqual(self.new_version(publish="n"), 0, self.output)
+        self.assertIn("Versão [1.0.1]:", self.output)
+        self.assertIn("Editar a descrição? [s/N]", self.output)
+        self.assertIn("Criar o commit e a tag v1.0.1", self.output)
+        self.assertIn("[S/n]", self.output)
+
     def test_nothing_is_sent_when_the_build_fails(self):
         self.git("commit", "-q", "--allow-empty", "-m", "feat: novidade")
         before = self.git("rev-parse", "HEAD")

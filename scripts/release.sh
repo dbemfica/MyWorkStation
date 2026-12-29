@@ -6,7 +6,8 @@
 #      scripts/release.sh --actions [...]      gera o DMG no GitHub Actions, em vez de neste Mac
 #
 # Uma versão nova só vai para o GitHub depois que o DMG e o appcast foram gerados e verificados aqui.
-# A release começa como rascunho e só é publicada com confirmação.
+# A release começa como rascunho e só é publicada com confirmação, cujo default é sim.
+# Em cada pergunta, [S/n] ou [s/N] mostra o default: Enter aceita a opção em maiúscula.
 # Para assinar com Developer ID, informe as variáveis descritas em scripts/package-dmg.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -17,9 +18,13 @@ heading="## Novidades"
 semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 
 fail() { echo "$1" >&2; exit 1; }
+# Uso: confirm "pergunta" s|n. O segundo argumento é o default, mostrado em maiúscula; Enter aceita o default.
 confirm() {
-    local answer
-    read -r -p "$1 [s/N] " answer || return 1
+    local answer default="$2" hint="[s/N]"
+    if [[ "$default" == s ]]; then hint="[S/n]"; fi
+    printf '%s %s ' "$1" "$hint" >&2
+    read -r answer || return 1
+    if [[ -z "$answer" ]]; then answer="$default"; fi
     [[ "$answer" == [sS] || "$answer" == [sS][iI][mM] ]]
 }
 
@@ -162,7 +167,7 @@ finish() {
     gh release view "$tag"
     echo
     echo "Baixe e teste o DMG do rascunho antes de publicar."
-    if confirm "Publicar $tag agora como a versão mais recente?"; then
+    if confirm "Publicar $tag agora como a versão mais recente?" s; then
         gh release edit "$tag" --draft=false --latest
     else
         echo "O rascunho foi mantido. Para publicar depois: scripts/release.sh --finish $tag"
@@ -223,7 +228,8 @@ version="$major.$minor.$((patch + 1))"
 echo "Última versão: ${last:-nenhuma}"
 echo "Sugestão: $version (ou $major.$((minor + 1)).0 com novidades maiores, $((major + 1)).0.0 com mudança incompatível)"
 if [[ $dry_run -eq 0 ]]; then
-    read -r -p "Versão [$version]: " answer
+    printf 'Versão [%s]: ' "$version" >&2
+    read -r answer
     version="${answer:-$version}"
     version="${version#v}"
 fi
@@ -254,7 +260,7 @@ if [[ $dry_run -eq 1 ]]; then
     echo "Simulação: nada foi alterado."
     exit
 fi
-while confirm "Editar a descrição?"; do
+while confirm "Editar a descrição?" n; do
     ${EDITOR:-nano} "$notes"
     show
 done
@@ -267,7 +273,7 @@ if [[ $actions -eq 1 ]]; then
 else
     question="Criar o commit e a tag $tag, gerar o DMG neste Mac e, se der certo, enviar a main para o GitHub?"
 fi
-confirm "$question" || fail "Cancelado. Nada foi alterado."
+confirm "$question" n || fail "Cancelado. Nada foi alterado."
 
 # Até o envio, qualquer falha, inclusive na geração do DMG, desfaz o commit, a tag e a mudança de versão.
 start="$(git rev-parse HEAD)"
