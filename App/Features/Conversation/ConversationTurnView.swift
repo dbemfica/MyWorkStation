@@ -70,7 +70,11 @@ struct ConversationTurnView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(turn.providerID.map(model.agentShortName) ?? "Agente")
 
-            Text(statusLabel).type(Typo.metadata).foregroundStyle(turn.status.tone.foreground)
+            if let label = turn.selection.flatMap(model.turnLabel) {
+                Text(label).type(Typo.metadata).foregroundStyle(Palette.textSecondary).lineLimit(1).truncationMode(.tail)
+            }
+            // Com pouca largura, só o texto do modelo é cortado.
+            Text(statusLabel).type(Typo.metadata).foregroundStyle(turn.status.tone.foreground).fixedSize()
             if turn.status == .working {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     if let time = turn.duration(at: context.date) {
@@ -86,7 +90,7 @@ struct ConversationTurnView: View {
     }
 
     private func durationLabel(_ text: String) -> some View {
-        Text(text).type(Typo.caption).foregroundStyle(Palette.textSecondary).monospacedDigit()
+        Text(text).type(Typo.caption).foregroundStyle(Palette.textSecondary).monospacedDigit().fixedSize()
     }
 
     private var statusLabel: String {
