@@ -130,7 +130,7 @@ struct AccountsTests {
         #expect(model.auxiliaryNotice?.contains("Codex · Projeto X") == true)
     }
 
-    @Test("o seletor lista a conta junto do agente e só põe subtítulo quando há mais de uma")
+    @Test("o seletor só põe a conta no subtítulo quando algum agente tem mais de uma, e aí em todos")
     func pickerAgents() async throws {
         let (model, claudeAgent, _) = await make()
         let main = AgentAccountRef(claude, .main), other = AgentAccountRef(codex, .main)
@@ -138,10 +138,13 @@ struct AccountsTests {
         #expect(rows() == [PickerAgent(ref: main, name: "Claude Code", detail: nil), PickerAgent(ref: other, name: "Codex", detail: nil)])
         let b = try await add("Empresa", to: claudeAgent, in: model)
         #expect(rows() == [PickerAgent(ref: main, name: "Claude Code", detail: "Principal"), PickerAgent(ref: b, name: "Claude Code", detail: "Empresa"),
-                           PickerAgent(ref: other, name: "Codex", detail: nil)])
+                           PickerAgent(ref: other, name: "Codex", detail: "Principal")])
         await model.runAccount(.disconnect, on: b)
         #expect(rows()[1].detail == "Empresa · Não conectada")
         await model.connectors.run(.disconnect, on: codex)
-        #expect(rows()[2].detail == "Não conectado")
+        #expect(rows()[2].detail == "Principal · Não conectada")
+        // De volta a uma conta por agente, o subtítulo some e fica o aviso de sempre.
+        await model.removeAccount(b)
+        #expect(rows().map(\.detail) == [nil, "Não conectado"])
     }
 }

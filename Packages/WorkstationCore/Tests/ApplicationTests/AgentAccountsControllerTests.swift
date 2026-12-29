@@ -117,6 +117,37 @@ struct AgentAccountsControllerTests {
         #expect(f.accounts.block(f.mainRef) == .identityChanged(from: "principal@exemplo.test", to: "nova@exemplo.test"))
     }
 
+    @Test("com uma conta só, reconferir nunca desconecta: a pessoa não precisa conectar de novo")
+    func recheckKeepsTheOnlyAccount() async {
+        let failures: [ConnectionState] = [.error(NormalizedError(code: "x", message: "Falha de leitura.")), .loginRequired, .sessionExpired,
+                                           .unavailable(reason: "Indisponível"), .toolMissing(tool: "agente")]
+        for state in failures {
+            let f = await AccountsFixture()
+            f.main.setState(state)
+            await f.accounts.recheck()
+            #expect(f.accounts.state(f.mainRef).isEstablished, "\(state)")
+            #expect(f.accounts.runtime(for: f.mainRef) != nil && f.accounts.block(f.mainRef) == nil)
+        }
+    }
+
+    @Test("com várias contas, uma falha passageira não desconecta; o login encerrado, sim")
+    func recheckIgnoresPassingFailures() async throws {
+        let f = await AccountsFixture()
+        let (b, child) = try await f.add()
+        let failure = ConnectionState.error(NormalizedError(code: "x", message: "Falha de leitura."))
+        f.main.setState(failure)
+        child.setState(failure)
+        await f.accounts.recheck()
+        #expect(f.accounts.block(f.mainRef) == nil && f.accounts.block(b) == nil)
+        child.setState(.loginRequired)
+        await f.accounts.recheck()
+        #expect(f.accounts.block(b) == .needsConnection)
+        #expect(f.accounts.block(f.mainRef) == nil)
+        f.main.setState(.sessionExpired)
+        await f.accounts.recheck()
+        #expect(f.accounts.block(f.mainRef) == .needsConnection)
+    }
+
     @Test("reconferir sem mudança não avisa o app de novo")
     func recheckIsQuiet() async throws {
         let f = await AccountsFixture()

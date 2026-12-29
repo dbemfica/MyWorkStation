@@ -301,9 +301,10 @@ public final class AgentAccountsController: AgentAccountsSource {
         let state = await connector.currentState()
         // Uma ação do usuário durante a leitura vale mais que ela.
         guard runtime(for: ref) != nil, !isBusy(ref), state != .checking else { return }
-        if state.isEstablished {
-            noteIdentity(state, of: ref)
-        } else if ref.isMain {
+        if state.isEstablished { return noteIdentity(state, of: ref) }
+        // Uma leitura que falhou não desconecta ninguém. Com uma conta só, nem o login encerrado: o próprio turno avisa.
+        guard book.hasSeveral(ref.providerID), state == .loginRequired || state == .sessionExpired else { return }
+        if ref.isMain {
             await connectors.refresh(ref.providerID)
         } else {
             await apply(state, to: ref)

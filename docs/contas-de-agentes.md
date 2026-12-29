@@ -1,6 +1,12 @@
 # Várias contas do mesmo agente
 
-Em **Configurações → Conectores**, os agentes compatíveis aceitam mais de uma conta, como Pessoal e Empresa. A conta é escolhida no seletor de modelos ao iniciar a conversa, e a tela **Uso** mostra a cota e o consumo de cada uma. Com uma conta só, nada muda.
+Em **Configurações → Conectores**, os agentes compatíveis aceitam mais de uma conta, como Pessoal e Empresa. A conta é escolhida no seletor de modelos ao iniciar a conversa, e a tela **Uso** mostra a cota e o consumo de cada uma.
+
+## Quem já usa o app
+
+- A conexão que já existe vira a conta **Principal**, sem novo login nem conversão. As conversas, os favoritos e o consumo antigos continuam valendo.
+- Enquanto nenhum agente tem uma segunda conta, o seletor e os conectores ficam como antes, mais o botão **Adicionar conta**. Quando um agente ganha a segunda, o seletor passa a mostrar o nome da conta abaixo de todos os agentes.
+- Ao voltar ao primeiro plano, o app relê o login dos agentes conectados. Uma falha nessa leitura não desconecta ninguém. Com uma conta só, nem um login encerrado no Terminal muda o estado: o turno seguinte avisa.
 
 ## Como funciona
 

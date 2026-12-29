@@ -43,12 +43,12 @@ extension AppModel {
         return name.isEmpty ? agentLabel(selection.account) : "\(agentLabel(selection.account)) · \(name)"
     }
 
-    /// Linhas de um agente no seletor. Com mais de uma conta, cada uma tem a própria linha, com o nome dela no subtítulo.
+    /// Linhas de um agente no seletor, uma por conta. Se algum agente tem mais de uma, todos mostram o nome da conta no subtítulo.
     func pickerAgents(of descriptor: ConnectorDescriptor) -> [PickerAgent] {
-        let several = accounts.hasSeveral(descriptor.id)
+        let named = agentDescriptors.contains { accounts.hasSeveral($0.id) }
         return accounts.accounts(of: descriptor.id).map { account in
-            let offline = sessions.isRuntimeAvailable(account.ref) ? nil : several ? "Não conectada" : "Não conectado"
-            let detail = descriptor.isSimulated ? "Simulado" : [several ? account.name : nil, offline].compactMap { $0 }.joined(separator: " · ")
+            let offline = sessions.isRuntimeAvailable(account.ref) ? nil : named ? "Não conectada" : "Não conectado"
+            let detail = descriptor.isSimulated ? "Simulado" : [named ? account.name : nil, offline].compactMap { $0 }.joined(separator: " · ")
             return PickerAgent(ref: account.ref, name: agentShortName(descriptor.id), detail: detail.isEmpty ? nil : detail)
         }
     }
@@ -187,7 +187,7 @@ struct PickerAgent: Hashable, Identifiable {
     var id: AgentAccountRef { ref }
     var ref: AgentAccountRef
     var name: String
-    /// Nome da conta, só quando o agente tem mais de uma, e o que impede o uso.
+    /// Nome da conta, só quando algum agente tem mais de uma, e o que impede o uso.
     var detail: String?
 }
 
