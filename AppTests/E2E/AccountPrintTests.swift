@@ -60,6 +60,10 @@ struct AccountPrintTests {
         try await run { app, work, shoot in
             app.model.connectors.navigate(to: .settings)
             app.model.settingsSection = .connectors
+            // O Copilot tem uma conta só: a linha é a de sempre, com o botão de adicionar.
+            try await app.press("Detalhes de GitHub Copilot")
+            try await shoot("config-uma-conta")
+            try await app.press("Detalhes de GitHub Copilot")
             try await app.press("Detalhes de Claude Code")
             try await shoot("config-lista")
             (app.model.accounts.connector(work) as? FakeAccountAgent)?.signIn("outra@exemplo.test")
@@ -107,7 +111,6 @@ struct AccountPrintTests {
             }
             model.sessions.setSelection(id, AgentSelection(providerID: work.providerID, accountID: work.accountID, modelID: "opus", effort: "high"))
             show(id)
-            try await app.press("Claude Code")
             try await shoot("seletor")
             // Com um turno enviado, a conversa fica presa à conta.
             let runtime = try #require(model.accounts.connector(work) as? FakeAccountAgent).runtime
@@ -118,8 +121,7 @@ struct AccountPrintTests {
             runtime.emit(.completed)
             await model.sessions.waitUntilIdle(id)
             show(id)
-            try await app.press("Claude Code")
-            try await app.press("Principal, Padrão")
+            try await app.press("Claude Code, Principal")
             try await shoot("seletor-conta-fixa")
         }
     }

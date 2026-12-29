@@ -82,7 +82,7 @@ struct ConnectorRow: View {
             if let asset = ModelProviderIcon.asset(for: descriptor.id) {
                 ModelProviderIcon(asset: asset)
             } else if let brand = descriptor.navigation.contributions.first?.brandMark {
-                Image(brand).renderingMode(.template).resizable().scaledToFit().frame(width: Size.iconSmall, height: Size.iconSmall)
+                Image(appAsset: brand).renderingMode(.template).resizable().scaledToFit().frame(width: Size.iconSmall, height: Size.iconSmall)
             } else {
                 Image(systemName: descriptor.kind == .agent ? "terminal" : descriptor.navigation.contributions.first?.symbol ?? "powerplug")
                     .font(.system(size: Size.iconSmall - 2))
@@ -152,8 +152,7 @@ struct ConnectorRow: View {
                 }
                 if !state.showsGuidanceInRow, !hasSeveral { guidance }
             }
-            if model.accounts.acceptsSeveral(descriptor.id) { AgentAccountsSection(descriptor: descriptor) }
-            if !hasSeveral { details }
+            if hasSeveral { AgentAccountsSection(descriptor: descriptor) } else { details }
             capabilities
             if !fields.isEmpty { configuration }
             // Com várias contas, as ações ficam em cada uma.
@@ -189,9 +188,11 @@ struct ConnectorRow: View {
 
     @ViewBuilder private var actions: some View {
         let simulated = state.isEstablished ? model.composition.registry.connector(descriptor.id) as? SimulatedServiceConnectorControls : nil
-        if !state.detailActions.isEmpty || simulated != nil {
+        let acceptsSeveral = model.accounts.acceptsSeveral(descriptor.id)
+        if !state.detailActions.isEmpty || simulated != nil || acceptsSeveral {
             FlowLayout(spacing: Size.space2) {
                 ForEach(state.detailActions, id: \.self) { button($0) }
+                if acceptsSeveral { AddAccountButton(descriptor: descriptor) }
                 if let simulated {
                     Button("Simular offline") {
                         simulated.simulateOffline()
@@ -205,20 +206,7 @@ struct ConnectorRow: View {
 
     @ViewBuilder private var details: some View {
         if let d = state.details {
-            let rows: [(String, String?)] = [
-                ("Conta", d.account), ("Host", d.host), ("Organização", d.organization), ("Projeto", d.project ?? d.organization.map { _ in "Todos os que o PAT alcança" }),
-                ("Executável", d.toolPath), ("Versão", d.toolVersion),
-                ("Última verificação", d.lastChecked.formatted(date: .abbreviated, time: .shortened)),
-            ]
-            Grid(alignment: .leading, horizontalSpacing: Size.space4, verticalSpacing: Size.space1) {
-                ForEach(rows.filter { $0.1 != nil }, id: \.0) { label, value in
-                    GridRow {
-                        Text(label).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
-                        Text(value ?? "").type(Typo.metadata).foregroundStyle(Palette.text).textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
+            ConnectionDetailsGrid(details: d)
         } else if case .offline(let last) = state, let last {
             Text("Dados em cache de \(last.formatted(date: .abbreviated, time: .shortened)).")
                 .type(Typo.metadata).foregroundStyle(Palette.warning)
@@ -306,6 +294,32 @@ struct FlowLayout: Layout {
             view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
+
+/// O que se sabe da conexão: conta, executável, versão e última verificação.
+struct ConnectionDetailsGrid: View {
+    let details: ConnectionDetails
+
+    private var rows: [(String, String?)] {
+        let d = details
+        return [
+            ("Conta", d.account), ("Host", d.host), ("Organização", d.organization), ("Projeto", d.project ?? d.organization.map { _ in "Todos os que o PAT alcança" }),
+            ("Executável", d.toolPath), ("Versão", d.toolVersion),
+            ("Última verificação", d.lastChecked.formatted(date: .abbreviated, time: .shortened)),
+        ]
+    }
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: Size.space4, verticalSpacing: Size.space1) {
+            ForEach(rows.filter { $0.1 != nil }, id: \.0) { label, value in
+                GridRow {
+                    Text(label).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+                    Text(value ?? "").type(Typo.metadata).foregroundStyle(Palette.text).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
     }
 }

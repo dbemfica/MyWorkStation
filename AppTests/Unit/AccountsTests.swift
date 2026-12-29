@@ -129,4 +129,19 @@ struct AccountsTests {
         model.accounts.setDefault(x)
         #expect(model.auxiliaryNotice?.contains("Codex · Projeto X") == true)
     }
+
+    @Test("o seletor lista a conta junto do agente e só põe subtítulo quando há mais de uma")
+    func pickerAgents() async throws {
+        let (model, claudeAgent, _) = await make()
+        let main = AgentAccountRef(claude, .main), other = AgentAccountRef(codex, .main)
+        func rows() -> [PickerAgent] { model.agentDescriptors.filter { [claude, codex].contains($0.id) }.flatMap(model.pickerAgents) }
+        #expect(rows() == [PickerAgent(ref: main, name: "Claude Code", detail: nil), PickerAgent(ref: other, name: "Codex", detail: nil)])
+        let b = try await add("Empresa", to: claudeAgent, in: model)
+        #expect(rows() == [PickerAgent(ref: main, name: "Claude Code", detail: "Principal"), PickerAgent(ref: b, name: "Claude Code", detail: "Empresa"),
+                           PickerAgent(ref: other, name: "Codex", detail: nil)])
+        await model.runAccount(.disconnect, on: b)
+        #expect(rows()[1].detail == "Empresa · Não conectada")
+        await model.connectors.run(.disconnect, on: codex)
+        #expect(rows()[2].detail == "Não conectado")
+    }
 }

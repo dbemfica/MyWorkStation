@@ -127,7 +127,7 @@ struct SessionDetailsSheet: View {
         let line = SessionReferenceLine([item])
         return HStack(spacing: Size.space2) {
             if let asset = line.iconAsset {
-                Image(asset).renderingMode(.template).resizable().scaledToFit().frame(width: 14, height: 14)
+                Image(appAsset: asset).renderingMode(.template).resizable().scaledToFit().frame(width: 14, height: 14)
                     .foregroundStyle(Palette.textSecondary).accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 0) {

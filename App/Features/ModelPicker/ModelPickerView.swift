@@ -2,7 +2,7 @@ import SwiftUI
 import Domain
 import Application
 
-/// Seletor de agente, conta e modelo (`.model-picker`): provedores à esquerda, as contas quando há mais de uma, busca e modelos
+/// Seletor de agente e modelo (`.model-picker`): provedores à esquerda, com uma linha por conta, busca e modelos
 /// no centro, raciocínio à direita, velocidade e favoritos conforme capacidades.
 struct ModelPickerView: View {
     @Environment(AppModel.self) private var model
@@ -11,7 +11,7 @@ struct ModelPickerView: View {
 
     @State private var query = ""
     @State private var provider: ModelPickerCatalog.Filter = .favorites
-    /// Conta escolhida na coluna; `nil` é a que a conversa usaria.
+    /// Conta da linha escolhida; `nil` é a que a conversa usaria.
     @State private var chosenAccount: AccountID?
     @State private var highlighted: String?
     @FocusState private var searchFocused: Bool
@@ -26,7 +26,7 @@ struct ModelPickerView: View {
             .models(query: query, filter: provider, selectedAccount: chosenAccount)
     }
 
-    /// Conta aberta na coluna, quando um agente está escolhido.
+    /// Conta aberta na lista, quando um agente está escolhido.
     private var openAccount: AgentAccountRef? {
         guard query.isEmpty, case .agent(let id) = provider else { return nil }
         return AgentAccountRef(id, chosenAccount ?? model.sessions.preferredAccount(for: id, in: sessionID))
@@ -35,8 +35,6 @@ struct ModelPickerView: View {
     private var blockedAccount: AgentAccountRef? {
         openAccount.flatMap { model.sessions.canSelect(sessionID, $0) ? nil : $0 }
     }
-
-    private var showsAccounts: Bool { model.agentDescriptors.contains { model.accounts.hasSeveral($0.id) } }
 
     var activeModel: ModelDescriptor? { session.flatMap { model.sessions.model(for: $0.selection) } }
 
@@ -47,10 +45,6 @@ struct ModelPickerView: View {
             HStack(alignment: .top, spacing: 7) {
                 column("Agentes", width: 150) { providers }
                 Divider().overlay(Palette.separator)
-                if showsAccounts {
-                    column("Contas", width: 150) { accounts }
-                    Divider().overlay(Palette.separator)
-                }
                 column("Modelos", width: nil) { models }
                 Divider().overlay(Palette.separator)
                 column("Raciocínio", width: 128) { efforts }
@@ -60,7 +54,7 @@ struct ModelPickerView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(Size.space3)
-        .frame(width: Size.pickerWidth + (showsAccounts ? 150 : 0), height: Size.pickerMaxHeight - 40)
+        .frame(width: Size.pickerWidth, height: Size.pickerMaxHeight - 40)
         .background(Palette.overlay)
         .onAppear {
             if let s = session {
@@ -122,29 +116,15 @@ struct ModelPickerView: View {
             provider = .favorites; query = ""; chosenAccount = nil
         }
         ForEach(model.agentDescriptors) { descriptor in
-            let available = model.accounts.accounts(of: descriptor.id).contains { model.sessions.isRuntimeAvailable($0.ref) }
-            PickerOption(label: model.agentShortName(descriptor.id),
-                         detail: descriptor.isSimulated ? "Simulado" : available ? nil : "Não conectado",
-                         symbol: "sparkles",
-                         iconAsset: ModelProviderIcon.asset(for: descriptor.id),
-                         isSelected: provider == .agent(descriptor.id) && query.isEmpty) {
-                provider = .agent(descriptor.id); query = ""; chosenAccount = nil
+            ForEach(model.pickerAgents(of: descriptor)) { agent in
+                PickerOption(label: agent.name,
+                             detail: agent.detail,
+                             symbol: "sparkles",
+                             iconAsset: ModelProviderIcon.asset(for: descriptor.id),
+                             isSelected: openAccount == agent.ref) {
+                    provider = .agent(descriptor.id); query = ""; chosenAccount = agent.ref.accountID
+                }
             }
-        }
-    }
-
-    @ViewBuilder private var accounts: some View {
-        if let open = openAccount {
-            let usual = model.accounts.defaultAccount(of: open.providerID)
-            ForEach(model.accounts.accounts(of: open.providerID)) { account in
-                let ref = account.ref
-                PickerOption(label: account.name,
-                             detail: !model.sessions.isRuntimeAvailable(ref) ? "Não conectada" : ref.accountID == usual ? "Padrão" : nil,
-                             symbol: "person.crop.circle",
-                             isSelected: ref == open) { chosenAccount = ref.accountID }
-            }
-        } else {
-            Text("Escolha um agente para ver as contas.").type(Typo.metadata).foregroundStyle(Palette.textSecondary).padding(6)
         }
     }
 
@@ -324,7 +304,7 @@ struct ModelProviderIcon: View {
     }
 
     private var mark: some View {
-        Image(imageName)
+        Image(appAsset: imageName)
             .renderingMode(asset == "AntigravityMark" ? .original : .template)
             .resizable()
             .scaledToFit()

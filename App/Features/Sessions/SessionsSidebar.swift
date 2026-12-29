@@ -212,7 +212,7 @@ struct SessionRow: View {
     private func referenceLabel(_ reference: SessionReferenceLine) -> some View {
         HStack(spacing: Size.space1) {
             if let asset = reference.iconAsset {
-                Image(asset).renderingMode(.template).resizable().scaledToFit().frame(width: 12, height: 12)
+                Image(appAsset: asset).renderingMode(.template).resizable().scaledToFit().frame(width: 12, height: 12)
             }
             Text(reference.text).lineLimit(1).truncationMode(.tail)
             if let counter = reference.counter { Text(counter).fixedSize() }

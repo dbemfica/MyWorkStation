@@ -2,11 +2,10 @@ import SwiftUI
 import Domain
 import Application
 
-/// Contas de um agente em Configurações → Conectores: estado, identidade e ações de cada uma.
+/// Contas de um agente com mais de uma, em Configurações → Conectores: estado, dados e ações de cada uma.
 struct AgentAccountsSection: View {
     @Environment(AppModel.self) private var model
     let descriptor: ConnectorDescriptor
-    @State private var adding = false
     @State private var renaming: AgentAccountRef?
     @State private var newName = ""
     @State private var removing: AgentAccountRef?
@@ -18,15 +17,10 @@ struct AgentAccountsSection: View {
             HStack {
                 Text("Contas").type(Typo.label).foregroundStyle(Palette.textSecondary).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Size.space2)
-                Button("Adicionar conta", systemImage: "plus") { adding = true }
-                    .buttonStyle(WSButtonStyle())
-                    .accessibilityLabel("Adicionar conta ao \(descriptor.displayName)")
+                AddAccountButton(descriptor: descriptor)
             }
-            if accounts.count > 1 {
-                GroupedList { ForEach(accounts) { row($0) } }
-            }
+            GroupedList { ForEach(accounts) { row($0) } }
         }
-        .sheet(isPresented: $adding) { AddAccountSheet(descriptor: descriptor) }
         .alert("Renomear conta", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Nome da conta", text: $newName)
             Button("Cancelar", role: .cancel) {}
@@ -66,7 +60,11 @@ struct AgentAccountsSection: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Estado de \(account.name): \(state.label)")
             }
-            Text(identity(account, state)).type(Typo.metadata).foregroundStyle(Palette.textSecondary).textSelection(.enabled)
+            if let details = state.details {
+                ConnectionDetailsGrid(details: details)
+            } else {
+                Text(ref.isMain ? "Perfil padrão da CLI" : "Pasta própria").type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+            }
             if case .identityChanged(let from, let to) = model.accounts.block(ref) {
                 InlineNotice(tone: .warning, title: "O login desta conta mudou", detail: "Era \(from) e agora é \(to). As conversas esperam a sua confirmação.") {
                     Button("Usar o login novo") { model.accounts.confirmIdentity(ref) }.buttonStyle(WSButtonStyle())
@@ -101,10 +99,18 @@ struct AgentAccountsSection: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("account-row-\(account.name)")
     }
+}
 
-    private func identity(_ account: AgentAccount, _ state: ConnectionState) -> String {
-        guard state.isEstablished else { return account.ref.isMain ? "Perfil padrão da CLI" : "Pasta própria" }
-        return state.details?.account ?? "Identidade não informada"
+/// Abre o cadastro de mais uma conta do agente.
+struct AddAccountButton: View {
+    let descriptor: ConnectorDescriptor
+    @State private var adding = false
+
+    var body: some View {
+        Button("Adicionar conta", systemImage: "plus") { adding = true }
+            .buttonStyle(WSButtonStyle())
+            .accessibilityLabel("Adicionar conta ao \(descriptor.displayName)")
+            .sheet(isPresented: $adding) { AddAccountSheet(descriptor: descriptor) }
     }
 }
 

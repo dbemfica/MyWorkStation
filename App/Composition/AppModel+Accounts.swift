@@ -43,6 +43,16 @@ extension AppModel {
         return name.isEmpty ? agentLabel(selection.account) : "\(agentLabel(selection.account)) · \(name)"
     }
 
+    /// Linhas de um agente no seletor. Com mais de uma conta, cada uma tem a própria linha, com o nome dela no subtítulo.
+    func pickerAgents(of descriptor: ConnectorDescriptor) -> [PickerAgent] {
+        let several = accounts.hasSeveral(descriptor.id)
+        return accounts.accounts(of: descriptor.id).map { account in
+            let offline = sessions.isRuntimeAvailable(account.ref) ? nil : several ? "Não conectada" : "Não conectado"
+            let detail = descriptor.isSimulated ? "Simulado" : [several ? account.name : nil, offline].compactMap { $0 }.joined(separator: " · ")
+            return PickerAgent(ref: account.ref, name: agentShortName(descriptor.id), detail: detail.isEmpty ? nil : detail)
+        }
+    }
+
     // MARK: Configurações
 
     /// Adiciona a conta e abre o login oficial. Devolve o motivo quando não foi possível adicionar.
@@ -172,7 +182,16 @@ struct AccountNotice: Equatable {
     }
 }
 
-/// O que o seletor mostra: agente → conta → modelo.
+/// Linha da coluna de agentes no seletor: uma por conta.
+struct PickerAgent: Hashable, Identifiable {
+    var id: AgentAccountRef { ref }
+    var ref: AgentAccountRef
+    var name: String
+    /// Nome da conta, só quando o agente tem mais de uma, e o que impede o uso.
+    var detail: String?
+}
+
+/// O que o seletor mostra: agente e conta → modelo.
 struct ModelPickerCatalog {
     enum Filter: Hashable { case favorites, agent(ConnectorID) }
 

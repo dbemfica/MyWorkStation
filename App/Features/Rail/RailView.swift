@@ -128,7 +128,7 @@ struct RailButton: View {
 
     @ViewBuilder private var icon: some View {
         if let brandMark {
-            Image(brandMark)
+            Image(appAsset: brandMark)
                 .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
