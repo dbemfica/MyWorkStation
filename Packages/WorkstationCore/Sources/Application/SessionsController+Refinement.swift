@@ -188,9 +188,12 @@ extension SessionsController {
     // MARK: Apoio ao turno
 
     /// Instruções que acompanham a mensagem num turno comum do refinamento.
-    func refinementInstructions(_ s: AgentSession) -> String? {
+    /// Quem ainda não viu o card ou a última revisão recebe os dois; os demais, só o lembrete das regras.
+    func refinementInstructions(_ s: AgentSession, plan: HandoffPlan) -> String? {
         guard s.isRefining, let refinement = s.refinement else { return nil }
-        guard s.pendingHandoff, s.providerSessionRef == nil else { return RefinementInstructions.followUp(refinement) }
+        let unseen = Set(plan.entries.compactMap(\.id) + plan.omitted)
+        let missed = [refinement.startMessageID, refinement.latestRevision?.messageID].contains { $0.map(unseen.contains) ?? false }
+        guard missed || (plan.mode == .fresh && s.pendingHandoff) else { return RefinementInstructions.followUp(refinement) }
         let latest = refinement.latestRevision.flatMap { revision in s.messages.last { $0.id == revision.messageID }?.text }
         return RefinementInstructions.restart(refinement, specification: latest)
     }

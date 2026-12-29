@@ -56,10 +56,14 @@ public struct QueuedMessage: Hashable, Sendable, Codable, Identifiable {
     /// Anexos da mensagem na fila (`attachmentList`).
     public var attachments: [Attachment]?
 
+    /// Agente e conta escolhidos ao enfileirar: trocar a seleção depois não leva a mensagem a outro. `nil` nas filas antigas.
+    public var selection: AgentSelection?
+
     public var attachmentList: [Attachment] { attachments ?? [] }
 
     public init(id: UUID = UUID(), text: String, context: [ContextItem] = [], createdAt: Date = Date(),
-                attachments: [Attachment] = []) {
+                attachments: [Attachment] = [], selection: AgentSelection? = nil) {
+        self.selection = selection
         self.attachments = attachments.isEmpty ? nil : attachments
         self.id = id
         self.text = text

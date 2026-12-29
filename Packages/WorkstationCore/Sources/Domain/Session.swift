@@ -164,8 +164,12 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
     public var runStartedAt: Date?
     /// Última vez que o usuário abriu a sessão; separa "Concluído" e "Acordou" do que já foi visto.
     public var lastVisitedAt: Date?
-    /// Referência da sessão no runtime do provedor (ex.: thread do Codex).
-    public var providerSessionRef: String?
+    /// Sessão nativa de cada conta que já trabalhou aqui, no máximo uma por conta.
+    public var bindings: [ProviderSessionBinding]
+    /// Últimas entregas de histórico, da mais antiga à mais nova.
+    public var handoffs: [HandoffRecord]
+    /// Cresce quando o histórico deixa de valer (limpar, editar, mudar de pasta): o que foi pedido antes não altera o contexto de depois.
+    public var contextGeneration: Int
     public var lastError: NormalizedError?
     public var createdAt: Date
     public var updatedAt: Date
@@ -197,6 +201,8 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
     public var forkSourceRef: String?
     /// Último turno da origem incluído na bifurcação.
     public var forkSourceRunID: RunID?
+    /// Última mensagem que a sessão de origem conhecia; `nil` quando ela conhecia todas as copiadas.
+    public var forkSourceThrough: UUID?
     /// O próximo turno leva ao agente um resumo do histórico (troca de agente ou rebobinar sem suporte).
     public var pendingHandoff: Bool
     /// Próximo prompt sugerido pelo agente ao fim do turno (texto fantasma no compositor).
@@ -247,7 +253,9 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
         self.pendingApprovals = []
         self.pendingQuestions = []
         self.activeRunID = nil
-        self.providerSessionRef = nil
+        self.bindings = []
+        self.handoffs = []
+        self.contextGeneration = 0
         self.lastError = nil
         self.createdAt = Date()
         self.updatedAt = Date()
@@ -263,6 +271,7 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
         self.goal = nil
         self.forkSourceRef = nil
         self.forkSourceRunID = nil
+        self.forkSourceThrough = nil
         self.pendingHandoff = false
         self.promptSuggestion = nil
         self.draftAttachments = []
@@ -274,14 +283,17 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, title, project, projectID, workingDirectory, selection, status, messages, draft, context, promptHistory, subagents, subagentRuns
-        case pendingApprovals, pendingQuestions, activeRunID, providerSessionRef, lastError, createdAt, updatedAt
+        case pendingApprovals, pendingQuestions, activeRunID, bindings, handoffs, contextGeneration, lastError, createdAt, updatedAt
         case activities, plan, usageRecords, contextUsage, runtimeInfo, permissionMode, queuedMessages
         case isPlanning, planProposal, refinement, referencePicks
-        case goal, forkSourceRef, forkSourceRunID, pendingHandoff, promptSuggestion
+        case goal, forkSourceRef, forkSourceRunID, forkSourceThrough, pendingHandoff, promptSuggestion
         case draftAttachments, fileCheckpoints, worktree, linkedPullRequest, linkedIssue
         case runStartedAt, lastVisitedAt
         case archivedAt, snoozedUntil, completionRule, parallelGroupID, delegation
     }
+
+    /// Campos que só estados antigos têm.
+    private enum LegacyKeys: String, CodingKey { case providerSessionRef }
 
     /// Decodifica sessões do esquema 1 (só mensagens) e posteriores: campos novos são opcionais.
     public init(from decoder: Decoder) throws {
@@ -302,7 +314,9 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
         pendingApprovals = try c.decodeIfPresent([ApprovalRequest].self, forKey: .pendingApprovals) ?? []
         pendingQuestions = try c.decodeIfPresent([QuestionRequest].self, forKey: .pendingQuestions) ?? []
         activeRunID = try c.decodeIfPresent(RunID.self, forKey: .activeRunID)
-        providerSessionRef = try c.decodeIfPresent(String.self, forKey: .providerSessionRef)
+        bindings = try c.decodeIfPresent([ProviderSessionBinding].self, forKey: .bindings) ?? []
+        handoffs = try c.decodeIfPresent([HandoffRecord].self, forKey: .handoffs) ?? []
+        contextGeneration = try c.decodeIfPresent(Int.self, forKey: .contextGeneration) ?? 0
         lastError = try c.decodeIfPresent(NormalizedError.self, forKey: .lastError)
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
@@ -320,6 +334,7 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
         goal = try c.decodeIfPresent(SessionGoal.self, forKey: .goal)
         forkSourceRef = try c.decodeIfPresent(String.self, forKey: .forkSourceRef)
         forkSourceRunID = try c.decodeIfPresent(RunID.self, forKey: .forkSourceRunID)
+        forkSourceThrough = try c.decodeIfPresent(UUID.self, forKey: .forkSourceThrough)
         pendingHandoff = try c.decodeIfPresent(Bool.self, forKey: .pendingHandoff) ?? false
         promptSuggestion = try c.decodeIfPresent(String.self, forKey: .promptSuggestion)
         draftAttachments = try c.decodeIfPresent([Attachment].self, forKey: .draftAttachments) ?? []
@@ -334,6 +349,10 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
         completionRule = try c.decodeIfPresent(SessionCompletionRule.self, forKey: .completionRule)
         parallelGroupID = try c.decodeIfPresent(UUID.self, forKey: .parallelGroupID)
         delegation = try c.decodeIfPresent(SessionDelegation.self, forKey: .delegation)
+        // Havia uma referência só, apagada a cada troca: ela é da conta selecionada, que conhecia a conversa inteira.
+        if bindings.isEmpty, let ref = try decoder.container(keyedBy: LegacyKeys.self).decodeIfPresent(String.self, forKey: .providerSessionRef) {
+            providerSessionRef = ref
+        }
     }
 
     // MARK: Pedidos ao usuário
@@ -370,6 +389,13 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
         guard let index = messages.firstIndex(where: { $0.id == messageID }), messages[index].role == .user else { return nil }
         let removed = messages[index]
         let gone = Set(messages[index...].map(\.id))
+        // Só esquece quem já tinha visto o que saiu; os outros agentes continuam de onde estavam.
+        let accounts = messages[index...].map { $0.role == .system ? nil : $0.selection?.account }
+        let hasUnsigned = messages[index...].contains { $0.role != .system && $0.selection == nil }
+        bindings.removeAll { binding in
+            hasUnsigned || accounts.contains(binding.account) || [binding.confirmedThrough, binding.startedAt].contains { $0.map(gone.contains) ?? false }
+        }
+        contextGeneration += 1
         messages.removeSubrange(index...)
         activities.removeAll { $0.afterMessageID.map(gone.contains) ?? false }
         plan = nil
@@ -380,10 +406,7 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
     }
 
     /// Ponto do provedor da última resposta antes da mensagem (onde a conversa volta a seguir).
-    public func checkpoint(before messageID: UUID) -> String? {
-        guard let index = messages.firstIndex(where: { $0.id == messageID }) else { return nil }
-        return messages[..<index].last { $0.role == .agent && $0.providerCheckpoint != nil }?.providerCheckpoint
-    }
+    public func checkpoint(before messageID: UUID) -> String? { checkpointMessage(before: messageID)?.providerCheckpoint }
 
     /// Atividade ancorada numa mensagem específica.
     public mutating func startActivityAnchored(_ item: ActivityItem, after messageID: UUID?) {
@@ -490,11 +513,19 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
         } else {
             usageRecords.append(record)
         }
-        if record.usage.contextTokens != nil || record.usage.contextWindow != nil {
-            var context = contextUsage ?? TokenUsage()
+        guard record.usage.contextTokens != nil || record.usage.contextWindow != nil else { return }
+        func merged(_ current: TokenUsage?) -> TokenUsage {
+            var context = current ?? TokenUsage()
             context.contextTokens = record.usage.contextTokens ?? context.contextTokens
             context.contextWindow = record.usage.contextWindow ?? context.contextWindow
-            contextUsage = context
+            return context
+        }
+        // A janela é da sessão nativa de quem fez o turno: a de outra conta não aparece no indicador da selecionada.
+        let account = AgentAccountRef(record.providerID, record.accountID ?? .main)
+        if account == selection.account {
+            contextUsage = merged(contextUsage)
+        } else {
+            updateBinding(account) { $0.contextUsage = merged($0.contextUsage) }
         }
     }
 

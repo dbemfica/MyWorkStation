@@ -100,6 +100,18 @@ public final class StateSaver {
         }
     }
 
+    /// Grava já o estado de agora, para uma ação que só pode seguir depois do registro. Devolve `false` se a gravação falhou.
+    public func commit() async -> Bool {
+        prepareState()
+        let target = revision
+        while let writing { _ = await writing.value }
+        guard committed < target else { return true }
+        timer?.cancel()
+        timer = nil
+        prepareState()
+        return await startWrite().value
+    }
+
     private static let maxPasses = 5
 
     private func saveSoon() {

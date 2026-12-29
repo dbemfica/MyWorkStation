@@ -25,6 +25,10 @@ public struct AgentTurnRequest: Hashable, Sendable {
     public var promptSuggestions: Bool = false
     /// Imagens e textos colados da mensagem.
     public var attachments: [Attachment] = []
+    /// Histórico que já está em `text`, separado para o agente que sabe recebê-lo como mensagens da conversa.
+    public var history: AgentHistory?
+    /// Informar a entrega com `AgentEvent.delivery`.
+    public var reportsDelivery = false
 
     public init(sessionID: SessionID, providerSessionRef: String?, text: String, selection: AgentSelection,
                 context: [ContextItem], workingDirectory: String?, permissionMode: PermissionMode = .supervised,
@@ -42,6 +46,40 @@ public struct AgentTurnRequest: Hashable, Sendable {
     }
 }
 
+/// Mensagens que o agente ainda não viu, à parte da mensagem do turno.
+public struct AgentHistory: Hashable, Sendable {
+    public var entries: [HandoffPlan.Entry]
+    /// Contexto das mensagens: de onde vêm e o que ficou de fora.
+    public var note: String
+    /// Texto do turno sem o histórico.
+    public var message: String
+
+    public init(entries: [HandoffPlan.Entry], note: String, message: String) {
+        self.entries = entries
+        self.note = note
+        self.message = message
+    }
+
+    init(plan: HandoffPlan, mayRepeat: Bool, message: String) {
+        self.init(entries: plan.entries, note: HandoffText.introduction(plan, mayRepeat: mayRepeat), message: message)
+    }
+}
+
+/// Até onde a mensagem do turno chegou. Só para pedidos com `reportsDelivery`.
+public enum AgentDelivery: Hashable, Sendable {
+    /// O pedido vai sair agora: daqui em diante, sem resposta, não se sabe se chegou.
+    case sending
+    /// O histórico está na sessão do agente; a mensagem ainda não.
+    case historyInjected
+    /// O agente recebeu a mensagem.
+    case received
+    /// O agente recusou a mensagem: ela não está na conversa dele.
+    case rejected
+    /// A sessão pedida não existe mais, e nada foi enviado. O fluxo termina em seguida.
+    /// Só para uma resposta explícita do agente: tempo esgotado e queda do processo não contam.
+    case resumeRefused
+}
+
 /// Comandos que o runtime executa com o recurso nativo do provedor.
 public enum AgentCommand: Hashable, Sendable {
     case compact
@@ -52,6 +90,7 @@ public enum AgentCommand: Hashable, Sendable {
 public enum AgentEvent: Hashable, Sendable {
     /// O runtime aceitou o turno. Até aqui o rascunho é preservado.
     case accepted(runID: RunID, providerSessionRef: String?)
+    case delivery(AgentDelivery)
     case textDelta(String)
     case messageCompleted(String)
     case question(String)

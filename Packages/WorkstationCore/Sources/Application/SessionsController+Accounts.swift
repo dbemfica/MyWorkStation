@@ -6,7 +6,8 @@ extension SessionsController {
     /// Conta em que a conversa já trabalhou com o agente; `nil` enquanto a troca é livre.
     private func fixedAccount(for provider: ConnectorID, in s: AgentSession) -> AccountID? {
         if let used = s.messages.last(where: { $0.selection?.providerID == provider })?.selection { return used.account.accountID }
-        guard s.selection.providerID == provider, !s.pendingHandoff, s.messages.contains(where: { $0.role != .system }) else { return nil }
+        guard s.selection.providerID == provider, !s.pendingHandoff,
+              s.messages.contains(where: { $0.role != .system && $0.selection == nil }) else { return nil }
         return s.selection.account.accountID
     }
 
