@@ -13,7 +13,7 @@ struct NewSessionSheet: View {
     private static let visibleProjects = 5
 
     var body: some View {
-        let projects = model.sessions.projects
+        let projects = model.sessions.projects.byRecentUse
         VStack(alignment: .leading, spacing: Size.space4) {
             Text("Nova sessão").type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
             Text("Escolha o projeto em que o agente vai trabalhar.")
@@ -41,10 +41,13 @@ struct NewSessionSheet: View {
     }
 
     private func options(_ projects: [LocalProject]) -> some View {
-        GroupedList {
-            ListRow(symbol: "bubble.left", title: "Sem projeto", detail: "Sessão sem pasta de trabalho") { create(in: nil) }
+        let hasColors = projects.contains { $0.color != nil }
+        return GroupedList {
+            ListRow(symbol: "bubble.left", title: "Sem projeto", detail: "Sessão sem pasta de trabalho",
+                    reservesProjectColor: hasColors) { create(in: nil) }
             ForEach(projects) { project in
-                ListRow(symbol: "folder", title: project.name, detail: project.workingDirectory) { create(in: project.id) }
+                ListRow(symbol: "folder", title: project.name, detail: project.workingDirectory,
+                        projectColor: project.color, reservesProjectColor: hasColors) { create(in: project.id) }
                     .contextMenu {
                         Button("Renomear projeto…") {
                             projectName = project.name

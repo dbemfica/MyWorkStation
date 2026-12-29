@@ -1,4 +1,5 @@
 import SwiftUI
+import Domain
 
 typealias Tokens = WorkstationTokens
 typealias Palette = WorkstationTokens.Palette
@@ -283,6 +284,10 @@ struct ListRow<Accessory: View>: View {
     var detail: String?
     var isCurrent = false
     var showsChevron = true
+    /// Bolinha da cor do projeto, antes do ícone.
+    var projectColor: ProjectColor?
+    /// Guarda o lugar da bolinha na linha sem cor, para alinhar os ícones da lista.
+    var reservesProjectColor = false
     @ViewBuilder var accessory: Accessory
     let action: () -> Void
     @State private var hovering = false
@@ -293,6 +298,11 @@ struct ListRow<Accessory: View>: View {
         HStack(spacing: Size.space3) {
             Button(action: action) {
                 HStack(spacing: Size.space3) {
+                    if let projectColor {
+                        ProjectColorDot(color: projectColor)
+                    } else if reservesProjectColor {
+                        Color.clear.frame(width: Size.statusDot, height: Size.statusDot)
+                    }
                     if let symbol {
                         Image(systemName: symbol).font(.system(size: Size.iconSmall)).foregroundStyle(symbolTint).frame(width: 20)
                     }
@@ -322,8 +332,10 @@ struct ListRow<Accessory: View>: View {
 }
 
 extension ListRow where Accessory == EmptyView {
-    init(symbol: String? = nil, title: String, detail: String? = nil, isCurrent: Bool = false, action: @escaping () -> Void) {
-        self.init(symbol: symbol, title: title, detail: detail, isCurrent: isCurrent, accessory: { EmptyView() }, action: action)
+    init(symbol: String? = nil, title: String, detail: String? = nil, isCurrent: Bool = false, projectColor: ProjectColor? = nil,
+         reservesProjectColor: Bool = false, action: @escaping () -> Void) {
+        self.init(symbol: symbol, title: title, detail: detail, isCurrent: isCurrent, projectColor: projectColor,
+                  reservesProjectColor: reservesProjectColor, accessory: { EmptyView() }, action: action)
     }
 }
 
