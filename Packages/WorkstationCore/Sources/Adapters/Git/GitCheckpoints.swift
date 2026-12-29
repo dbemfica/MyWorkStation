@@ -49,14 +49,24 @@ public struct GitCheckpoints: WorkspaceCheckpointPort {
         guard let root = try await root(directory) else { throw LocalGitError.missingRepository }
         let target: String
         if let to { target = to } else { target = try await snapshot(root) }
-        return try await git(["diff", "--no-color", "--no-ext-diff", "-M", from, target, "--"], at: root, environment: Self.plainPaths)
+        return try await patch(from, target, at: root)
+    }
+
+    public func changes(since commit: String, at directory: String, ref: String) async throws -> WorkspaceStep? {
+        guard let root = try await root(directory) else { return nil }
+        let now = try await snapshot(root)
+        let patch = try await patch(commit, now, at: root)
+        // Sem mudança, o ponto anterior continua valendo.
+        guard !patch.isEmpty else { return WorkspaceStep(commit: commit, root: root, patch: "") }
+        _ = try await git(["update-ref", ref, now], at: root)
+        return WorkspaceStep(commit: now, root: root, patch: patch)
     }
 
     public func uncommittedDiff(at directory: String) async throws -> String {
         guard let root = try await root(directory) else { throw LocalGitError.missingRepository }
         let base = try await head(root) ?? Self.emptyTree
         let now = try await snapshot(root)
-        return try await git(["diff", "--no-color", "--no-ext-diff", "-M", base, now, "--"], at: root, environment: Self.plainPaths)
+        return try await patch(base, now, at: root)
     }
 
     public func restore(_ commit: String, at directory: String, backupRef: String) async throws {
@@ -81,6 +91,10 @@ public struct GitCheckpoints: WorkspaceCheckpointPort {
     }
 
     // MARK: Internos
+
+    private func patch(_ from: String, _ to: String, at root: String) async throws -> String {
+        try await git(["diff", "--no-color", "--no-ext-diff", "-M", from, to, "--"], at: root, environment: Self.plainPaths)
+    }
 
     private func root(_ directory: String) async throws -> String? {
         let result = try await raw(["rev-parse", "--show-toplevel"], at: directory)

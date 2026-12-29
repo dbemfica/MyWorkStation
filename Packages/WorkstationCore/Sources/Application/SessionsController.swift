@@ -86,6 +86,7 @@ public final class SessionsController {
     }
     /// Pontos de restauração dos arquivos antes e depois de cada turno (Git); `nil` desliga.
     @ObservationIgnored public var checkpointPort: (any WorkspaceCheckpointPort)?
+    @ObservationIgnored private let commandChanges = CommandFileChanges()
     /// Leitura detalhada de cards, por serviço conectado.
     @ObservationIgnored public var refinementCards: @MainActor (ConnectorID) -> (any RefinementCardPort)? = { _ in nil }
     /// Conta conectada em cada serviço de cards; `nil` quando desconectado.
@@ -1225,7 +1226,8 @@ public final class SessionsController {
                 let failure = await self?.accounts?.verifyLogin(usedSelection.account)
                 guard self?.continuesAfterLoginCheck(id, userMessageID: userMessageID, selection: usedSelection, failure: failure) == true else { return }
             }
-            if let (dir, _) = checkpointing, let before {
+            if let (dir, port) = checkpointing, let before {
+                self?.trackCommandChanges(id, directory: dir, base: before, port: port)
                 self?.mutate(id) {
                     $0.recordCheckpoint(FileCheckpoint(messageID: userMessageID, directory: dir, before: before))
                     if $0.refinement?.startMessageID == userMessageID { $0.refinement?.baseline = before }
@@ -1236,6 +1238,7 @@ public final class SessionsController {
             guard await Self.follow(stream, runtime: runtime, session: id, userMessageID: userMessageID, selection: usedSelection,
                                     controller: { self }) else { return }
             self?.publishStream(id)
+            await self?.commandChanges.settle(id)
             if recorded, let (dir, port) = checkpointing,
                let after = try? await port.checkpoint(at: dir, ref: AuxiliaryText.checkpointRef(id, message: userMessageID, after: true)) {
                 self?.mutate(id) { $0.completeCheckpoint(messageID: userMessageID, after: after) }
@@ -1300,6 +1303,27 @@ public final class SessionsController {
         var agentMessageID = streamingMessage[id]
         handle(event, session: id, userMessageID: userMessageID, selection: selection, accepted: &accepted, agentMessageID: &agentMessageID)
         streamingMessage[id] = agentMessageID
+        noteCommandChanges(event, session: id)
+    }
+
+    // MARK: Arquivos alterados por comandos
+
+    private func trackCommandChanges(_ id: SessionID, directory: String, base: String, port: any WorkspaceCheckpointPort) {
+        commandChanges.begin(id, directory: directory, base: base, port: port) { [weak self] item, command in
+            guard let self, self.session(id)?.workingDirectory == directory else { return }
+            self.mutate(id) { $0.insertActivity(item, after: command) }
+        }
+    }
+
+    private func noteCommandChanges(_ event: AgentEvent, session id: SessionID) {
+        switch event {
+        case .activityStarted(let item), .subagentEvent(_, .activityStarted(let item)):
+            commandChanges.started(item, in: id)
+        case .activityCompleted(let update), .subagentEvent(_, .activityCompleted(let update)):
+            guard let item = session(id)?.activities.last(where: { $0.id == update.id }) else { return }
+            commandChanges.finished(item, in: id)
+        default: break
+        }
     }
 
     // MARK: Turnos iniciados pelo agente
@@ -1369,6 +1393,7 @@ public final class SessionsController {
                 self?.finishEmptyRun(id)
                 return
             }
+            await self?.commandChanges.settle(id)
             await self?.extendCheckpoint(id)
             await self?.compareProject(id)
             self?.finishRun(id, userMessageID: turnID)
@@ -1377,6 +1402,11 @@ public final class SessionsController {
 
     private func beginAgentTurn(_ id: SessionID) {
         prepareBackground(id)
+        // Sem pedido do usuário não há ponto próprio: a comparação parte do fim do turno anterior.
+        if let port = checkpointPort, let s = session(id), let last = s.fileCheckpoints.last, last.directory == s.workingDirectory,
+           let base = last.after {
+            trackCommandChanges(id, directory: last.directory, base: base, port: port)
+        }
         mutate(id) { s in
             s.status = .running
             s.runStartedAt = Date()

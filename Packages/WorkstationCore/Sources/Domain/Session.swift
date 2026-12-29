@@ -409,6 +409,20 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
         if activities.count > Self.activityLimit { activities.removeFirst(activities.count - Self.activityLimit) }
     }
 
+    /// Acrescenta uma ação descoberta depois de outra terminar, ao lado dela, mesmo que a conversa já tenha seguido.
+    /// O mesmo ID de novo soma a saída à da ação que já existe.
+    public mutating func insertActivity(_ item: ActivityItem, after id: String) {
+        guard let i = activities.lastIndex(where: { $0.id == id }) else { return }
+        if let known = activities.firstIndex(where: { $0.id == item.id }) {
+            activities[known].appendOutput("\n" + item.output)
+            return
+        }
+        var item = item
+        item.afterMessageID = activities[i].afterMessageID
+        activities.insert(item, at: i + 1)
+        if activities.count > Self.activityLimit { activities.removeFirst(activities.count - Self.activityLimit) }
+    }
+
     public mutating func updateActivity(_ update: ActivityUpdate, at date: Date = Date()) {
         guard let i = activities.firstIndex(where: { $0.id == update.id }) else { return }
         activities[i].apply(update, at: date)
