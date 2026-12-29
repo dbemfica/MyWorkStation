@@ -57,9 +57,12 @@ public struct DashboardItem: Identifiable, Hashable, Sendable, Codable {
     /// Data da última mudança ou, no histórico, da conclusão ou revisão.
     public var date: Date?
     public var url: URL?
+    /// Tags do item no serviço, na ordem em que vieram.
+    public var tags: [String]
 
     public init(source: ConnectorID, service: String, kind: Kind, kindLabel: String, reference: String, project: String, title: String,
-                summary: String? = nil, phase: Phase = .todo, status: String? = nil, due: Date? = nil, date: Date? = nil, url: URL? = nil) {
+                summary: String? = nil, phase: Phase = .todo, status: String? = nil, due: Date? = nil, date: Date? = nil, url: URL? = nil,
+                tags: [String] = []) {
         self.source = source
         self.service = service
         self.kind = kind
@@ -73,6 +76,7 @@ public struct DashboardItem: Identifiable, Hashable, Sendable, Codable {
         self.due = due
         self.date = date
         self.url = url
+        self.tags = tags
     }
 
     /// Início do dia do prazo. Meia-noite em UTC é uma data sem hora: vale o dia escrito, e não o do fuso local.

@@ -182,3 +182,31 @@ struct WorkItemStateBadge: View {
             .fixedSize()
     }
 }
+
+/// Tags do card em selos neutros, com contorno para não se confundirem com estado e prazo.
+struct WorkItemTags: View {
+    let tags: [String]
+    /// Quantas mostrar antes do `+N`; nulo mostra todas.
+    var limit: Int?
+
+    /// Texto para o VoiceOver, sempre com todas as tags.
+    static func spoken(_ tags: [String]) -> String { tags.isEmpty ? "" : "Tags: \(tags.joined(separator: ", "))" }
+
+    var body: some View {
+        if !tags.isEmpty {
+            let list = TagList(tags, limit: limit)
+            FlowLayout(spacing: Size.space1) {
+                ForEach(list.shown, id: \.self) { chip($0).help($0) }
+                if !list.hidden.isEmpty { chip("+\(list.hidden.count)").help(list.hidden.joined(separator: ", ")) }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Self.spoken(tags))
+        }
+    }
+
+    private func chip(_ text: String) -> some View {
+        Text(text).type(Typo.metadata).foregroundStyle(Palette.textSecondary).lineLimit(1).truncationMode(.tail)
+            .padding(.horizontal, Size.space2).padding(.vertical, 1)
+            .overlay(Capsule().strokeBorder(Palette.componentBorder, lineWidth: Size.borderWidth))
+    }
+}

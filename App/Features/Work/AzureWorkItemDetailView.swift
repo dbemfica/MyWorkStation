@@ -67,6 +67,7 @@ struct AzureWorkItemDetailView: View {
                     }
                 }
             }
+            if !item.labels.isEmpty { field("Tags") { WorkItemTags(tags: item.labels) } }
         }
         .padding(Size.space6)
         .frame(maxWidth: .infinity, alignment: .leading)

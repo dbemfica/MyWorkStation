@@ -6,6 +6,10 @@ final class SimulatedAzureHTTP: HTTPClient, @unchecked Sendable {
     private let lock = NSLock()
     private var states = [1: "Active", 2: "To Do", 3: "Closed"]
 
+    /// O item 1 passa do limite dos cards e o 2 tem uma tag mais larga que uma raia estreita. O 3 não tem tags.
+    private static let tags = [1: "checkout; web; urgente; regressão; cliente-exemplo",
+                               2: "portal; aguardando-validação-da-equipe-de-experiência-e-conteúdo"]
+
     private func state(_ id: Int) -> String { lock.withLock { states[id] ?? "" } }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -38,7 +42,7 @@ final class SimulatedAzureHTTP: HTTPClient, @unchecked Sendable {
             let title = [1: "Corrigir carrinho", 2: "Publicar portal"][id] ?? "Remover banner antigo"
             let owner = id == 2 ? "Portal" : "Loja"
             return """
-            {"id":\(id),"rev":2,"fields":{"System.TeamProject":"\(owner)","System.Title":"\(title)","System.WorkItemType":"\(id == 1 ? "Bug" : "Task")","System.State":"\(state(id))",
+            {"id":\(id),"rev":2,"fields":{"System.TeamProject":"\(owner)","System.Title":"\(title)","System.WorkItemType":"\(id == 1 ? "Bug" : "Task")","System.State":"\(state(id))","System.Tags":"\(Self.tags[id] ?? "")",
             "System.AssignedTo":{"displayName":"Pessoa Exemplo"},"System.IterationPath":"\(owner)\\\\Sprint 12",
             "System.Description":"<div>O carrinho perde os itens ao recarregar a página.</div><div>A lista deve voltar como estava.</div>"}}
             """
@@ -46,8 +50,8 @@ final class SimulatedAzureHTTP: HTTPClient, @unchecked Sendable {
         if path.hasSuffix("/workitemsbatch") {
             return """
             {"value":[
-            {"id":1,"rev":1,"fields":{"System.TeamProject":"Loja","System.Title":"Corrigir carrinho","System.WorkItemType":"Bug","System.State":"\(state(1))"}},
-            {"id":2,"rev":1,"fields":{"System.TeamProject":"Portal","System.Title":"Publicar portal","System.WorkItemType":"Task","System.State":"\(state(2))"}},
+            {"id":1,"rev":1,"fields":{"System.TeamProject":"Loja","System.Title":"Corrigir carrinho","System.WorkItemType":"Bug","System.State":"\(state(1))","System.Tags":"\(Self.tags[1]!)"}},
+            {"id":2,"rev":1,"fields":{"System.TeamProject":"Portal","System.Title":"Publicar portal","System.WorkItemType":"Task","System.State":"\(state(2))","System.Tags":"\(Self.tags[2]!)"}},
             {"id":3,"rev":1,"fields":{"System.TeamProject":"Loja","System.Title":"Remover banner antigo","System.WorkItemType":"Task","System.State":"\(state(3))"}}]}
             """
         }

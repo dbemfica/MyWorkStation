@@ -129,7 +129,7 @@ extension AzureDevOpsConnector: DashboardSourcePort {
         let text = Self.textFields.lazy.compactMap { row.fields?[$0]?.string }.map(Self.plainText).first { !$0.isEmpty }
         return DashboardItem(source: descriptor.id, service: "Azure Boards", kind: .task, kindLabel: row.item.kind, reference: "#\(row.item.number)",
                              project: row.item.scope, title: row.item.title, summary: DashboardText.excerpt(text), phase: phase, due: due,
-                             date: date ?? row.item.updatedAt, url: row.item.url)
+                             date: date ?? row.item.updatedAt, url: row.item.url, tags: row.item.labels)
     }
 
     // MARK: Repos
