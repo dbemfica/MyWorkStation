@@ -450,7 +450,7 @@ private struct ConversationBlockView: View {
         case .segment(let segment):
             TurnSegmentActivityView(segment: segment, timeline: timeline, projection: projection).entrance(key: segment.entranceKey)
         case .turnFiles(let turn):
-            TurnFilesView(turn: turn, projection: projection)
+            ContinuedTurnFooterView(turn: turn, projection: projection)
         case .activities(_, let items):
             if let command = node.block.userCommand {
                 UserCommandCard(item: command, timeline: timeline, projection: projection).entrance(key: node.id)
@@ -576,21 +576,25 @@ struct MessageView: View {
     }
 
     @ViewBuilder private var messageText: some View {
-        if message.role == .agent {
-            // A resposta do agente tem o formato detectado (markdown, texto puro, ...) e é renderizada de acordo.
-            MessageContentView(text: message.text, messageID: message.id)
-                .type(Typo.answer)
-                .foregroundStyle(Palette.text)
-                .tint(Palette.link)
-                .textSelection(.enabled)
-        } else {
-            Text(LocalizedStringKey(message.text.isEmpty ? " " : message.text))
-                .type(message.role == .system ? Typo.body : Typo.question)
-                .foregroundStyle(isUser ? Palette.textEmphasis : Palette.textSecondary)
-                .tint(Palette.link)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+        Group {
+            if message.role == .agent {
+                // A resposta do agente tem o formato detectado (markdown, texto puro, ...) e é renderizada de acordo.
+                MessageContentView(text: message.text, messageID: message.id)
+                    .type(Typo.answer)
+                    .foregroundStyle(Palette.text)
+                    .tint(Palette.link)
+                    .textSelection(.enabled)
+            } else {
+                Text(LocalizedStringKey(message.text.isEmpty ? " " : message.text))
+                    .type(message.role == .system ? Typo.body : Typo.question)
+                    .foregroundStyle(isUser ? Palette.textEmphasis : Palette.textSecondary)
+                    .tint(Palette.link)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .environment(\.allowsLocalMarkdownLinks, true)
+        .environment(\.openURL, OpenURLAction { model.handleConversationLink($0, in: projection.id) ? .handled : .systemAction })
     }
 
     private var bodyContent: some View {

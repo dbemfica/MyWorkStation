@@ -44,4 +44,15 @@ struct ConversationStyleTests {
         #expect(link.swiftUI.foregroundColor == Palette.link)
         #expect(link.swiftUI.underlineStyle == .single)
     }
+
+    @Test func localLinksBecomeClickableOnlyWhenAllowed() throws {
+        let source = "[Janela ampla](/tmp/exemplo/janela.png)"
+        let remote = MarkdownInline.styled(MarkdownInline.attributed(source), codeSize: 13)
+        #expect(remote.runs.first { $0.link != nil }?.link?.scheme == nil)
+
+        let conversation = MarkdownInline.styled(MarkdownInline.attributed(source), codeSize: 13, resolveLocalLinks: true)
+        let normalized = try #require(conversation.runs.first { $0.link != nil }?.link)
+        #expect(normalized.scheme == "file")
+        #expect(normalized.path == "/tmp/exemplo/janela.png")
+    }
 }

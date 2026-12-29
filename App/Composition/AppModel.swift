@@ -81,6 +81,8 @@ final class AppModel {
     let azureReferences: ReferencesController
     /// Documentos gerados pelo agente, mostrados ao fim do turno.
     @ObservationIgnored var generatedFiles: GeneratedFilesStore
+    /// Abertura de arquivos locais não-imagem clicados em links da conversa.
+    @ObservationIgnored var openLocalFile: (URL) -> Bool
     let capture: CaptureController
     @ObservationIgnored let browsers = BrowserStore()
     /// Sessão aguardando a confirmação de exclusão.
@@ -193,6 +195,7 @@ final class AppModel {
                                                      shell: TerminalsController.userShell())
         self.projectFiles = ProjectFilesController(port: options.uiTesting ? SimulatedProjectFiles() : LocalProjectFiles())
         self.generatedFiles = GeneratedFilesStore(locator: options.uiTesting ? SimulatedGeneratedFiles() : GeneratedFileLocator())
+        self.openLocalFile = options.uiTesting ? { _ in true } : { NSWorkspace.shared.open($0) }
         self.capture = CaptureController(
             sessions: sessions,
             windows: options.uiTesting ? SimulatedWindowCapture() : ScreenWindowCapture(),
