@@ -159,6 +159,8 @@ public protocol WorkstationConnector: AnyObject, Sendable {
     func checkPrerequisites() async -> ConnectionState
     /// Leitura do estado atual sem efeitos colaterais.
     func currentState() async -> ConnectionState
+    /// Só o login, lido antes de cada turno e ao voltar ao primeiro plano. Um conector cujo `currentState` faz mais que isso oferece aqui uma leitura mais leve.
+    func loginState() async -> ConnectionState
     /// Conexão pelo fluxo oficial permitido. Credenciais informadas pela pessoa entram só por `ConnectorSecretsConfigurable`.
     func connect() async -> ConnectionState
     func testConnection() async -> ConnectionState
@@ -172,6 +174,7 @@ public protocol WorkstationConnector: AnyObject, Sendable {
 
 extension WorkstationConnector {
     public func reconnect() async -> ConnectionState { await connect() }
+    public func loginState() async -> ConnectionState { await currentState() }
     public func port<P>(_ type: P.Type) -> P? { self as? P }
 }
 

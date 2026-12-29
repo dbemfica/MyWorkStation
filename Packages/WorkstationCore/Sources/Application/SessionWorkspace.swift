@@ -532,6 +532,7 @@ public final class SessionWorkspaceController {
         }
         let first = s.messages.first { $0.role == .user }?.text ?? s.draft
         let prompt = AuxiliaryText.prompt(kind, title: s.title, firstMessage: first, diff: diff)
+        if let failure = await sessions.accounts?.verifyLogin(selection.account) { throw failure }
         let text = try await runtime.generateText(TextGenerationRequest(prompt: prompt, selection: selection,
                                                                         workingDirectory: s.workingDirectory))
         switch kind {

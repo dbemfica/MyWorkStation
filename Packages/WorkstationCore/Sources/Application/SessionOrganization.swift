@@ -140,8 +140,9 @@ extension SessionsController {
 
     // MARK: Execuções paralelas
 
-    /// Inicia o rascunho da sessão em vários modelos ao mesmo tempo. A primeira seleção usa a própria
-    /// sessão; as outras ganham sessões irmãs ligadas pelo mesmo grupo. Devolve as sessões iniciadas.
+    /// Inicia o rascunho da sessão em vários modelos ao mesmo tempo. A seleção do agente da
+    /// sessão usa a própria sessão, em qualquer posição; as outras ganham sessões irmãs ligadas pelo mesmo grupo. A sessão
+    /// nunca muda de agente: sem uma seleção dele, ela e o rascunho ficam como estão. Devolve as sessões iniciadas.
     @discardableResult
     public func startParallel(_ id: SessionID, selections: [AgentSelection]) -> [SessionID] {
         guard let origin = session(id), !selections.isEmpty,
@@ -156,12 +157,14 @@ extension SessionsController {
             return result
         }
         guard selections.allSatisfy({ canSelect(id, $0.account) && isRuntimeAvailable($0.account) && accounts?.block($0.account) == nil }) else { return [] }
+        let own = selections.firstIndex { $0.account == origin.selection.account }
         for (index, selection) in selections.enumerated() {
-            let target = index == 0 ? id : sibling(of: origin)
+            let target = index == own ? id : sibling(of: origin)
             mutate(target) { $0.parallelGroupID = group }
             _ = setSelection(target, selection)
             if info(target)?.selection.account == selection.account && send(target) { ids.append(target) }
         }
+        if own == nil, !ids.isEmpty { mutate(id) { $0.parallelGroupID = group } }
         selectedSessionID = previousSelection
         return ids
     }

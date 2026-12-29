@@ -22,7 +22,7 @@ struct PlanDecisionCard: View {
                 Button("Implementar") { _ = model.sessions.implementPlan(session.id) }
                     .buttonStyle(WSButtonStyle(variant: .primary))
                     // O plano chega um instante antes de o turno se encerrar, e até lá o pedido seria recusado.
-                    .disabled(projection.isRunning || !model.sessions.isRuntimeAvailable(session.selection.account))
+                    .disabled(projection.isRunning || !model.sessions.acceptsTurns(session.selection.account))
                 Button("Continuar planejando") { model.continuePlanning(session.id) }
                     .buttonStyle(WSButtonStyle(variant: .secondary))
                     .help("Escreva no compositor o que mudar no plano")

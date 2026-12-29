@@ -364,10 +364,9 @@ final class AppModel {
         }
         let result = await AgentCatalog().load(accounts: accounts.runtimes(only: Set(agentDescriptors.map(\.id))), unavailable: notes)
         guard catalogLoads.accepts(load) else { return }
-        sessions.catalog = result.models
-        sessions.providerNotes = result.notes
+        sessions.publish(result)
         // Sessões sem modelo válido recebem o padrão disponível, sem mudar execuções em andamento.
-        // A conversa nunca muda de conta por isso.
+        // A conversa nunca muda de agente nem de conta por isso.
         sessions.replaceMissingModels()
     }
 

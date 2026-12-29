@@ -19,6 +19,7 @@ public final class FakeAccountAgent: WorkstationConnector, AgentRuntimePort, Age
     private var _tokens: [AccountTokenTotal]?
     private var _configuration: [String: String] = [:]
     private var _usageGate: (@Sendable () async -> Void)?
+    private var _loginGate: (@Sendable () async -> Void)?
 
     public init(id: String = "agente", displayName: String = "Agente", folder: String? = nil, identity: String? = nil,
                 state: ConnectionState? = nil, accountNotice: String? = nil) {
@@ -60,6 +61,8 @@ public final class FakeAccountAgent: WorkstationConnector, AgentRuntimePort, Age
     }
     /// Segura as leituras de cota até o teste liberar.
     public func holdUsage(_ gate: (@Sendable () async -> Void)?) { lock.withLock { _usageGate = gate } }
+    /// Segura as leituras do login antes de um turno até o teste liberar.
+    public func holdLogin(_ gate: (@Sendable () async -> Void)?) { lock.withLock { _loginGate = gate } }
 
     // MARK: Contas
 
@@ -82,6 +85,11 @@ public final class FakeAccountAgent: WorkstationConnector, AgentRuntimePort, Age
     public func checkPrerequisites() async -> ConnectionState { lock.withLock { _state } }
     public func currentState() async -> ConnectionState {
         record("state")
+        return lock.withLock { _state }
+    }
+    public func loginState() async -> ConnectionState {
+        record("login")
+        await lock.withLock { _loginGate }?()
         return lock.withLock { _state }
     }
     public func connect() async -> ConnectionState {

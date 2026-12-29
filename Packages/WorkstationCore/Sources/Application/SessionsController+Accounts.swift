@@ -81,7 +81,11 @@ extension SessionsController {
     /// Seleção dos textos auxiliares: o agente fixo das Configurações na conta da conversa ou, em outro agente, na padrão dele.
     func auxiliarySelection(_ fixed: AgentSelection?, for s: AgentSession) -> AgentSelection {
         guard let fixed else { return s.selection }
-        return helperSelection(fixed, from: s.id)
+        let selection = helperSelection(fixed, from: s.id)
+        // Só outra conta oferece o modelo fixo: vale o da conversa. Se nenhuma lista o traz, ela pode estar incompleta, e ele fica.
+        if selection.providerID == s.selection.providerID, defaultModel(of: selection.account) != nil, model(for: selection) == nil,
+           catalog.contains(where: { $0.providerID == selection.providerID && $0.id == selection.modelID }) { return s.selection }
+        return selection
     }
 
     func defaultModel(of ref: AgentAccountRef) -> ModelDescriptor? {
@@ -90,12 +94,12 @@ extension SessionsController {
     }
 
     /// Sessões cujo modelo saiu do catálogo recebem o padrão da mesma conta, sem mudar execuções em andamento.
-    /// Só uma conversa vazia, de um agente com uma conta só, passa para outro agente.
+    /// A conversa nunca muda de agente nem de conta por isso: só a que ainda não tem modelo nenhum recebe o primeiro disponível.
     public func replaceMissingModels() {
         for session in sessions where !session.status.isActive && model(for: session.selection) == nil {
             let ref = session.selection.account
             var model = defaultModel(of: ref)
-            if model == nil, session.messages.isEmpty, accountLabel(ref) == nil || accounts?.isRemoved(ref) == true {
+            if model == nil, session.messages.isEmpty, session.selection.modelID.isEmpty {
                 model = catalog.first(where: \.isDefault) ?? catalog.first
             }
             guard let model else { continue }

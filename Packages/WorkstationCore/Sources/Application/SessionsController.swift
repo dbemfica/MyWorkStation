@@ -42,6 +42,19 @@ public final class SessionsController {
     public var catalog: [ModelDescriptor] = []
     /// Provedores cujo catálogo falhou ou que não estão conectados, com explicação.
     public var providerNotes: [ConnectorID: String] = [:]
+    /// Contas cuja lista de modelos não pôde ser lida.
+    private var accountNotes: [AgentAccountRef: String] = [:]
+
+    public func publish(_ result: AgentCatalog.Result) {
+        catalog = result.models
+        providerNotes = result.notes
+        accountNotes = result.accountNotes
+    }
+
+    /// Por que a lista de modelos de uma conta está vazia. O motivo do agente é o do perfil padrão, e não vale para as outras contas.
+    public func catalogNote(_ ref: AgentAccountRef) -> String? {
+        accountNotes[ref] ?? (ref.isMain ? providerNotes[ref.providerID] : nil)
+    }
     public private(set) var favorites: [String] = []
     /// Limites de uso da assinatura por provedor, com o horário da leitura.
     /// Cota e tokens de cada conta. Leia por `usage(of:)`.
@@ -148,6 +161,8 @@ public final class SessionsController {
     public func isRuntimeAvailable(_ provider: ConnectorID) -> Bool { runtime(for: provider) != nil }
     public func runtime(for provider: ConnectorID) -> (any AgentRuntimePort)? { runtime(for: AgentAccountRef(provider, .main)) }
     public func isRuntimeAvailable(_ ref: AgentAccountRef) -> Bool { runtime(for: ref) != nil }
+    /// A conta está conectada e nada impede um turno, como um login trocado à espera de confirmação.
+    public func acceptsTurns(_ ref: AgentAccountRef) -> Bool { isRuntimeAvailable(ref) && accounts?.block(ref) == nil }
     /// Runtime da conta. Uma conta indisponível nunca cai em outra.
     public func runtime(for ref: AgentAccountRef) -> (any AgentRuntimePort)? {
         if let accounts { return accounts.runtime(for: ref) }
@@ -168,7 +183,10 @@ public final class SessionsController {
     private func isLocalCommand(_ projection: SessionProjection) -> Bool {
         guard projection.draftIsCommand else { return false }
         switch SlashCommand.parse(projection.draft.trimmingCharacters(in: .whitespacesAndNewlines)) {
-        case .model, .context, .clear, .goal(.show): return true
+        case .model, .context, .clear, .goal(.show), .fork, .plan(.off): return true
+        // Ligar o planejamento e reiniciar a sessão dependem do que o agente oferece, então ele precisa estar conectado.
+        case .plan(.toggle): return projection.info.isPlanning || isRuntimeAvailable(projection.info.selection.account)
+        case .restart: return canRestartAgentSession(projection.id)
         default: return false
         }
     }
@@ -636,6 +654,8 @@ public final class SessionsController {
     /// Mensagens enviadas pelo campo cujo texto já saiu dele. Se o turno falhar ou for interrompido
     /// antes do aceite, o texto volta ao campo (ou ao rascunho guardado, se o campo já tem outro texto).
     private var draftHandoffs: Set<UUID> = []
+    /// Mensagens que saíram da fila e ainda esperam a conferência do login. Se ela falhar, voltam para a fila.
+    @ObservationIgnored private var queuedTurns: [UUID: QueuedMessage] = [:]
 
     /// Inicia o envio do rascunho. Retorna `false` se o envio foi bloqueado
     /// (vazio, já pendente, pausado ou agente indisponível).
@@ -1192,11 +1212,20 @@ public final class SessionsController {
         streamingMessage[id] = nil
         // Ponto de restauração antes do turno (só mensagens com pasta; comandos não mexem em arquivos).
         let checkpointing = command == nil ? s.workingDirectory.flatMap { dir in checkpointPort.map { (dir, $0) } } : nil
-        let immediate = checkpointing == nil ? runtime.startTurn(request) : nil
+        let checksLogin = accounts?.checksLogin(usedSelection.account) == true
+        let immediate = checkpointing == nil && !checksLogin ? runtime.startTurn(request) : nil
         runTasks[id] = Task { [weak self] in
             var recorded = false
-            if let (dir, port) = checkpointing,
-               let before = try? await port.checkpoint(at: dir, ref: AuxiliaryText.checkpointRef(id, message: userMessageID, after: false)) {
+            var before: String?
+            if let (dir, port) = checkpointing {
+                before = try? await port.checkpoint(at: dir, ref: AuxiliaryText.checkpointRef(id, message: userMessageID, after: false))
+            }
+            // Último passo antes do envio: o ponto de restauração pode demorar, e o login mudar nesse meio-tempo.
+            if checksLogin {
+                let failure = await self?.accounts?.verifyLogin(usedSelection.account)
+                guard self?.continuesAfterLoginCheck(id, userMessageID: userMessageID, selection: usedSelection, failure: failure) == true else { return }
+            }
+            if let (dir, _) = checkpointing, let before {
                 self?.mutate(id) {
                     $0.recordCheckpoint(FileCheckpoint(messageID: userMessageID, directory: dir, before: before))
                     if $0.refinement?.startMessageID == userMessageID { $0.refinement?.baseline = before }
@@ -1215,6 +1244,24 @@ public final class SessionsController {
             self?.finishRun(id, userMessageID: userMessageID)
         }
         return true
+    }
+
+    /// O turno segue para o agente. Se o login mudou, ou se o usuário interrompeu durante a conferência, nada é enviado:
+    /// o texto volta ao rascunho, ou à fila de onde saiu.
+    private func continuesAfterLoginCheck(_ id: SessionID, userMessageID: UUID, selection: AgentSelection, failure: NormalizedError?) -> Bool {
+        let queued = queuedTurns.removeValue(forKey: userMessageID)
+        // A conversa foi excluída.
+        guard !Task.isCancelled, session(id) != nil else { return false }
+        let interrupted = pendingCancel.remove(id) != nil
+        guard interrupted || failure != nil else { return true }
+        var accepted = false
+        apply(failure.map { .failed($0) } ?? .cancelled, session: id, userMessageID: userMessageID, selection: selection, accepted: &accepted)
+        if let queued {
+            mutate(id) { s in s.messages.removeAll { $0.id == userMessageID } }
+            enqueue(id, queued, atFront: true)
+        }
+        finishRun(id, userMessageID: userMessageID)
+        return false
     }
 
     /// Leva os eventos de um turno à sessão. Devolve `false` se o controlador deixou de existir.
@@ -1676,7 +1723,8 @@ public final class SessionsController {
             draftHandoffs.remove(userMessageID)
             s.activeRunID = runID
             if let i = s.messages.firstIndex(where: { $0.id == userMessageID }) { s.messages[i].runID = runID }
-            if let ref {
+            // O usuário pode ter trocado de agente depois do envio: a referência é só do agente que a criou.
+            if let ref, s.selection.account == selection.account {
                 s.providerSessionRef = ref
                 s.forkSourceRef = nil
                 s.forkSourceRunID = nil
@@ -1924,7 +1972,11 @@ public final class SessionsController {
             mutate(id) { $0.queuedMessages.removeFirst() }
             switch dispatch(id, text: next.text, context: next.context, attachments: next.attachmentList) {
             case .local: continue
-            case .turn: return
+            case .turn:
+                if let sent = session(id)?.messages.last(where: { $0.role == .user }), accounts?.checksLogin(s.selection.account) == true {
+                    queuedTurns[sent.id] = next
+                }
+                return
             case .rejected:
                 enqueue(id, next, atFront: true)
                 return

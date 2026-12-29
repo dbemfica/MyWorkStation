@@ -38,8 +38,19 @@ enum AgentProfile {
 
 /// Executor que acrescenta as variáveis da conta a todo comando.
 struct ProfileRunner: CommandRunning {
-    let base: any CommandRunning
-    let profile: [String: String]
+    private let base: any CommandRunning
+    private let profile: [String: String]
+
+    init(base: any CommandRunning, profile: [String: String]) {
+        self.profile = profile
+        // As variáveis de um comando só se somam às herdadas: o que levaria a outra pasta precisa sair daqui.
+        if var process = base as? ProcessRunner {
+            process.environment = AgentProfile.apply(profile, to: process.environment)
+            self.base = process
+        } else {
+            self.base = base
+        }
+    }
 
     func run(_ executable: String, _ arguments: [String], workingDirectory: String?, timeout: Double) async throws -> CommandResult {
         try await base.run(executable, arguments, workingDirectory: workingDirectory, timeout: timeout, environment: profile)

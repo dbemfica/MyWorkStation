@@ -40,7 +40,7 @@ struct AccountNoticeView: View {
     private func run(_ action: AccountNotice.Action, _ ref: AgentAccountRef) async {
         switch action {
         case .confirmIdentity: model.accounts.confirmIdentity(ref)
-        case .relink: await model.accounts.relink(ref)
+        case .relink: await model.relinkAccount(ref)
         case .reconnect: await model.runAccount(model.accounts.state(ref).isEstablished ? .reconnect : .connect, on: ref)
         }
     }

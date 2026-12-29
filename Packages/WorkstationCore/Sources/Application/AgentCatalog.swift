@@ -6,7 +6,11 @@ public struct AgentCatalog: Sendable {
     public struct Result: Sendable {
         public var models: [ModelDescriptor]
         public var notes: [ConnectorID: String]
+        /// Falhas de uma conta, separadas para não aparecerem em outra do mesmo agente.
+        public var accountNotes: [AgentAccountRef: String] = [:]
     }
+
+    private static let failure = "Não foi possível carregar os modelos desta conta. Teste a conexão em Configurações."
 
     public init() {}
 
@@ -24,7 +28,7 @@ public struct AgentCatalog: Sendable {
             for await (id, result) in group {
                 switch result {
                 case .success(let list): byProvider[id] = list
-                case .failure: notes[id] = "Não foi possível carregar os modelos desta conta. Teste a conexão em Configurações."
+                case .failure: notes[id] = Self.failure
                 }
             }
             for runtime in runtimes { models += byProvider[runtime.providerID] ?? [] }
@@ -34,7 +38,7 @@ public struct AgentCatalog: Sendable {
 
     /// Uma lista por conta: o mesmo modelo pode aparecer em duas. A falha de uma conta não esconde a outra.
     public func load(accounts: [(ref: AgentAccountRef, runtime: any AgentRuntimePort)], unavailable: [ConnectorID: String]) async -> Result {
-        var notes = unavailable
+        var failures: [AgentAccountRef: String] = [:]
         var lists: [AgentAccountRef: [ModelDescriptor]] = [:]
         await withTaskGroup(of: (AgentAccountRef, [ModelDescriptor]?).self) { group in
             for (ref, runtime) in accounts {
@@ -45,9 +49,7 @@ public struct AgentCatalog: Sendable {
         var models: [ModelDescriptor] = []
         for (ref, _) in accounts {
             guard let list = lists[ref] else {
-                if notes[ref.providerID] == nil {
-                    notes[ref.providerID] = "Não foi possível carregar os modelos desta conta. Teste a conexão em Configurações."
-                }
+                failures[ref] = Self.failure
                 continue
             }
             models += list.map { model in
@@ -56,7 +58,7 @@ public struct AgentCatalog: Sendable {
                 return model
             }
         }
-        return Result(models: models, notes: notes)
+        return Result(models: models, notes: unavailable, accountNotes: failures)
     }
 }
 

@@ -20,20 +20,17 @@ struct ModelPickerView: View {
 
     var results: [ModelDescriptor] {
         // Uma conta que a conversa não pode usar oferece uma conversa nova em vez de modelos.
-        guard blockedAccount == nil else { return [] }
+        let state = state
+        guard state.blockedAccount == nil else { return [] }
         return ModelPickerCatalog(catalog: model.sessions.catalog, favorites: model.sessions.favorites,
                                   account: { model.sessions.preferredAccount(for: $0, in: sessionID) })
-            .models(query: query, filter: provider, selectedAccount: chosen?.accountID, selectedProvider: chosen?.providerID)
+            .models(query: query, filter: provider, selectedAccount: state.modelAccount?.accountID, selectedProvider: state.modelAccount?.providerID)
     }
 
-    /// Conta aberta na lista, quando um agente está escolhido.
-    private var openAccount: AgentAccountRef? {
-        guard case .agent(let id) = provider else { return nil }
-        return AgentAccountRef(id, chosen?.accountID ?? model.sessions.preferredAccount(for: id, in: sessionID))
-    }
-
-    private var blockedAccount: AgentAccountRef? {
-        (openAccount ?? chosen).flatMap { model.sessions.canSelect(sessionID, $0) ? nil : $0 }
+    private var state: ModelPickerState {
+        ModelPickerState(query: query, filter: provider, chosen: chosen,
+                         account: { model.sessions.preferredAccount(for: $0, in: sessionID) },
+                         canSelect: { model.sessions.canSelect(sessionID, $0) })
     }
 
     var activeModel: ModelDescriptor? { session.flatMap { model.sessions.model(for: $0.selection) } }
@@ -113,16 +110,17 @@ struct ModelPickerView: View {
 
     @ViewBuilder private var providers: some View {
         PickerOption(label: "Favoritos", symbol: "star", isSelected: provider == .favorites && query.isEmpty) {
-            if blockedAccount != nil { chosen = nil }
+            chosen = state.modelAccount
             provider = .favorites; query = ""
         }
+        let selected = state.selectedRow
         ForEach(model.agentDescriptors) { descriptor in
             ForEach(model.pickerAgents(of: descriptor)) { agent in
                 PickerOption(label: agent.name,
                              detail: agent.detail,
                              symbol: "sparkles",
                              iconAsset: ModelProviderIcon.asset(for: descriptor.id),
-                             isSelected: openAccount == agent.ref) {
+                             isSelected: selected == agent.ref) {
                     provider = .agent(descriptor.id); query = ""; chosen = agent.ref
                 }
             }
@@ -145,7 +143,7 @@ struct ModelPickerView: View {
     }
 
     @ViewBuilder private var models: some View {
-        if let blockedAccount {
+        if let blockedAccount = state.blockedAccount {
             newConversationOffer(blockedAccount)
         } else if results.isEmpty {
             Text(emptyMessage).type(Typo.metadata).foregroundStyle(Palette.textSecondary).padding(6)
@@ -186,10 +184,11 @@ struct ModelPickerView: View {
         switch provider {
         case .favorites: return "Nenhum modelo favorito."
         case .agent(let id):
-            if let open = openAccount, model.accounts.hasSeveral(id), !model.sessions.isRuntimeAvailable(open) {
+            let open = state.openAccount ?? AgentAccountRef(id, .main)
+            if model.accounts.hasSeveral(id), !model.sessions.isRuntimeAvailable(open) {
                 return "Conecte a conta “\(model.accounts.name(of: open))” em Configurações → Conectores."
             }
-            return model.sessions.providerNotes[id] ?? "Nenhum modelo disponível para esta conta."
+            return model.sessions.catalogNote(open) ?? "Nenhum modelo disponível para esta conta."
         }
     }
 

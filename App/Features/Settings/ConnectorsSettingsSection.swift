@@ -59,6 +59,7 @@ struct ConnectorRow: View {
                     }
                 }
                 if state.showsGuidanceInRow, !hasSeveral { guidance }
+                if !hasSeveral { IdentityChangeNotice(ref: AgentAccountRef(descriptor.id, .main)) }
             }
             .padding(.leading, Size.space4)
             .padding(.trailing, Size.space2)

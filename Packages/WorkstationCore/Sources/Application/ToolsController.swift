@@ -11,6 +11,8 @@ public final class ToolsController {
     private var accountServers: [AgentAccountRef: [MCPServerInfo]] = [:]
     /// Pastas das contas adicionais, da última leitura.
     @ObservationIgnored private var folders: [AgentAccountRef: String] = [:]
+    /// Número da leitura mais nova: uma anterior, ainda em andamento, não traz de volta uma conta removida.
+    @ObservationIgnored private var readings = 0
     public var hiddenSkills: Set<String> = []
     public private(set) var lastError: NormalizedError?
     @ObservationIgnored public var onChange: (() -> Void)?
@@ -48,14 +50,23 @@ public final class ToolsController {
         await refresh(accounts: providers.map { (AgentAccountRef($0, .main), nil) }, workingDirectory: workingDirectory)
     }
 
-    /// `folder` é a pasta da conta; `nil` no perfil padrão.
+    /// Lê as contas da lista e esquece as demais. `folder` é a pasta da conta; `nil` no perfil padrão.
     public func refresh(accounts: [(ref: AgentAccountRef, folder: String?)], workingDirectory: String?) async {
         self.workingDirectory = workingDirectory
+        readings += 1
+        let reading = readings
+        let known = Set(accounts.map(\.ref))
+        folders = folders.filter { known.contains($0.key) }
+        accountSkills = accountSkills.filter { known.contains($0.key) }
+        accountServers = accountServers.filter { known.contains($0.key) }
         for (ref, folder) in accounts {
             folders[ref] = folder
             let port = port(ref)
-            accountSkills[ref] = await port.skills(provider: ref.providerID, workingDirectory: workingDirectory)
-            accountServers[ref] = await port.mcpServers(provider: ref.providerID, workingDirectory: workingDirectory)
+            let skills = await port.skills(provider: ref.providerID, workingDirectory: workingDirectory)
+            let servers = await port.mcpServers(provider: ref.providerID, workingDirectory: workingDirectory)
+            guard reading == readings else { return }
+            accountSkills[ref] = skills
+            accountServers[ref] = servers
         }
     }
 

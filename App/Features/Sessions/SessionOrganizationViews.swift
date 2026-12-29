@@ -101,10 +101,11 @@ struct SessionOrganizationMenu: View {
             Button("Em todos os agentes conectados") {
                 model.requestParallel(session.id)
             }
+            .disabled(!model.canRunInAllAgents(session.id))
             ForEach(agents, id: \.selection) { agent in
                 let provider = agent.selection.providerID
                 Button("Também em \(model.parallelLabel(provider, in: session.id))") {
-                    model.requestParallel(session.id, providers: [session.selection.providerID, provider], keepFirst: true)
+                    model.requestParallel(session.id, providers: [session.selection.providerID, provider])
                 }
             }
         }

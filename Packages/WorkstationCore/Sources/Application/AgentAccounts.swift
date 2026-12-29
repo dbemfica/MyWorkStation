@@ -78,6 +78,10 @@ public protocol AgentAccountsSource: AnyObject {
     func hasAccountHistory(_ provider: ConnectorID) -> Bool
     func defaultAccount(of provider: ConnectorID) -> AccountID
     func isRemoved(_ ref: AgentAccountRef) -> Bool
+    /// O agente informa de quem é o login desta conta, então dá para conferi-lo antes de um turno.
+    func checksLogin(_ ref: AgentAccountRef) -> Bool
+    /// Relê o login agora. Devolve por que nada pode ser enviado; `nil` se a conta continua a mesma.
+    func verifyLogin(_ ref: AgentAccountRef) async -> NormalizedError?
     /// O mesmo erro sem a pasta e a identidade da conta.
     func redacting(_ error: NormalizedError, for ref: AgentAccountRef) -> NormalizedError
 }
@@ -300,9 +304,24 @@ public final class AgentAccountsController: AgentAccountsSource {
         }
     }
 
+    /// Relê o login a cada aviso, com um intervalo entre as leituras. O que chega durante uma leitura ou um intervalo vira
+    /// uma leitura só: a sequência de origem pode guardar os avisos, e cada um abriria todas as CLIs de novo.
+    public func recheck(on signals: sending some AsyncSequence<Void, Never>, pause: @Sendable () async -> Void) async {
+        let (pending, input) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        let receiving = Task {
+            for await _ in signals { input.yield() }
+            input.finish()
+        }
+        defer { receiving.cancel() }
+        for await _ in pending {
+            await recheck()
+            await pause()
+        }
+    }
+
     private func recheck(_ ref: AgentAccountRef) async {
         guard let connector = connector(ref) else { return }
-        let state = await connector.currentState()
+        let state = await connector.loginState()
         // Uma ação do usuário durante a leitura vale mais que ela.
         guard runtime(for: ref) != nil, !isBusy(ref), state != .checking else { return }
         if state.isEstablished { return noteIdentity(state, of: ref) }
@@ -314,6 +333,31 @@ public final class AgentAccountsController: AgentAccountsSource {
             await apply(state, to: ref)
         }
     }
+
+    public func checksLogin(_ ref: AgentAccountRef) -> Bool { book.account(ref)?.identity?.isEmpty == false }
+
+    /// O login pode mudar no Terminal a qualquer momento, e a CLI usaria o novo sem avisar. Na dúvida, nada é enviado.
+    public func verifyLogin(_ ref: AgentAccountRef) async -> NormalizedError? {
+        guard checksLogin(ref), let connector = connector(ref) else { return nil }
+        let state = await connector.loginState()
+        // A conta pode ter sido removida, desconectada ou bloqueada durante a leitura.
+        if let block = block(ref) { return block.error }
+        guard runtime(for: ref) != nil else { return AgentAccountBlock.needsConnection.error }
+        if state.isEstablished {
+            guard state.details?.identity?.isEmpty == false else { return Self.unverifiedLogin }
+            noteIdentity(state, of: ref)
+            return block(ref)?.error
+        }
+        guard state == .loginRequired || state == .sessionExpired else { return Self.unverifiedLogin }
+        // Sem login não há outra conta que possa receber o turno. Com uma conta só, o próprio agente avisa.
+        guard book.hasSeveral(ref.providerID) else { return nil }
+        if ref.isMain { await connectors.refresh(ref.providerID) } else { await apply(state, to: ref) }
+        return block(ref)?.error ?? Self.unverifiedLogin
+    }
+
+    private static let unverifiedLogin = NormalizedError(
+        code: "account-login-unverified", message: "Não foi possível conferir o login desta conta. Nada foi enviado.",
+        recovery: "Envie de novo ou teste a conexão em Configurações → Conectores.")
 
     /// Estado do perfil padrão, mantido pelo `ConnectorsController`.
     public func noteMainState(_ provider: ConnectorID, _ state: ConnectionState) {

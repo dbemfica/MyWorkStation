@@ -65,10 +65,8 @@ struct AgentAccountsSection: View {
             } else {
                 Text(ref.isMain ? "Perfil padrão da CLI" : "Pasta própria").type(Typo.metadata).foregroundStyle(Palette.textSecondary)
             }
-            if case .identityChanged(let from, let to) = model.accounts.block(ref) {
-                InlineNotice(tone: .warning, title: "O login desta conta mudou", detail: "Era \(from) e agora é \(to). As conversas esperam a sua confirmação.") {
-                    Button("Usar o login novo") { model.accounts.confirmIdentity(ref) }.buttonStyle(WSButtonStyle())
-                }
+            if case .identityChanged = model.accounts.block(ref) {
+                IdentityChangeNotice(ref: ref)
             } else if state.showsGuidanceInRow, let text = state.guidance {
                 Text(text).type(Typo.metadata).foregroundStyle(state.tone == .error ? Palette.error : Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -98,6 +96,20 @@ struct AgentAccountsSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("account-row-\(account.name)")
+    }
+}
+
+/// Confirmação do login trocado fora do app: na linha do agente com uma conta só, ou na da conta quando há várias.
+struct IdentityChangeNotice: View {
+    @Environment(AppModel.self) private var model
+    let ref: AgentAccountRef
+
+    var body: some View {
+        if case .identityChanged(let from, let to) = model.accounts.block(ref) {
+            InlineNotice(tone: .warning, title: "O login desta conta mudou", detail: "Era \(from) e agora é \(to). As conversas esperam a sua confirmação.") {
+                Button("Usar o login novo") { model.accounts.confirmIdentity(ref) }.buttonStyle(WSButtonStyle())
+            }
+        }
     }
 }
 

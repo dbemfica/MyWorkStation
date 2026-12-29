@@ -21,11 +21,8 @@ extension AppModel {
         guard !uiTesting else { return }
         // O login pode ter mudado no Terminal enquanto o app estava em segundo plano.
         accountWatch = Task { [weak self] in
-            for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification).map({ _ in }) {
-                await self?.accounts.recheck()
-                // Alternar entre apps não pode abrir uma CLI por vez: o que chegou neste intervalo vira uma leitura só.
-                try? await Task.sleep(for: .seconds(10))
-            }
+            let activations = NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification).map { _ in }
+            await self?.accounts.recheck(on: activations) { try? await Task.sleep(for: .seconds(10)) }
         }
     }
 
@@ -90,7 +87,13 @@ extension AppModel {
     func removeAccount(_ ref: AgentAccountRef) async {
         let name = accounts.name(of: ref)
         await accounts.remove(ref)
+        await refreshTools()
         showToast("Conta “\(name)” removida do app. O login na CLI e a pasta continuam como estavam.")
+    }
+
+    func relinkAccount(_ ref: AgentAccountRef) async {
+        await accounts.relink(ref)
+        await refreshTools()
     }
 
     /// Conversas presas a uma conta, para o aviso antes de remover.
@@ -225,4 +228,33 @@ struct ModelPickerCatalog {
             return catalog.filter { $0.providerID == id && ($0.accountID ?? .main) == account }
         }
     }
+}
+
+/// Escolhas abertas no seletor: a linha marcada, a conta que a conversa não pode usar e a que vale para a lista.
+struct ModelPickerState {
+    var query = ""
+    var filter = ModelPickerCatalog.Filter.favorites
+    /// Conta da linha escolhida; `nil` é a que a conversa usaria.
+    var chosen: AgentAccountRef?
+    /// Conta que a conversa usaria com o agente.
+    var account: (ConnectorID) -> AccountID
+    var canSelect: (AgentAccountRef) -> Bool
+
+    /// A busca procura em todos os agentes, não só no que está aberto.
+    private var isSearching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// Conta aberta na lista, quando um agente está escolhido.
+    var openAccount: AgentAccountRef? {
+        guard case .agent(let id) = filter else { return nil }
+        return AgentAccountRef(id, chosen?.accountID ?? account(id))
+    }
+
+    /// Linha marcada na coluna de agentes.
+    var selectedRow: AgentAccountRef? { isSearching ? nil : openAccount }
+
+    /// Conta que a conversa não pode usar: a lista dá lugar à oferta de uma conversa nova.
+    var blockedAccount: AgentAccountRef? { isSearching ? nil : (openAccount ?? chosen).flatMap { canSelect($0) ? nil : $0 } }
+
+    /// Conta escolhida que vale para os modelos: uma que a conversa não pode usar dá lugar à da conversa.
+    var modelAccount: AgentAccountRef? { chosen.flatMap { canSelect($0) ? $0 : nil } }
 }

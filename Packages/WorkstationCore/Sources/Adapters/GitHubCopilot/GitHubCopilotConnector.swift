@@ -27,6 +27,7 @@ public actor GitHubCopilotConnector: WorkstationConnector, AgentRuntimePort, Age
     private let openTerminal: @Sendable ([String]) -> Void
     private var manualPath: String?
     private var cachedModels: [ModelDescriptor]?
+    private var toolVersion: String?
 
     private static let permissions = ACPPermissions(
         category: "permissions", values: [.supervised: "off", .auto: "auto", .fullAccess: "on"])
@@ -124,6 +125,7 @@ public actor GitHubCopilotConnector: WorkstationConnector, AgentRuntimePort, Age
         do {
             let login = try await login(path)
             let version = try await probe(path)
+            toolVersion = version
             return .ready(ConnectionDetails(account: login, identity: login, toolPath: path, toolVersion: version))
         } catch is LoginRequired {
             return .loginRequired
@@ -131,6 +133,18 @@ public actor GitHubCopilotConnector: WorkstationConnector, AgentRuntimePort, Age
             return .loginRequired
         } catch {
             return .error(runtime.normalize(error))
+        }
+    }
+
+    /// Sem abrir a sessão que lista os modelos, porque é lido antes de cada turno.
+    public func loginState() async -> ConnectionState {
+        guard let path = await locate() else { return .toolMissing(tool: "copilot") }
+        do {
+            // Uma leitura que falhou sai sem identidade, e quem confere não a toma por confirmação.
+            let login = try await login(path)
+            return .ready(ConnectionDetails(account: login, identity: login, toolPath: path, toolVersion: toolVersion))
+        } catch {
+            return .loginRequired
         }
     }
 
