@@ -60,4 +60,20 @@ struct EntranceTests {
             == [3, 4].map { PlanEntrance.stepKey(plan(5, "a"), $0) })
         #expect(PlanEntrance.keys(plan(2, "b")).allSatisfy { memory.shouldEnter($0, reduceMotion: false) })
     }
+
+    @Test("cartões já abertos contam como antigos na abertura da conversa")
+    func openCardsAreSeeded() async throws {
+        let model = await TestModel.make()
+        let run = RunID("r")
+        var session = AgentSession(title: "S", project: "P", selection: AgentSelection(providerID: ConnectorID("fake"), modelID: "m"),
+                                   status: .running)
+        session.activeRunID = run
+        session.plan = AgentPlan(steps: [.init(text: "Etapa", status: .pending)], runID: run)
+        model.sessions.restore(sessions: [session], selected: session.id, favorites: [])
+        // Ao restaurar, um turno em andamento volta pausado; o plano continua visível se for do último turno.
+        model.sessions.mutate(session.id) { $0.activeRunID = run; $0.status = .running; $0.plan = session.plan }
+        let projection = try #require(model.sessions.projection(session.id))
+        let plan = try #require(projection.thread.plan)
+        #expect(ThreadEntrance.openCards(projection) == PlanEntrance.keys(plan))
+    }
 }

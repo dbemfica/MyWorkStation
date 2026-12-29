@@ -35,11 +35,12 @@ struct ConversationTurnView: View {
     var body: some View {
         let _ = BodyCounter.hit("ConversationTurnView")
         VStack(alignment: .leading, spacing: Size.conversationGap) {
-            header
+            header.entrance(key: turn.id)
             ForEach(turn.segments) { segment in
                 if let message = segment.message { LiveMessageView(id: message.id, timeline: timeline, projection: projection) }
                 if !model.preferences.hideToolCalls, segment.hasActivity {
                     TurnSegmentActivityView(segment: segment, timeline: timeline, projection: projection)
+                        .entrance(key: segment.entranceKey)
                 }
             }
             ForEach(turn.generatedImages) { GeneratedImageView(item: $0, session: projection.id) }

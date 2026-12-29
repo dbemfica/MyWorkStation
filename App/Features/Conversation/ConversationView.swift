@@ -188,6 +188,22 @@ struct ConversationHeader: View {
     }
 }
 
+/// Chaves dos cartões no fim da conversa. As dos blocos vêm de `ConversationTurn.Block.entranceKeys`.
+@MainActor
+enum ThreadEntrance {
+    static let refinement = "refinement"
+    static func approval(_ approval: ApprovalRequest) -> String { "approval-\(approval.id)" }
+    static func question(_ question: QuestionRequest) -> String { "question-\(question.id)" }
+    static func decision(_ message: UUID) -> String { "decision-\(message)" }
+
+    /// Cartões já abertos: aparecem direto ao abrir a conversa.
+    static func openCards(_ projection: SessionProjection) -> [String] {
+        let thread = projection.thread
+        return (thread.plan.map(PlanEntrance.keys) ?? []) + thread.approvals.map(approval) + thread.questions.map(question)
+            + (thread.planDecision.map { [decision($0)] } ?? []) + (projection.info.isRefining ? [refinement] : [])
+    }
+}
+
 private struct ScrollMetrics: Equatable {
     var distanceFromBottom: CGFloat
     var contentHeight: CGFloat
@@ -233,7 +249,7 @@ struct ThreadView: View {
     private func history(_ timeline: SessionTimeline) -> some View {
         let thread = projection.thread
         fades.seed(timeline.openingMessages)
-        entrances.seed { timeline.openingKeys.union(thread.plan.map(PlanEntrance.keys) ?? []) }
+        entrances.seed { timeline.openingKeys.union(ThreadEntrance.openCards(projection)) }
         return ScrollView {
             // A linha de ações, com 28 pt no pé de cada mensagem, completa os 40 pt entre pergunta e resposta.
             LazyVStack(alignment: .leading, spacing: Size.conversationGap) {
@@ -248,16 +264,19 @@ struct ThreadView: View {
                         }
                     }
                 }
-                if let plan = thread.plan { PlanCard(plan: plan, projection: projection) }
+                if let plan = thread.plan { PlanCard(plan: plan, projection: projection).entrance(key: PlanEntrance.cardKey(plan)) }
                 ForEach(thread.approvals) { approval in
                     ApprovalCard(sessionID: projection.id, approval: approval,
                                  subagentName: thread.subagentName(for: approval.subagentID))
+                        .entrance(key: ThreadEntrance.approval(approval))
                 }
-                ForEach(thread.questions) { QuestionCard(sessionID: projection.id, request: $0) }
+                ForEach(thread.questions) { question in
+                    QuestionCard(sessionID: projection.id, request: question).entrance(key: ThreadEntrance.question(question))
+                }
                 if projection.info.isRefining {
-                    RefinementCardView(projection: projection)
-                } else if thread.planDecision != nil {
-                    PlanDecisionCard(projection: projection)
+                    RefinementCardView(projection: projection).entrance(key: ThreadEntrance.refinement)
+                } else if let decision = thread.planDecision {
+                    PlanDecisionCard(projection: projection).entrance(key: ThreadEntrance.decision(decision))
                 }
                 Color.clear.frame(height: 1)
                     .onGeometryChange(for: Bool.self) { geometry in
@@ -417,18 +436,24 @@ private struct ConversationBlockView: View {
     var body: some View {
         switch node.block {
         case .message(let message):
-            LiveMessageView(id: message.id, timeline: timeline, projection: projection)
+            // Só a mensagem da pessoa tem chave: a resposta do agente já surge por blocos.
+            if let key = node.block.entranceKeys.first {
+                LiveMessageView(id: message.id, timeline: timeline, projection: projection).entrance(key: key)
+            } else {
+                LiveMessageView(id: message.id, timeline: timeline, projection: projection)
+            }
         case .turn(let turn):
             ConversationTurnView(turn: turn, timeline: timeline, projection: projection)
         case .segment(let segment):
-            TurnSegmentActivityView(segment: segment, timeline: timeline, projection: projection)
+            TurnSegmentActivityView(segment: segment, timeline: timeline, projection: projection).entrance(key: segment.entranceKey)
         case .turnFiles(let turn):
             TurnFilesView(turn: turn, projection: projection)
         case .activities(_, let items):
             if let command = node.block.userCommand {
-                UserCommandCard(item: command, timeline: timeline, projection: projection)
+                UserCommandCard(item: command, timeline: timeline, projection: projection).entrance(key: node.id)
             } else {
                 ActivityGroupsView(items: items, subagentName: { projection.thread.subagentName(for: $0) }, timeline: timeline)
+                    .entrance(key: node.id)
             }
         }
     }
