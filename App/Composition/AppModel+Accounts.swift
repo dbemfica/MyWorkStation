@@ -202,14 +202,17 @@ struct ModelPickerCatalog {
 
     /// Na busca e nos favoritos, cada agente entra só com a conta que a conversa usaria. O mesmo modelo não se repete.
     func models(query: String, filter: Filter, selectedAccount: AccountID?, selectedProvider: ConnectorID? = nil) -> [ModelDescriptor] {
+        var resolved: [ConnectorID: AccountID] = [:]
         func belongs(_ model: ModelDescriptor) -> Bool {
             let provider = model.providerID
+            if let known = resolved[provider] { return (model.accountID ?? .main) == known }
             let selected: Bool
             switch filter {
             case .agent(let id): selected = id == provider
             case .favorites: selected = selectedProvider == provider
             }
             let preferred = (selected ? selectedAccount : nil) ?? account(provider)
+            resolved[provider] = preferred
             return (model.accountID ?? .main) == preferred
         }
         if !query.trimmingCharacters(in: .whitespaces).isEmpty { return ModelSearch.filter(catalog.filter(belongs), query: query) }
