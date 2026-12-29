@@ -29,6 +29,7 @@ Alternar entre cinco terminais, abas do navegador, clientes de Git e quadros de 
 
 - **Um lugar para todos os seus agentes:** abra sessões paralelas com os principais agentes de código do mercado, sem trocar de janela nem perder o contexto.
 - **Zero duplicação de login:** reaproveite as CLIs oficiais já instaladas no seu Mac e a autenticação de cada uma. Todas as integrações são opcionais.
+- **Várias contas do mesmo agente:** use, por exemplo, a conta pessoal e a da empresa no mesmo app, cada uma com login, cota e consumo separados. A conversa fica presa à conta em que começou e nunca muda de conta sozinha. [Veja como funciona](#multiplas-contas).
 - **Do card ao código sem atrito:** puxe uma issue do GitHub ou um card do Azure Boards pelo menu `#`, refine os requisitos com o agente em modo de planejamento e só implemente depois da sua aprovação.
 - **Git nativo e editável:** inspecione o grafo de commits, edite diffs hunk a hunk, resolva conflitos de merge em painéis e gerencie worktrees e stashes sem sair do app.
 - **Controle real de uso e custos:** acompanhe cota, consumo, tokens, cache e custo estimado por dia, modelo e sessão com `⌘U`.
@@ -58,6 +59,31 @@ Alternar entre cinco terminais, abas do navegador, clientes de Git e quadros de 
 - Seção **Trabalhando** na barra lateral para acompanhar sessões em execução e tarefas em segundo plano sem perder o foco no que aguarda sua decisão.
 - Cartões claros de aprovação e perguntas interativas antes que o agente faça alterações críticas.
 
+<a id="multiplas-contas"></a>
+
+### 👥 Várias contas do mesmo agente
+Em **Configurações → Conectores**, clique em **Adicionar conta** para ter mais de uma conta no Claude Code, Codex, GitHub Copilot ou OpenCode. O login que já existe no Mac vira a conta **Principal**. O Google Antigravity aceita uma só, porque a CLI não separa os logins.
+
+**Como a conta é escolhida**
+
+| Situação | Conta usada |
+| --- | --- |
+| Conversa nova | A escolhida no seletor de modelos. Ao selecionar um agente, o app sugere a conta **Padrão** dele, definida em **Configurações → Conectores**, ou a **Principal** se nenhuma foi definida. |
+| Conversa com turnos | A mesma do primeiro turno com aquele agente. Para usar outra, o app abre uma conversa nova, sem o histórico. |
+| Execução em paralelo | A que a conversa já usa em cada agente. Para um agente novo, a padrão dele. |
+| Conta desconectada, removida ou com o login trocado | Nenhuma. O envio é bloqueado, o texto é preservado e o app pede a sua ação. |
+
+**Para quem desenvolve**
+
+- `AgentAccountRef` identifica a conta pelo par agente e conta. Só o `ConnectorID` não basta.
+- `AgentAccountBook` guarda o cadastro e a conta padrão de cada agente. `AgentAccountsController` resolve o conector, o estado e o bloqueio de cada conta.
+- `SessionsController.preferredAccount(for:in:)` escolhe a conta sugerida, e `canSelect(_:_:)` impede mover uma conversa com turnos para outra conta do mesmo agente.
+- `verifyLogin(_:)` confere o login antes de cada turno, nos agentes que informam a identidade.
+- `AgentProfile` define as variáveis de ambiente que isolam a pasta de cada conta adicional, como `CLAUDE_CONFIG_DIR` e `CODEX_HOME`. A conta principal usa o perfil padrão da CLI, sem alterações.
+- `AgentSwitchRuleTests` e `TurnLoginCheckTests` travam essas regras.
+
+Veja o isolamento de cada CLI e os limites em [docs/contas-de-agentes.md](docs/contas-de-agentes.md).
+
 ### 📋 Dashboard unificado
 - Visão centralizada do seu plano de trabalho, **Aguardando minha revisão** e **Entregas da semana anterior**.
 - Suporta tags dos cards do Azure Boards, métricas clicáveis e atualização inteligente (o plano vale 15 minutos e o histórico da semana anterior vale 24 horas).
@@ -81,6 +107,7 @@ Veja todos os detalhes e limites em [docs/refinamento-de-requisitos.md](docs/ref
 ### 📥 Entrada (Inbox) e Uso (`⌘U`)
 - Centralize menções, notificações e revisões pendentes de GitHub, Azure DevOps e Microsoft Teams.
 - Acompanhe o consumo de tokens, cache e custo estimado por dia, modelo e sessão em um painel dedicado.
+- Com várias contas, veja a cota e o consumo de cada uma em separado.
 
 ---
 
@@ -88,7 +115,7 @@ Veja todos os detalhes e limites em [docs/refinamento-de-requisitos.md](docs/ref
 
 ## Integrações e conectores
 
-Todas as integrações são **opcionais** e independentes:
+Todas as integrações são **opcionais** e independentes. Claude Code, Codex, GitHub Copilot e OpenCode aceitam [várias contas](#multiplas-contas):
 
 | Tipo | Conector | Como conecta |
 | --- | --- | --- |
@@ -137,6 +164,7 @@ O My Workstation foi desenhado para uso em repositório público e ambientes exi
 
 - **Credenciais exclusivamente no Keychain do macOS:** tokens e PATs gerenciados pelo app (como o do Azure DevOps) nunca vão para preferências, estado salvo, logs ou arquivos locais.
 - **Login compartilhado preservado:** nas integrações via CLI, o app não copia nem persiste suas credenciais. Desconectar encerra apenas a integração local.
+- **Contas isoladas:** cada conta adicional de um agente usa uma pasta de perfil própria, e a CLI administra o login. Se uma conta fica indisponível, nada é enviado por outra.
 - **Rede e processos isolados:** requisições autenticadas validam o destino permitido, usam HTTPS sem cookies nem cache em disco e processos filhos passam por sanitização de ambiente.
 - **Atualizações assinadas:** o `appcast.xml` e o DMG são verificados com assinatura Sparkle antes da extração.
 
