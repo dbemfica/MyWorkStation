@@ -15,6 +15,7 @@ public final class RepositoryWorkController {
 
     public private(set) var issues: [RepositoryIssue] = []
     public private(set) var isTruncated = false
+    public private(set) var issueTypes: [String] = []
     public private(set) var labels: [IssueLabel] = []
     public private(set) var pullRequests: [RepositoryPullRequest] = []
     public private(set) var hasIssueLinks = true
@@ -91,6 +92,7 @@ public final class RepositoryWorkController {
         issues = []
         isTruncated = false
         labels = []
+        issueTypes = []
         pullRequests = []
         hasIssueLinks = true
         hasLoaded = false
@@ -123,7 +125,7 @@ public final class RepositoryWorkController {
         if repository == nil { repository = repositories.first?.scope }
         guard let repository else { return }
 
-        async let issueResult = Self.result { try await work.listIssues(repository: repository) }
+        async let issueResult = Self.result { try await work.listIssuesWithHistory(repository: repository) }
         async let pullResult = Self.result { try await work.listRepositoryPullRequests(repository: repository) }
         async let labelResult = Self.result { try await work.listLabels(repository: repository) }
         let (newIssues, newPulls, newLabels) = await (issueResult, pullResult, labelResult)
@@ -131,6 +133,8 @@ public final class RepositoryWorkController {
         switch newIssues {
         case .success(let listing):
             if issues != listing.issues { issues = listing.issues }
+            issueTypes = Set(listing.issueTypes + listing.issues.compactMap(\.issueType))
+                .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
             isTruncated = listing.isTruncated
             issuesError = nil
         case .failure(let error): issuesError = describe(error)

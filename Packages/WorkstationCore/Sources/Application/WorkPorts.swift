@@ -173,9 +173,11 @@ public struct IssueListing: Sendable, Hashable {
     public var issues: [RepositoryIssue]
     /// Há mais issues abertas do que as lidas.
     public var isTruncated: Bool
-    public init(issues: [RepositoryIssue], isTruncated: Bool = false) {
+    public var issueTypes: [String]
+    public init(issues: [RepositoryIssue], isTruncated: Bool = false, issueTypes: [String] = []) {
         self.issues = issues
         self.isTruncated = isTruncated
+        self.issueTypes = issueTypes
     }
 }
 
@@ -193,6 +195,7 @@ public struct PullRequestListing: Sendable, Hashable {
 /// Issues e pull requests de um repositório inteiro, com detalhe e diff.
 public protocol RepositoryWorkPort: Sendable {
     func listIssues(repository: String) async throws -> IssueListing
+    func listIssuesWithHistory(repository: String) async throws -> IssueListing
     func issue(repository: String, number: Int) async throws -> RepositoryIssue
     func listLabels(repository: String) async throws -> [IssueLabel]
     /// Devolve o número da issue criada.
@@ -203,6 +206,12 @@ public protocol RepositoryWorkPort: Sendable {
     func listRepositoryPullRequests(repository: String) async throws -> PullRequestListing
     func pullRequestDetail(repository: String, number: Int) async throws -> PullRequestDetail
     func pullRequestDiff(repository: String, number: Int) async throws -> String
+}
+
+public extension RepositoryWorkPort {
+    func listIssuesWithHistory(repository: String) async throws -> IssueListing {
+        try await listIssues(repository: repository)
+    }
 }
 
 /// Leitura leve de issues, pull requests e cards para citar numa mensagem.

@@ -26,9 +26,12 @@ public struct RepositoryIssue: Identifiable, Hashable, Sendable {
     public var url: URL?
     public var createdAt: Date?
     public var updatedAt: Date?
+    public var closedAt: Date?
+    public var issueType: String?
 
     public init(number: Int, title: String, repository: String, isOpen: Bool, body: String? = nil, author: String? = nil,
-                assignees: [String] = [], labels: [IssueLabel] = [], url: URL? = nil, createdAt: Date? = nil, updatedAt: Date? = nil) {
+                assignees: [String] = [], labels: [IssueLabel] = [], url: URL? = nil, createdAt: Date? = nil, updatedAt: Date? = nil,
+                closedAt: Date? = nil, issueType: String? = nil) {
         self.number = number
         self.title = title
         self.repository = repository
@@ -40,6 +43,8 @@ public struct RepositoryIssue: Identifiable, Hashable, Sendable {
         self.url = url
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.closedAt = closedAt
+        self.issueType = issueType
     }
 
     /// A mesma issue no formato usado pelas operações comuns a todos os provedores.

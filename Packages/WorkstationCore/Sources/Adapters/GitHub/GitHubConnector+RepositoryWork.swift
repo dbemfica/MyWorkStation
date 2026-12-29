@@ -10,10 +10,31 @@ extension GitHubConnector: RepositoryWorkPort {
     // MARK: Issues
 
     public func listIssues(repository: String) async throws -> IssueListing {
+        try await listIssues(repository: repository, fields: Self.issueFields)
+    }
+
+    public func listIssuesWithHistory(repository: String) async throws -> IssueListing {
+        try Self.checkScope(repository)
+        let owner = repository.split(separator: "/")[0]
+        async let catalog = try? ghJSON(["api", "orgs/\(owner)/issue-types"], scope: repository)
+        var listing: IssueListing
+        let fields = Self.issueFields + ",closedAt"
+        do {
+            listing = try await listIssues(repository: repository, fields: fields + ",issueType")
+        } catch WorkError.failed(let error) where error.message.localizedCaseInsensitiveContains("unknown json field") {
+            listing = try await listIssues(repository: repository, fields: fields)
+        }
+        listing.issueTypes = (await catalog)?.array?.compactMap { type in
+            type["is_enabled"]?.bool == false ? nil : type["name"]?.string
+        } ?? []
+        return listing
+    }
+
+    private func listIssues(repository: String, fields: String) async throws -> IssueListing {
         try Self.checkScope(repository)
         func list(_ state: String, _ limit: Int) async throws -> [RepositoryIssue] {
             let json = try await ghJSON(["issue", "list", "-R", repository, "--state", state, "--limit", String(limit),
-                                         "--json", Self.issueFields], scope: repository)
+                                         "--json", fields], scope: repository)
             return (json.array ?? []).compactMap { Self.issue($0, repository: repository) }
         }
         // Uma a mais que o limite, para saber se a lista ficou incompleta.
@@ -113,7 +134,8 @@ extension GitHubConnector: RepositoryWorkPort {
                                author: json["author"]?["login"]?.string,
                                assignees: (json["assignees"]?.array ?? []).compactMap { $0["login"]?.string },
                                labels: json["labels"].map(labels) ?? [], url: json["url"]?.string.flatMap(URL.init(string:)),
-                               createdAt: date(json["createdAt"]), updatedAt: date(json["updatedAt"]))
+                               createdAt: date(json["createdAt"]), updatedAt: date(json["updatedAt"]),
+                               closedAt: date(json["closedAt"]), issueType: json["issueType"]?["name"]?.string)
     }
 
     private static func labels(_ json: JSONValue) -> [IssueLabel] {

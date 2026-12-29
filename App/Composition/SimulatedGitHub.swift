@@ -1,5 +1,6 @@
 import Foundation
 import Adapters
+import Domain
 
 /// `gh` simulado, usado somente com `-uiTesting`: responde aos comandos da área do GitHub com dados fictícios em
 /// memória. Nenhum processo é iniciado e nenhuma conta é consultada.
@@ -13,20 +14,23 @@ final class SimulatedGitHubCLI: CommandRunning, @unchecked Sendable {
         var body: String
         var labels: [String]
         var isOpen = true
+        var kind = "Task"
+        var closedAt: Date? = nil
         var updated = "2026-12-01T10:00:00Z"
 
         var json: [String: Any] {
             ["number": number, "title": title, "body": body, "state": isOpen ? "OPEN" : "CLOSED",
              "author": ["login": "pessoa-simulada"], "assignees": [["login": "pessoa-simulada"]],
              "labels": labels.map { ["name": $0, "color": "888888"] }, "createdAt": "2026-11-20T10:00:00Z", "updatedAt": updated,
-             "url": "https://github.com/exemplo/simulado/issues/\(number)"]
+             "url": "https://github.com/exemplo/simulado/issues/\(number)",
+             "issueType": ["name": kind], "closedAt": closedAt?.ISO8601Format() as Any? ?? NSNull()]
         }
     }
 
     private let lock = NSLock()
     private var issues = [
         Issue(number: 101, title: "Exportar logs em JSON", body: "Permitir `--format json`.", labels: ["cli"]),
-        Issue(number: 102, title: "Renovar token expirado", body: "O refresh deve ocorrer **uma vez**.", labels: ["bug"]),
+        Issue(number: 102, title: "Renovar token expirado", body: "O refresh deve ocorrer **uma vez**.", labels: ["bug"], kind: "Bug"),
         Issue(number: 100, title: "Cache no CI", body: "", labels: [], isOpen: false),
     ]
     private var _failure: String?
@@ -116,6 +120,8 @@ final class SimulatedGitHubCLI: CommandRunning, @unchecked Sendable {
         case "--version": return text("gh version 2.92.0 (2026-04-28)")
         case "auth status":
             return json(["hosts": ["github.com": [["state": "success", "active": true, "login": "pessoa-simulada"]]]])
+        case "api orgs/exemplo/issue-types":
+            return json(["Bug", "Feature", "Task"].map { ["name": $0, "is_enabled": true] as [String: Any] })
         case "repo list":
             return json(["exemplo/simulado", "exemplo/outro"].map { ["nameWithOwner": $0, "name": $0.split(separator: "/")[1], "isPrivate": false] as [String: Any] })
         case "repo view": return json(["isPrivate": false])
@@ -123,7 +129,17 @@ final class SimulatedGitHubCLI: CommandRunning, @unchecked Sendable {
         case "issue list":
             guard value("-R", args) == Self.repository else { return json([Any]()) }
             let open = value("--state", args) == "open"
-            return json(issues.filter { $0.isOpen == open }.map(\.json))
+            var matching = issues.filter { $0.isOpen == open }
+            if !open, ProcessInfo.processInfo.environment["MW_GITHUB_PRINTS"] != nil {
+                let week = DashboardWeek.containing(.now, timeZone: .current)
+                matching += [
+                    Issue(number: 103, title: "Melhorar a busca", body: "", labels: [], isOpen: false,
+                          kind: "Feature", closedAt: week.start),
+                    Issue(number: 104, title: "Revisar documentação", body: "", labels: [], isOpen: false,
+                          closedAt: week.previous(timeZone: .current).start),
+                ]
+            }
+            return json(matching.map(\.json))
         case "issue view":
             guard let index else { return CommandResult(exitCode: 1, stdout: "", stderr: "HTTP 404") }
             return json(issues[index].json.merging(["comments": [[String: Any]]()]) { $1 })
