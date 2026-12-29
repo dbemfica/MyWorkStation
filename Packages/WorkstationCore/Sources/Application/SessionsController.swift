@@ -160,9 +160,17 @@ public final class SessionsController {
         guard let p = projection(id) else { return false }
         return (p.hasDraft || !p.info.draftAttachments.isEmpty)
             && !p.info.status.isActive && p.info.status != .paused && !p.isRunning
-            && accounts?.block(p.info.selection.account) == nil
+            && (accounts?.block(p.info.selection.account) == nil || isLocalCommand(p))
             // O card ainda não chegou ao agente: a mensagem sairia sem ele.
             && !(p.info.isRefining && p.info.refinement?.hasStarted == false)
+    }
+
+    private func isLocalCommand(_ projection: SessionProjection) -> Bool {
+        guard projection.draftIsCommand else { return false }
+        switch SlashCommand.parse(projection.draft.trimmingCharacters(in: .whitespacesAndNewlines)) {
+        case .model, .context, .clear, .goal(.show): return true
+        default: return false
+        }
     }
 
     // MARK: Projetos
