@@ -76,6 +76,8 @@ public struct Message: Hashable, Sendable, Codable, Identifiable {
     public var providerCheckpoint: String?
     /// Imagens e textos colados enviados com a mensagem (`attachmentList`).
     public var attachments: [Attachment]?
+    /// Aviso escrito pelo app: a tela mostra no idioma da interface. `text` guarda o texto fonte.
+    public private(set) var notice: AppText?
 
     public enum Marker: String, Sendable, Codable {
         /// `/clear`: a partir daqui o provedor começa uma sessão nova.
@@ -94,6 +96,12 @@ public struct Message: Hashable, Sendable, Codable, Identifiable {
         self.selection = selection
         self.contextSnapshot = contextSnapshot
         self.runID = runID
+    }
+
+    /// Aviso do app na conversa.
+    public init(notice: AppText, createdAt: Date = Date(), marker: Marker? = nil) {
+        self.init(role: .system, text: notice.source, createdAt: createdAt, marker: marker)
+        self.notice = notice
     }
 }
 
