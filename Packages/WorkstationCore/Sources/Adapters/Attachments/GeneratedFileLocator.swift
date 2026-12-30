@@ -14,7 +14,9 @@ public struct GeneratedFileLocator: GeneratedFileLocating {
             guard found.count < GeneratedFiles.limit,
                   let file = Self.file(path, bases: bases, changedSince: changedSince),
                   seen.insert(file.path).inserted else { return }
-            found.append(file)
+            // Lido aqui, fora da thread principal, para a conversa reservar o espaço antes de a imagem chegar.
+            let size = file.isImage ? ImageThumbnail.pixelSize(of: .file(path: file.path, byteCount: file.byteCount)) : nil
+            found.append(GeneratedFile(path: file.path, byteCount: file.byteCount, pixelSize: size))
         }
         for path in search.changed { add(path, bases: [root, folder], changedSince: nil) }
         if let start = search.startedAt {

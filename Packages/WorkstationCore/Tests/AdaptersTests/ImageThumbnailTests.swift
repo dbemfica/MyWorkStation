@@ -1,4 +1,5 @@
 import CoreGraphics
+import Domain
 import Foundation
 import ImageIO
 import Testing
@@ -41,5 +42,13 @@ struct ImageThumbnailTests {
         let data = try png(3024, 1964)
         let clock = ContinuousClock()
         print("MEDIDA importar 3024x1964:", try clock.measure { _ = try ImageAttachmentStore(folder: folder).importImageData(data, name: "x") })
+    }
+
+    @Test("lê as dimensões do cabeçalho, já na orientação certa")
+    func readsPixelSize() throws {
+        #expect(ImageThumbnail.pixelSize(of: .data(try png(80, 40))) == PixelSize(width: 80, height: 40))
+        #expect(ImageThumbnail.pixelSize(of: .data(try png(80, 40, orientation: 6))) == PixelSize(width: 40, height: 80))
+        #expect(ImageThumbnail.pixelSize(of: .data(Data("x".utf8))) == nil)
+        #expect(ImageThumbnail.pixelSize(of: .file(path: "/sintetico/nao-existe.png", byteCount: 1)) == nil)
     }
 }

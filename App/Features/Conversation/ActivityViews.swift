@@ -427,7 +427,7 @@ struct ActivityRow: View {
                     // A imagem gerada já aparece na conversa, fora das ações.
                     if item.kind != .imageGeneration, let data = item.previewImage {
                         if let size = ThumbnailStore.shared.size(of: data) {
-                            PreviewImage(data: data, size: size, box: CGSize(width: 360, height: 240))
+                            PreviewImage(source: .data(data), size: size, box: CGSize(width: 360, height: 240))
                                 .accessibilityLabel("Imagem gerada pela ferramenta")
                                 .imageActions(openLabel: "Abrir imagem da ferramenta", open: {
                                     model.imagePreview = ImagePreview(title: item.title, source: .local(.data(data)))
