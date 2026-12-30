@@ -17,6 +17,8 @@ struct LaunchOptions {
     var simulatedAzure = false
     /// Agentes sintéticos dos testes, além do simulado.
     var agents: [any WorkstationConnector] = []
+    /// Idiomas e região simulados. Sem eles, testes e armazenamento simulado usam português do Brasil.
+    var system: SystemLanguage?
 
     static func current() -> LaunchOptions {
         let args = ProcessInfo.processInfo.arguments
@@ -43,6 +45,8 @@ final class AppModel {
     let composition: AppComposition
     var git: GitController { composition.git }
     var preferences: Preferences
+    /// Idioma em uso na interface.
+    let language: InterfaceLocalizer
     var pendingParallel: ParallelConfirmation?
     var toast: String?
     private(set) var toastTone = Tone.good
@@ -150,6 +154,9 @@ final class AppModel {
         var prefs = restored?.preferences ?? Preferences()
         if options.simulated { prefs.showSimulatedConnectors = true }
         self.preferences = prefs
+        let isTest = options.uiTesting || options.store != nil
+        self.language = InterfaceLocalizer(choice: prefs.interfaceLanguage,
+                                           system: options.system ?? (isTest ? SimulatedSystemLanguage() : SystemLanguage()))
         self.recoveryWarning = warning
 
         let composition = AppComposition(preferences: prefs, uiTesting: options.uiTesting, git: options.git, simulatedAzure: options.simulatedAzure,

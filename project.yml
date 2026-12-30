@@ -13,6 +13,10 @@ settings:
     CODE_SIGN_IDENTITY: "-"
     DEVELOPMENT_TEAM: ""
     ENABLE_HARDENED_RUNTIME: NO
+    # Cada chave do catálogo vira um símbolo: usar uma chave que não existe não compila.
+    STRING_CATALOG_GENERATE_SYMBOLS: YES
+    # As chaves são escritas à mão, nunca extraídas dos literais do código.
+    SWIFT_EMIT_LOC_STRINGS: NO
 packages:
   WorkstationCore:
     path: Packages/WorkstationCore

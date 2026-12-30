@@ -1,0 +1,32 @@
+{
+  "sourceLanguage" : "pt-BR",
+  "strings" : {
+    "session.new" : {
+      "comment" : "Botão e título para criar uma sessão",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "New session" } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Nova sessão" } }
+      }
+    },
+    "probe.missing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Só em português" } }
+      }
+    },
+    "probe.count" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "variations" : { "plural" : {
+          "one" : { "stringUnit" : { "state" : "translated", "value" : "%(count)lld item in %(name)@" } },
+          "other" : { "stringUnit" : { "state" : "translated", "value" : "%(count)lld items in %(name)@" } } } } },
+        "pt-BR" : { "variations" : { "plural" : {
+          "zero" : { "stringUnit" : { "state" : "translated", "value" : "%(count)lld itens em %(name)@" } },
+          "one" : { "stringUnit" : { "state" : "translated", "value" : "%(count)lld item em %(name)@" } },
+          "other" : { "stringUnit" : { "state" : "translated", "value" : "%(count)lld itens em %(name)@" } } } } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

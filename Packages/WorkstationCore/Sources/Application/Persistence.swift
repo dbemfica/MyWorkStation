@@ -41,6 +41,8 @@ public struct Preferences: Hashable, Sendable, Codable {
     public var selectedProjects: [String: String] = [:]
     /// Contas de cada agente e a padrão. Nome, identidade e pasta ficam só aqui.
     public var agentAccounts = AgentAccountBook()
+    /// Configurações → Aplicativo: idioma dos textos do app. Não afeta conversas, agentes nem ditado.
+    public var interfaceLanguage = InterfaceLanguage.system
 
     public init() {}
 
@@ -70,6 +72,8 @@ public struct Preferences: Hashable, Sendable, Codable {
         gitHubRepository = try c.decodeIfPresent(String.self, forKey: .gitHubRepository)
         selectedProjects = try c.decodeIfPresent([String: String].self, forKey: .selectedProjects) ?? [:]
         agentAccounts = try c.decodeIfPresent(AgentAccountBook.self, forKey: .agentAccounts) ?? AgentAccountBook()
+        // Um valor desconhecido não pode derrubar as outras preferências.
+        interfaceLanguage = (try? c.decodeIfPresent(InterfaceLanguage.self, forKey: .interfaceLanguage)) ?? .system
     }
 }
 
