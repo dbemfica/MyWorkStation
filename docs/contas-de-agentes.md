@@ -25,6 +25,8 @@ Em **Configurações → Conectores**, os agentes compatíveis aceitam mais de u
 
 - Agente desconectado, conta expirada, login trocado ou lista de modelos incompleta bloqueiam o envio. O rascunho e a fila esperam, e nada vai para outro agente.
 - O usuário troca de agente ao escolher um modelo dele no seletor. A troca fica registrada na conversa. A partir do primeiro turno, outra conta do mesmo agente exige uma conversa nova.
+- Cada agente mantém a própria sessão nativa, e a volta a ele leva só o que falta. Veja [troca-de-agente.md](troca-de-agente.md).
+- A mensagem na fila fica presa ao agente e à conta escolhidos quando ela foi escrita.
 - Paralelo e delegação usam outros agentes em sessões ligadas, sem mudar a conversa de origem.
 - Uma conversa que ainda não tem modelo, como a da primeira abertura do app, recebe o primeiro disponível.
 - **O login é conferido antes de cada turno e de cada texto auxiliar.** Se mudou no Terminal, nada é enviado, o texto volta ao rascunho ou à fila, e o app pede a confirmação. `TurnLoginCheckTests` trava isso.

@@ -217,7 +217,15 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Agent
         let client = try await ensureServer()
         guard await !stopped(execution) else { return continuation.finish() }
         let version = lock.withLock { resolved?.version.description }
-        let threadID = try await server.prepareThread(client, request: request, cliVersion: version)
+        let threadID: String
+        do {
+            threadID = try await server.prepareThread(client, request: request, cliVersion: version)
+        } catch {
+            if request.reportsDelivery, request.providerSessionRef ?? request.forkFromRef != nil, (error as? JSONRPCError)?.deniesSession == true {
+                continuation.yield(.delivery(.resumeRefused))
+            }
+            throw error
+        }
         guard await server.waitOwnTurn(threadID: threadID, continuation: continuation, execution: execution) else { return }
         guard await server.route(threadID: threadID, to: continuation, execution: execution) else { return continuation.finish() }
         await server.setRefusesEdits(request.refusesEdits, threadID: threadID)
@@ -233,6 +241,15 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Agent
             return
         case nil:
             break
+        }
+        var request = request
+        if request.reportsDelivery {
+            continuation.yield(.delivery(.sending))
+            if let history = request.history, try await server.inject(history, threadID: threadID) {
+                continuation.yield(.delivery(.historyInjected))
+                request.text = history.message
+            }
+            guard await !stopped(execution) else { return }
         }
         var params: [String: JSONValue] = [
             "threadId": .string(threadID),
@@ -251,7 +268,18 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Agent
             params["collaborationMode"] = CodexMapping.collaborationMode(mode, selection: request.selection)
         }
         guard await !stopped(execution) else { return }
-        let response = try await client.request("turn/start", .object(params))
+        if request.reportsDelivery { await server.expectReceipt(threadID: threadID) }
+        let response: JSONValue
+        do {
+            response = try await client.request("turn/start", .object(params))
+        } catch {
+            if let rpc = error as? JSONRPCError, rpc.isAnswer {
+                // A thread saiu da memória do servidor: o próximo turno a retoma do disco.
+                if rpc.deniesSession { await server.unload(threadID: threadID) }
+                if await server.stopExpectingReceipt(threadID: threadID) { continuation.yield(.delivery(.rejected)) }
+            }
+            throw error
+        }
         await server.noteMode(threadID: threadID, planning: request.isPlanning)
         await server.setPlanning(request.isPlanning, threadID: threadID)
         let turnID = response["turn"]?["id"]?.string
@@ -562,6 +590,10 @@ actor CodexServer {
     private var turnBaselines: [String: TokenUsage] = [:]
     /// Informações do runtime a enviar quando o turno da thread começar.
     private var pendingInfo: [String: RuntimeSessionInfo] = [:]
+    /// Threads com uma mensagem a caminho, que o servidor ainda não confirmou.
+    private var awaitingReceipt: Set<String> = []
+    /// Este processo não tem `thread/inject_items`.
+    private var lacksInjection = false
 
     func start(transport: any LineTransport) async throws -> JSONRPCClient {
         if let client, !(await client.isClosed) { return client }
@@ -571,6 +603,8 @@ actor CodexServer {
         self.client = client
         loadedThreads = []
         normalThreads = []
+        awaitingReceipt = []
+        lacksInjection = false
         listener = Task { [weak self] in
             for await message in messages { await self?.handle(message) }
             await self?.failAll(NormalizedError(code: "codex-closed", message: "O processo do Codex foi encerrado.",
@@ -596,6 +630,10 @@ actor CodexServer {
     }
 
     func prepareThread(_ client: JSONRPCClient, request: AgentTurnRequest, cliVersion: String? = nil) async throws -> String {
+        // Com o histórico calculado para uma thread, começar outra em silêncio perderia o que ela já sabia.
+        if request.reportsDelivery, let ref = request.providerSessionRef ?? request.forkFromRef, UUID(uuidString: ref) == nil {
+            throw JSONRPCError(code: -32600, message: "invalid session id")
+        }
         // Só retoma threads com identificador UUID válido; referências de outro runtime (ex.: "sim-…") iniciam uma thread nova.
         if let ref = request.providerSessionRef, UUID(uuidString: ref) != nil {
             if !loadedThreads.contains(ref) {
@@ -643,6 +681,31 @@ actor CodexServer {
         return id
     }
 
+    // MARK: Entrega
+
+    /// Grava o histórico na thread antes do pedido. Devolve `false` se o servidor recusou, e então ele segue no texto.
+    /// Sem resposta, não se sabe se entrou: o erro encerra o turno, sem repetir.
+    func inject(_ history: AgentHistory, threadID: String) async throws -> Bool {
+        guard !history.entries.isEmpty, !lacksInjection, let client else { return false }
+        do {
+            _ = try await client.request("thread/inject_items", ["threadId": .string(threadID), "items": .array(CodexMapping.items(history))])
+            return true
+        } catch let error as JSONRPCError where error.isAnswer {
+            if error.deniesMethod { lacksInjection = true }
+            return false
+        }
+    }
+
+    func expectReceipt(threadID: String) { awaitingReceipt.insert(threadID) }
+
+    /// Devolve `false` se a mensagem já tinha sido confirmada.
+    func stopExpectingReceipt(threadID: String) -> Bool { awaitingReceipt.remove(threadID) != nil }
+
+    /// O turno existe no servidor: a mensagem está na thread.
+    private func noteReceipt(threadID: String) {
+        if awaitingReceipt.remove(threadID) != nil { routes[threadID]?.yield(.delivery(.received)) }
+    }
+
     /// Modo a informar no turno; `nil` quando a thread já está no modo normal pedido.
     func collaborationMode(threadID: String, planning: Bool) -> String? {
         if planning { return "plan" }
@@ -677,6 +740,7 @@ actor CodexServer {
         closedThreads.remove(threadID)
         routes[threadID]?.finish()
         routes[threadID] = continuation
+        awaitingReceipt.remove(threadID)
         acceptedThreads.remove(threadID)
         turnBaselines[threadID] = threadTotals[threadID] ?? TokenUsage()
         return true
@@ -849,6 +913,7 @@ actor CodexServer {
     func accept(threadID: String, turnID: String) {
         turnThreads[turnID] = threadID
         if let session = executions.first(where: { $0.value.threadID == threadID })?.key { executions[session]?.turnID = turnID }
+        defer { noteReceipt(threadID: threadID) }
         guard !acceptedThreads.contains(threadID) else { return }
         acceptedThreads.insert(threadID)
         routes[threadID]?.yield(.accepted(runID: RunID(turnID), providerSessionRef: threadID))
@@ -975,6 +1040,7 @@ actor CodexServer {
             case "turn/completed":
                 let turn = params["turn"] ?? .null
                 if finishWait(threadID: threadID, interrupted: turn["status"]?.string == "interrupted") { return }
+                noteReceipt(threadID: threadID)
                 switch turn["status"]?.string {
                 case "interrupted": route.yield(.cancelled)
                 case "failed":
@@ -1066,6 +1132,21 @@ actor CodexServer {
 
 /// Tradução dos tipos do `codex app-server` (conferidos em `generate-ts` 0.179) para o domínio.
 enum CodexMapping {
+    /// Histórico de outro agente como mensagens da thread. Os registros de ações entram como texto do usuário, nunca
+    /// como chamadas de ferramenta: elas não aconteceram nesta thread.
+    static func items(_ history: AgentHistory) -> [JSONValue] {
+        func item(_ role: JSONValue, _ type: JSONValue, _ text: String) -> JSONValue {
+            ["type": "message", "role": role, "content": [["type": type, "text": .string(text)]]]
+        }
+        return [item("user", "input_text", history.note)] + history.entries.map { entry in
+            switch entry.role {
+            case .user: item("user", "input_text", entry.text)
+            case .agent: item("assistant", "output_text", entry.text)
+            case .record: item("user", "input_text", "Registro de ações do outro agente: " + entry.text)
+            }
+        }
+    }
+
     /// Pergunta de `request_user_input_async`: vem numa mensagem do agente, o turno segue e a resposta é uma
     /// mensagem do usuário. O texto da mensagem só repete as perguntas.
     static func asyncQuestion(_ item: JSONValue, runID: RunID?) -> QuestionRequest? {

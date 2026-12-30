@@ -33,6 +33,12 @@ extension AppModel {
         [agentShortName(ref.providerID), sessions.accountLabel(ref)].compactMap { $0 }.joined(separator: " · ")
     }
 
+    /// Agente de uma mensagem da fila presa a outro agente ou conta; `nil` quando ela vai para o selecionado.
+    func queuedAgentLabel(_ queued: QueuedMessage, in session: AgentSession) -> String? {
+        guard let account = queued.selection?.account, account != session.selection.account else { return nil }
+        return agentLabel(account)
+    }
+
     /// Autor de uma resposta: agente, conta e modelo com que ela foi feita.
     func authorLabel(_ selection: AgentSelection) -> String {
         let name = modelName(selection)

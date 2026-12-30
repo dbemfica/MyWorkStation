@@ -124,6 +124,7 @@ public struct PersistedState: Hashable, Sendable, Codable {
                 }
                 s.messages.append(Message(role: .system, text: "A execução foi interrompida quando o app fechou. Revise e envie novamente se necessário."))
             }
+            s.settleInterruptedDeliveries()
             s.refinement?.interrupt()
             s.closeUserCommands()
             // Sessões antigas podem ter guardado subagentes que nunca informaram o fim.

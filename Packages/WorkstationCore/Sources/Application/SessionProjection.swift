@@ -206,6 +206,12 @@ public final class SessionProjection: Identifiable {
         copy.promptHistory = []
         copy.usageRecords = []
         copy.contextUsage = nil
+        // O avanço das entregas não aparece em tela nenhuma: só a referência da sessão nativa selecionada.
+        copy.bindings = session.validBinding(session.selection.account).map {
+            [ProviderSessionBinding(account: $0.account, ref: $0.ref, workingDirectory: $0.workingDirectory)]
+        } ?? []
+        copy.handoffs = []
+        copy.contextGeneration = 0
         copy.refinement = session.refinement?.summary
         copy.updatedAt = session.createdAt
         return copy

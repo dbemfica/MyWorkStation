@@ -236,6 +236,9 @@ final class AppModel {
         sessions.onRemoved = { [weak self] removed in self?.releasePanels(of: removed) }
         composition.git.notify = { [weak self] in self?.showToast($0, tone: $1) }
         saver.onFailure = { [weak self] in self?.showToast("Não foi possível salvar os dados locais.") }
+        sessions.commitState = { [weak self] in await self?.saver.commit() ?? false }
+        sessions.historyRedactor = DiagnosticRedactor.redact
+        sessions.agentName = { [weak self] in self?.agentShortName($0) }
         panels.onChange = { [weak self] in
             guard let self else { return }
             self.preferences.sidePanels = self.panels.persisted

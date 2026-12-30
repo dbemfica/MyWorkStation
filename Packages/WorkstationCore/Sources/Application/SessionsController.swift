@@ -103,6 +103,15 @@ public final class SessionsController {
     @ObservationIgnored public var onNotice: ((SessionNotice) -> Void)?
     /// Quanto esperar o agente retomar depois que as tarefas em segundo plano acabam.
     @ObservationIgnored public var backgroundGrace: Duration = .seconds(10)
+    /// Grava o estado já. Um turno que leva histórico só sai depois disso; `nil` nos testes sem gravação.
+    @ObservationIgnored public var commitState: (@MainActor () async -> Bool)?
+    /// Oculta credenciais no registro das ações que vai a outro agente.
+    @ObservationIgnored public var historyRedactor: (String) -> String = { $0 }
+    /// Nome do agente nos avisos.
+    @ObservationIgnored public var agentName: (ConnectorID) -> String? = { _ in nil }
+    @ObservationIgnored var deliveries: [SessionID: TurnDelivery] = [:]
+    /// Encerramento dos processos em curso por sessão: o turno seguinte espera, para não abrir uma sessão que seria fechada.
+    @ObservationIgnored private var closings: [SessionID: Task<Void, Never>] = [:]
     /// Relógio usado para adiar e arquivar (simulado nos testes).
     @ObservationIgnored public var now: @MainActor () -> Date = { Date() }
 
@@ -126,6 +135,10 @@ public final class SessionsController {
             var session = session
             if let project = projectsByID[projectID] {
                 session.project = project.name
+                if session.workingDirectory != project.workingDirectory, !session.bindings.isEmpty {
+                    session.forgetProviderSessions()
+                    session.pendingHandoff = true
+                }
                 session.workingDirectory = project.workingDirectory
             } else {
                 session.projectID = nil
@@ -278,12 +291,9 @@ public final class SessionsController {
     /// conversa e leva um resumo. Os pontos de restauração guardam a própria pasta e continuam valendo.
     private func move(at index: Int, to directory: String) {
         closeAgents(of: sessions[index])
+        sessions[index].forgetProviderSessions()
         sessions[index].workingDirectory = directory
         sessions[index].runtimeInfo?.workingDirectory = nil
-        sessions[index].providerSessionRef = nil
-        sessions[index].forkSourceRef = nil
-        sessions[index].forkSourceRunID = nil
-        sessions[index].contextUsage = nil
         sessions[index].promptSuggestion = nil
         guard sessions[index].messages.contains(where: { $0.role != .system }) else { return }
         sessions[index].pendingHandoff = true
@@ -364,6 +374,8 @@ public final class SessionsController {
         forgetBackground(id)
         endStream(id)
         if let session = session(id) { closeAgents(of: session) }
+        closings[id] = nil
+        deliveries[id] = nil
         sessions.removeAll { $0.id == id }
         syncList(refreshing: [])
         if selectedSessionID == id { selectedSessionID = sessions.first?.id }
@@ -374,8 +386,12 @@ public final class SessionsController {
     /// A sessão pode ter trocado de agente: avisa cada um que ela usou, para nenhum processo ficar aberto.
     private func closeAgents(of session: AgentSession) {
         let used = Set([session.selection.account] + session.messages.compactMap { $0.selection?.account })
-        for runtime in used.compactMap({ runtime(for: $0) }) {
-            Task { await runtime.closeSession(sessionID: session.id) }
+        let runtimes = used.compactMap { runtime(for: $0) }
+        guard !runtimes.isEmpty else { return }
+        let previous = closings[session.id]
+        closings[session.id] = Task {
+            await previous?.value
+            for runtime in runtimes { await runtime.closeSession(sessionID: session.id) }
         }
     }
 
@@ -384,7 +400,14 @@ public final class SessionsController {
     }
 
     public func setProject(_ id: SessionID, project: String, workingDirectory: String?) {
-        guard session(id)?.projectID == nil else { return }
+        guard let s = session(id), s.projectID == nil else { return }
+        if s.workingDirectory != workingDirectory, s.messages.contains(where: { $0.role != .system }) {
+            closeAgents(of: s)
+            mutate(id) {
+                $0.forgetProviderSessions()
+                $0.pendingHandoff = true
+            }
+        }
         mutate(id) {
             $0.project = project
             $0.workingDirectory = workingDirectory
@@ -470,24 +493,30 @@ public final class SessionsController {
     public func editFromMessage(_ id: SessionID, messageID: UUID) -> Bool {
         guard canEdit(id, messageID: messageID), let s = session(id) else { return false }
         let caps = runtimeCapabilities(s.selection.account)
-        let checkpoint = s.checkpoint(before: messageID)
+        let account = s.selection.account
+        let point = s.checkpointMessage(before: messageID)
+        let known = point.flatMap { knownThrough($0.id, in: s) }
         let sourceRef = s.providerSessionRef ?? s.forkSourceRef
         mutate(id) { s in
             guard let removed = s.rewind(toBefore: messageID) else { return }
             s.draft = removed.text
             s.context = removed.contextSnapshot
             s.referencePicks = []
-            s.providerSessionRef = nil
-            s.forkSourceRef = nil
-            s.forkSourceRunID = nil
-            s.contextUsage = nil
             s.promptSuggestion = nil
             s.status = .available
             s.pendingQuestions = []
-            if s.messages.isEmpty { return }
-            if caps.rewind, let checkpoint, let sourceRef {
+            // O agente selecionado não tinha visto o que saiu: a sessão dele continua como estava.
+            if s.validBinding(account) != nil { return refreshPendingHandoff(&s) }
+            s.forkSourceRef = nil
+            s.forkSourceRunID = nil
+            s.forkSourceThrough = nil
+            s.contextUsage = nil
+            if s.messages.isEmpty { return s.pendingHandoff = false }
+            if caps.rewind, let checkpoint = point?.providerCheckpoint, let known, let sourceRef {
                 s.forkSourceRef = sourceRef
                 s.forkSourceRunID = RunID(checkpoint)
+                s.forkSourceThrough = known
+                s.pendingHandoff = HandoffPlanner.hasNews(s, for: account)
             } else {
                 s.pendingHandoff = true
                 s.messages.append(Message(role: .system, text: "Conversa rebobinada: o agente não volta a um ponto anterior, então o próximo turno leva um resumo do histórico acima."))
@@ -578,9 +607,6 @@ public final class SessionsController {
         return true
     }
 
-    /// Orçamento, em caracteres, do resumo levado ao trocar de agente ou rebobinar sem suporte.
-    public static let handoffBudget = 12_000
-
     public func addContext(_ id: SessionID, _ item: ContextItem) {
         mutate(id) { Self.include(item, in: &$0) }
     }
@@ -607,8 +633,6 @@ public final class SessionsController {
         }
     }
 
-    private static let handoffPrefix = "Agente trocado:"
-
     /// Muda a seleção para o próximo envio. Execuções iniciadas conservam a configuração recebida.
     @discardableResult
     public func setSelection(_ id: SessionID, _ selection: AgentSelection) -> [AgentSelection.Adjustment] {
@@ -618,27 +642,12 @@ public final class SessionsController {
             let previous = s.selection.account
             if let model = model(for: selection) {
                 let result = selection.normalized(for: model)
-                s.selection = result.selection
+                s.select(result.selection)
                 adjustments = result.adjustments
             } else {
-                s.selection = selection
+                s.select(selection)
             }
-            // A referência de sessão é do provedor que a criou (ex.: thread do Codex); não a reaproveitar em outro.
-            if s.selection.account != previous {
-                s.providerSessionRef = nil
-                s.forkSourceRef = nil
-                s.forkSourceRunID = nil
-                s.promptSuggestion = nil
-                s.backgroundWork = nil
-                if s.messages.contains(where: { $0.role != .system }) {
-                    s.pendingHandoff = true
-                    // Trocar só a conta, antes do primeiro turno com o agente novo, corrige o aviso em vez de repeti-lo.
-                    if s.selection.providerID == previous.providerID, s.messages.last?.text.hasPrefix(Self.handoffPrefix) == true {
-                        s.messages.removeLast()
-                    }
-                    s.messages.append(Message(role: .system, text: "\(Self.handoffPrefix) o próximo turno leva um resumo do histórico para o novo agente\(accountSuffix(s.selection.account))."))
-                }
-            }
+            if s.selection.account != previous { prepareHandoff(&s, from: previous) }
         }
         return adjustments
     }
@@ -668,7 +677,9 @@ public final class SessionsController {
     /// Mensagens enviadas pelo campo cujo texto já saiu dele. Se o turno falhar ou for interrompido
     /// antes do aceite, o texto volta ao campo (ou ao rascunho guardado, se o campo já tem outro texto).
     private var draftHandoffs: Set<UUID> = []
-    /// Mensagens que saíram da fila e ainda esperam a conferência do login. Se ela falhar, voltam para a fila.
+    /// Turnos que ainda conferem o login ou gravam o registro antes de sair.
+    @ObservationIgnored private var unsentTurns: Set<UUID> = []
+    /// Mensagens que saíram da fila e ainda esperam essas etapas. Se uma falhar, voltam para a fila.
     @ObservationIgnored private var queuedTurns: [UUID: QueuedMessage] = [:]
 
     /// Inicia o envio do rascunho. Retorna `false` se o envio foi bloqueado
@@ -739,7 +750,7 @@ public final class SessionsController {
         guard canSubmit(id), let s = session(id) else { return false }
         noteProjectUse(id)
         let message = QueuedMessage(text: s.draft.trimmingCharacters(in: .whitespacesAndNewlines), context: s.context,
-                                    attachments: s.draftAttachments)
+                                    attachments: s.draftAttachments, selection: s.selection)
         mutate(id) {
             $0.draft = ""
             $0.draftAttachments = []
@@ -796,10 +807,16 @@ public final class SessionsController {
     /// Envia agora a primeira da fila como orientação ao turno em andamento (⌃ + Enter).
     @discardableResult
     public func sendFirstQueuedNow(_ id: SessionID) -> Bool {
-        guard canSteer(id), let first = session(id)?.queuedMessages.first else { return false }
+        guard canSendFirstQueuedNow(id), let first = session(id)?.queuedMessages.first else { return false }
         mutate(id) { $0.queuedMessages.removeFirst() }
         steer(id, first)
         return true
+    }
+
+    /// A orientação vai a quem está trabalhando: uma mensagem escrita para outro agente espera a vez dela.
+    public func canSendFirstQueuedNow(_ id: SessionID) -> Bool {
+        guard canSteer(id), let first = info(id)?.queuedMessages.first else { return false }
+        return first.selection == nil || first.selection?.account == runSelections[id]?.account
     }
 
     public func removeQueued(_ id: SessionID, _ messageID: UUID) {
@@ -854,12 +871,14 @@ public final class SessionsController {
     enum DispatchOutcome { case local, turn, rejected }
 
     /// Mensagem comum vira turno; comando de barra roda no app ou com o recurso nativo do agente.
-    private func dispatch(_ id: SessionID, text: String, context: [ContextItem], attachments: [Attachment] = []) -> DispatchOutcome {
+    /// `selection` é a da fila, quando a conversa já aponta para outro agente.
+    private func dispatch(_ id: SessionID, text: String, context: [ContextItem], attachments: [Attachment] = [],
+                          selection: AgentSelection? = nil) -> DispatchOutcome {
         guard let command = SlashCommand.parse(text) else {
-            return startTurn(id, text: text, context: context, attachments: attachments) ? .turn : .rejected
+            return startTurn(id, text: text, context: context, attachments: attachments, selection: selection) ? .turn : .rejected
         }
         guard let s = session(id) else { return .rejected }
-        let caps = runtimeCapabilities(s.selection.account)
+        let caps = runtimeCapabilities((selection ?? s.selection).account)
         func note(_ text: String) -> DispatchOutcome {
             mutate(id) {
                 $0.draft = ""
@@ -868,22 +887,21 @@ public final class SessionsController {
             return .local
         }
         func turn(_ command: AgentCommand) -> DispatchOutcome {
-            startTurn(id, text: text, context: [], command: command) ? .turn : .rejected
+            startTurn(id, text: text, context: [], command: command, selection: selection) ? .turn : .rejected
         }
         switch command {
         case .provider:
-            return startTurn(id, text: text, context: context, attachments: attachments) ? .turn : .rejected
+            return startTurn(id, text: text, context: context, attachments: attachments, selection: selection, defersHistory: true) ? .turn : .rejected
         case .model:
             mutate(id) { $0.draft = "" }
             onCommandUI?(id, .openModelPicker)
             return .local
         case .clear:
+            // Um processo aberto ainda teria a conversa limpa.
+            closeAgents(of: s)
             mutate(id) { s in
                 s.draft = ""
-                s.providerSessionRef = nil
-                s.forkSourceRef = nil
-                s.forkSourceRunID = nil
-                s.contextUsage = nil
+                s.forgetProviderSessions()
                 s.plan = nil
                 s.planProposal = nil
                 if s.isRefining { s.isPlanning = s.refinement?.wasPlanning ?? false }
@@ -905,7 +923,7 @@ public final class SessionsController {
             guard caps.compact else { return note("Este agente não oferece compactação de contexto.") }
             return turn(.compact)
         case .plan(let plan):
-            return runPlan(id, plan, typed: text, context: context, attachments: attachments)
+            return runPlan(id, plan, typed: text, context: context, attachments: attachments, selection: selection)
         case .goal(let goal):
             switch goal {
             case .show:
@@ -966,7 +984,7 @@ public final class SessionsController {
     }
 
     private func runPlan(_ id: SessionID, _ command: PlanCommand, typed: String, context: [ContextItem],
-                         attachments: [Attachment]) -> DispatchOutcome {
+                         attachments: [Attachment], selection: AgentSelection?) -> DispatchOutcome {
         guard let s = session(id) else { return .rejected }
         // Vindo da fila, o compositor pode já ter outro texto.
         func clearDraft() {
@@ -993,7 +1011,7 @@ public final class SessionsController {
                                             : "Modo de planejamento desligado.")
             return .local
         }
-        guard startTurn(id, text: text, context: context, attachments: attachments) else {
+        guard startTurn(id, text: text, context: context, attachments: attachments, selection: selection) else {
             mutate(id) { $0.isPlanning = s.isPlanning }
             return .rejected
         }
@@ -1032,12 +1050,11 @@ public final class SessionsController {
         copy.subagentRuns = s.subagentRuns.filter { copied.contains($0.key) }
         copy.promptHistory = s.promptHistory
         copy.runtimeInfo = s.runtimeInfo
-        let checkpoint = s.messages[last].providerCheckpoint
-        // Sem ponto de retorno, o provedor copia a sessão inteira, inclusive as respostas posteriores a esta.
-        let coversSession = checkpoint != nil || !s.messages[(last + 1)...].contains { $0.role == .agent && $0.state == .completed }
-        if providerFork, coversSession, let ref = s.providerSessionRef {
-            copy.forkSourceRef = ref
-            copy.forkSourceRunID = checkpoint.map(RunID.init)
+        if providerFork, let point = forkPoint(s, through: last) {
+            copy.forkSourceRef = point.ref
+            copy.forkSourceRunID = point.checkpoint.map(RunID.init)
+            copy.forkSourceThrough = point.known
+            copy.pendingHandoff = HandoffPlanner.hasNews(copy, for: copy.selection.account)
         } else {
             copy.pendingHandoff = true
             copy.messages.append(Message(role: .system, text: "O agente \(providerFork ? "não bifurca a sessão a partir deste ponto" : "não bifurca a sessão") e começa sem o histórico do provedor; o próximo turno leva um resumo do histórico copiado."))
@@ -1083,6 +1100,8 @@ public final class SessionsController {
 
     /// Entrega ao turno em andamento, ou à fila se o agente não aceitar orientação.
     private func deliver(_ id: SessionID, _ message: QueuedMessage) {
+        var message = message
+        message.selection = runSelections[id]
         if canSteer(id) { steer(id, message) } else { enqueue(id, message) }
     }
 
@@ -1103,10 +1122,13 @@ public final class SessionsController {
         }
         // A orientação é do turno em andamento, mesmo que a conversa já aponte para outro agente.
         let running = runSelections[id].flatMap { $0.account == s.selection.account ? nil : $0 } ?? s.selection
+        var message = message
+        message.selection = running
+        let queued = message
         var userMessage = Message(role: .user, text: message.text, state: .sending, selection: running,
                                   contextSnapshot: message.context, runID: runID)
         userMessage.runID = runID
-        var request = AgentTurnRequest(sessionID: id, providerSessionRef: s.providerSessionRef, text: message.text,
+        var request = AgentTurnRequest(sessionID: id, providerSessionRef: s.validBinding(running.account)?.ref, text: message.text,
                                        selection: running, context: message.context, workingDirectory: s.workingDirectory,
                                        permissionMode: s.permissionMode)
         request.attachments = message.attachmentList
@@ -1134,20 +1156,22 @@ public final class SessionsController {
                     s.messages.removeAll { $0.id == userMessage.id }
                     s.messages.append(Message(role: .system, text: "Não foi possível orientar o turno em andamento; a mensagem ficou na fila."))
                 }
-                self?.enqueue(id, message, atFront: true)
+                self?.enqueue(id, queued, atFront: true)
             }
         }
     }
 
     /// `refining` é o card lido, no primeiro turno do refinamento.
     func startTurn(_ id: SessionID, text: String, context: [ContextItem], command: AgentCommand? = nil,
-                   attachments: [Attachment] = [], approvedPlan: String? = nil, refining card: RefinementCard? = nil) -> Bool {
+                   attachments: [Attachment] = [], approvedPlan: String? = nil, refining card: RefinementCard? = nil,
+                   selection destination: AgentSelection? = nil, defersHistory: Bool = false) -> Bool {
         guard var s = session(id) else { return false }
-        if let block = accounts?.block(s.selection.account) {
+        let selection = destination ?? s.selection
+        if let block = accounts?.block(selection.account) {
             mutate(id) { $0.lastError = block.error }
             return false
         }
-        guard let runtime = runtime(for: s.selection.account) else {
+        guard let runtime = runtime(for: selection.account) else {
             mutate(id) {
                 $0.lastError = NormalizedError(code: "agent-unavailable",
                                                message: "O agente selecionado não está conectado.",
@@ -1172,38 +1196,30 @@ public final class SessionsController {
         }
         let (mode, fellBack) = s.permissionMode.resolved(supported: runtime.runtimeCapabilities.permissionModes)
         var userMessage = s.makeUserMessage(text: text)
+        userMessage.selection = selection
         userMessage.contextSnapshot = context
         userMessage.attachmentList = attachments
         userMessage.state = .sending
-        var providerText = text
-        if s.pendingHandoff, s.providerSessionRef == nil, command == nil {
-            let summary = HandoffSummary.make(from: s.messages, budget: Self.handoffBudget)
-            if !summary.isEmpty { providerText = summary + "\n\n---\n\n" + text }
-        }
-        if let approvedPlan {
-            providerText += "\n\n" + approvedPlan
+        var turn = PreparedTurn(userMessageID: userMessage.id, selection: selection, text: text, context: context, attachments: attachments, mode: mode)
+        turn.command = command
+        turn.approvedPlan = approvedPlan
+        turn.card = card
+        turn.defersHistory = defersHistory
+        turn.refines = s.isRefining && approvedPlan == nil
+        let plan = handoffPlan(s, for: turn)
+        var request = makeRequest(s, turn, plan: plan)
+        beginDelivery(&s, turn, plan: plan, request: request)
+        if approvedPlan != nil {
             s.planProposal?.implementationMessageID = userMessage.id
         } else if !s.isPlanning, command == nil {
             // A conversa seguiu sem o plano.
             s.planProposal = nil
         }
-        let refines = s.isRefining && approvedPlan == nil
-        if refines, command == nil {
-            if let instructions = card.map({ RefinementInstructions.start(card: $0) }) ?? refinementInstructions(s) {
-                providerText += "\n\n" + instructions
-            }
+        if turn.refines, command == nil {
             if card != nil, s.refinement?.startMessageID == nil { s.refinement?.startMessageID = userMessage.id }
             s.refinement?.move(to: .refining)
             s.refinement?.error = nil
         }
-        var request = AgentTurnRequest(sessionID: id, providerSessionRef: s.providerSessionRef, text: providerText,
-                                       selection: s.selection, context: context, workingDirectory: s.workingDirectory,
-                                       permissionMode: mode, command: command,
-                                       forkFromRef: s.providerSessionRef == nil ? s.forkSourceRef : nil,
-                                       forkThroughRunID: s.providerSessionRef == nil ? s.forkSourceRunID : nil)
-        request.attachments = attachments
-        request.isPlanning = s.isPlanning
-        request.refusesEdits = refines
         request.promptSuggestions = promptSuggestionsEnabled && runtime.runtimeCapabilities.promptSuggestion
         if request.promptSuggestions { suggestionRuns.insert(id) } else { suggestionRuns.remove(id) }
         s.promptSuggestion = nil
@@ -1232,17 +1248,24 @@ public final class SessionsController {
         // Ponto de restauração antes do turno (só mensagens com pasta; comandos não mexem em arquivos).
         let checkpointing = command == nil ? s.workingDirectory.flatMap { dir in checkpointPort.map { (dir, $0) } } : nil
         let checksLogin = accounts?.checksLogin(usedSelection.account) == true
-        let immediate = checkpointing == nil && !checksLogin ? runtime.startTurn(request) : nil
+        let closing = closings.removeValue(forKey: id)
+        let recordsFirst = commitState != nil && !plan.entries.isEmpty
+        let verifies = checksLogin || recordsFirst
+        if verifies { unsentTurns.insert(userMessageID) }
+        let immediate = checkpointing == nil && !verifies && closing == nil ? runtime.startTurn(request) : nil
+        let first = request
         runTasks[id] = Task { [weak self] in
+            await closing?.value
             var recorded = false
             var before: String?
             if let (dir, port) = checkpointing {
                 before = try? await port.checkpoint(at: dir, ref: AuxiliaryText.checkpointRef(id, message: userMessageID, after: false))
             }
             // Último passo antes do envio: o ponto de restauração pode demorar, e o login mudar nesse meio-tempo.
-            if checksLogin {
-                let failure = await self?.accounts?.verifyLogin(usedSelection.account)
-                guard self?.continuesAfterLoginCheck(id, userMessageID: userMessageID, selection: usedSelection, failure: failure) == true else { return }
+            if verifies {
+                var failure = checksLogin ? await self?.accounts?.verifyLogin(usedSelection.account) : nil
+                if failure == nil { failure = await self?.recordBeforeSending(id) }
+                guard self?.continuesAfterChecks(id, userMessageID: userMessageID, selection: usedSelection, failure: failure) == true else { return }
             }
             if let (dir, port) = checkpointing, let before {
                 self?.trackCommandChanges(id, directory: dir, base: before, port: port)
@@ -1252,9 +1275,22 @@ public final class SessionsController {
                 }
                 recorded = true
             }
-            let stream = immediate ?? runtime.startTurn(request)
-            guard await Self.follow(stream, runtime: runtime, session: id, userMessageID: userMessageID, selection: usedSelection,
-                                    controller: { self }) else { return }
+            var stream = immediate ?? runtime.startTurn(first)
+            following: while true {
+                switch await Self.follow(stream, runtime: runtime, session: id, userMessageID: userMessageID, selection: usedSelection,
+                                         controller: { self }) {
+                case .released: return
+                case .ended: break following
+                case .refused:
+                    var again = await self?.requestAfterRefusal(id, turn) { event in
+                        var accepted = false
+                        self?.apply(event, session: id, userMessageID: userMessageID, selection: usedSelection, accepted: &accepted)
+                    }
+                    again?.promptSuggestions = first.promptSuggestions
+                    guard let again else { break following }
+                    stream = runtime.startTurn(again)
+                }
+            }
             self?.publishStream(id)
             await self?.commandChanges.settle(id)
             if recorded, let (dir, port) = checkpointing,
@@ -1267,9 +1303,13 @@ public final class SessionsController {
         return true
     }
 
-    /// O turno segue para o agente. Se o login mudou, ou se o usuário interrompeu durante a conferência, nada é enviado:
-    /// o texto volta ao rascunho, ou à fila de onde saiu.
-    private func continuesAfterLoginCheck(_ id: SessionID, userMessageID: UUID, selection: AgentSelection, failure: NormalizedError?) -> Bool {
+    /// Interrupção pedida antes de o agente aceitar o turno.
+    func takePendingCancel(_ id: SessionID) -> Bool { pendingCancel.remove(id) != nil }
+
+    /// O turno segue para o agente. Se o login mudou, o registro não foi salvo ou o usuário interrompeu nesse meio-tempo,
+    /// nada é enviado: o texto volta ao rascunho, ou à fila de onde saiu.
+    private func continuesAfterChecks(_ id: SessionID, userMessageID: UUID, selection: AgentSelection, failure: NormalizedError?) -> Bool {
+        unsentTurns.remove(userMessageID)
         let queued = queuedTurns.removeValue(forKey: userMessageID)
         // A conversa foi excluída.
         guard !Task.isCancelled, session(id) != nil else { return false }
@@ -1285,14 +1325,25 @@ public final class SessionsController {
         return false
     }
 
-    /// Leva os eventos de um turno à sessão. Devolve `false` se o controlador deixou de existir.
+    private enum FollowOutcome {
+        case ended
+        /// A sessão nativa pedida não existe mais; nada foi enviado.
+        case refused
+        /// O controlador deixou de existir.
+        case released
+    }
+
+    /// Leva os eventos de um turno à sessão.
     private static func follow(_ stream: AsyncThrowingStream<AgentEvent, Error>, runtime: any AgentRuntimePort, session id: SessionID,
                                userMessageID: UUID, selection: AgentSelection, controller: () -> SessionsController?,
-                               onStart: () -> Void = {}) async -> Bool {
-        var accepted = false, started = false
+                               onStart: () -> Void = {}) async -> FollowOutcome {
+        var accepted = false, started = false, refused = false
         do {
             for try await event in stream {
-                guard let self = controller() else { return false }
+                guard let self = controller() else { return .released }
+                // O que vier depois da recusa é o fim daquela tentativa, não do turno.
+                if event == .delivery(.resumeRefused) { refused = true }
+                if refused { continue }
                 if !started {
                     started = true
                     onStart()
@@ -1304,11 +1355,12 @@ public final class SessionsController {
                 }
             }
         } catch {
-            guard let self = controller() else { return false }
+            guard !refused else { return .refused }
+            guard let self = controller() else { return .released }
             self.apply(.failed(NormalizedError(code: "runtime", message: String(describing: error))), session: id,
                        userMessageID: userMessageID, selection: selection, accepted: &accepted)
         }
-        return true
+        return refused ? .refused : .ended
     }
 
     private func apply(_ event: AgentEvent, session id: SessionID, userMessageID: UUID, selection: AgentSelection, accepted: inout Bool) {
@@ -1405,7 +1457,7 @@ public final class SessionsController {
                                     onStart: {
                 started = true
                 self?.beginAgentTurn(id)
-            }) else { return }
+            }) != .released else { return }
             self?.publishStream(id)
             guard started else {
                 self?.finishEmptyRun(id)
@@ -1657,7 +1709,7 @@ public final class SessionsController {
             guard let s = session(id) else { return true }
             pending.usage.append(UsageRecord(runID: s.activeRunID ?? RunID("sem-execucao-\(userMessageID.uuidString)"),
                                              providerID: selection.providerID, accountID: selection.account.accountID,
-                                             modelID: s.runtimeInfo?.model ?? selection.modelID,
+                                             modelID: runtimeInfo(of: selection.account, in: s)?.model ?? selection.modelID,
                                              date: Date(), usage: usage))
         case .usageLimitsUpdated(let windows):
             // A cota é da conta: não muda a sessão, a data dela nem o que é salvo.
@@ -1673,6 +1725,11 @@ public final class SessionsController {
             startStreamTimer(id)
         }
         return true
+    }
+
+    /// O que o runtime informou à conta, também enquanto outra está selecionada.
+    private func runtimeInfo(of account: AgentAccountRef, in s: AgentSession) -> RuntimeSessionInfo? {
+        s.selection.account == account ? s.runtimeInfo : s.binding(account)?.runtimeInfo
     }
 
     private func startStreamTimer(_ id: SessionID) {
@@ -1775,13 +1832,7 @@ public final class SessionsController {
             draftHandoffs.remove(userMessageID)
             s.activeRunID = runID
             if let i = s.messages.firstIndex(where: { $0.id == userMessageID }) { s.messages[i].runID = runID }
-            // O usuário pode ter trocado de agente depois do envio: a referência é só do agente que a criou.
-            if let ref, s.selection.account == selection.account {
-                s.providerSessionRef = ref
-                s.forkSourceRef = nil
-                s.forkSourceRunID = nil
-                s.pendingHandoff = false
-            }
+            noteProviderSession(&s, ref: ref, userMessageID: userMessageID, account: selection.account)
             setUserState(.completed)
             if s.refinement?.approval?.messageID == userMessageID { s.refinement?.move(to: .implementing) }
             if let sent = s.messages.first(where: { $0.id == userMessageID }) { s.referencePicks.subtract(sent.contextSnapshot.map(\.id)) }
@@ -1789,6 +1840,8 @@ public final class SessionsController {
             // A mensagem que esperou um turno do agente é aceita de novo no turno dela.
             if !wasAccepted, let text = s.messages.first(where: { $0.id == userMessageID })?.text { s.promptHistory.append(text) }
             s.status = .running
+        case .delivery(let step):
+            noteDelivery(&s, step, userMessageID: userMessageID)
         case .textDelta:
             break // Chega por `receiveChunk` e entra na sessão em `publishStream`.
         case .messageCompleted(let text):
@@ -1866,7 +1919,11 @@ public final class SessionsController {
                 if abandoned { s.planProposal = nil }
             }
         case .sessionInfo(let info):
-            s.runtimeInfo = (s.runtimeInfo ?? RuntimeSessionInfo()).merged(with: info)
+            if s.selection.account == selection.account {
+                s.runtimeInfo = (s.runtimeInfo ?? RuntimeSessionInfo()).merged(with: info)
+            } else {
+                s.updateBinding(selection.account) { $0.runtimeInfo = ($0.runtimeInfo ?? RuntimeSessionInfo()).merged(with: info) }
+            }
         case .goalUpdated(let goal):
             s.goal = goal
         case .checkpoint(let point):
@@ -1880,6 +1937,8 @@ public final class SessionsController {
                 s.messages.append(Message(role: .system, text: prefix + notice.text, runID: s.activeRunID))
             }
         case .completed:
+            // Terminar o turno confirma que a mensagem chegou, mesmo num agente que não informa a entrega.
+            noteDelivery(&s, .received, userMessageID: userMessageID)
             finishTiming(.completed)
             closeAgentMessage(.completed)
             if runtimeFor(run: id)?.runtimeCapabilities.turnIsCheckpoint == true, let run = s.activeRunID,
@@ -1901,7 +1960,8 @@ public final class SessionsController {
             finishTiming(.failed)
             closeAgentMessage(.failed)
             s.closeRunningActivities(runID: s.activeRunID, state: .failed)
-            setUserState(accepted ? .completed : .failed)
+            let undelivered = closeDelivery(&s, userMessageID: userMessageID, accepted: accepted, cancelled: false)
+            setUserState(accepted && !undelivered ? .completed : .failed)
             returnDraftIfRefused()
             reopenPlanIfRefused()
             s.status = .failed
@@ -1916,6 +1976,7 @@ public final class SessionsController {
             finishTiming(.interrupted)
             closeAgentMessage(.cancelled)
             s.closeRunningActivities(runID: s.activeRunID, state: .declined)
+            _ = closeDelivery(&s, userMessageID: userMessageID, accepted: accepted, cancelled: true)
             setUserState(accepted ? .completed : .cancelled)
             returnDraftIfRefused()
             reopenPlanIfRefused()
@@ -1951,9 +2012,11 @@ public final class SessionsController {
            session(id)?.queuedMessages.isEmpty == true {
             fetchSuggestion(id, runtime: runtime)
         }
+        let account = runSelections[id]?.account
         releaseRun(id)
         let holdsQueue = abandonedRuns.remove(id) != nil
         mutate(id) { s in
+            settleHandoff(&s, account: account)
             if let index = s.messages.firstIndex(where: { $0.id == userMessageID }),
                s.messages[index].turnTiming?.outcome == nil {
                 s.messages[index].turnTiming?.finish(.interrupted, at: Date())
@@ -1991,6 +2054,7 @@ public final class SessionsController {
         runRuntimes[id] = nil
         runSelections[id] = nil
         streamingMessage[id] = nil
+        deliveries[id] = nil
         endStream(id)
         pendingCancel.remove(id)
         endingRuns.remove(id)
@@ -2022,10 +2086,12 @@ public final class SessionsController {
         while let s = session(id), s.status == .completed || s.status == .available, runTasks[id] == nil,
               let next = s.queuedMessages.first {
             mutate(id) { $0.queuedMessages.removeFirst() }
-            switch dispatch(id, text: next.text, context: next.context, attachments: next.attachmentList) {
+            // No mesmo agente e conta, valem o modelo e o esforço de agora; noutro, os de quando a mensagem foi escrita.
+            let destination = next.selection.flatMap { $0.account == s.selection.account ? nil : $0 }
+            switch dispatch(id, text: next.text, context: next.context, attachments: next.attachmentList, selection: destination) {
             case .local: continue
             case .turn:
-                if let sent = session(id)?.messages.last(where: { $0.role == .user }), accounts?.checksLogin(s.selection.account) == true {
+                if let sent = session(id)?.messages.last(where: { $0.role == .user }), unsentTurns.contains(sent.id) {
                     queuedTurns[sent.id] = next
                 }
                 return

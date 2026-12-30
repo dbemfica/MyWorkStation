@@ -390,9 +390,13 @@ struct QueueStrip: View {
                     HStack(spacing: Size.space2) {
                         Image(systemName: "clock").font(.system(size: 11)).foregroundStyle(Palette.textSecondary).accessibilityHidden(true)
                         Text(queued.text).type(Typo.body).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.tail)
+                        if let agent = model.queuedAgentLabel(queued, in: session) {
+                            Text("para \(agent)").type(Typo.caption).foregroundStyle(Palette.textSecondary).lineLimit(1).layoutPriority(1)
+                                .help("Esta mensagem vai ao agente escolhido quando ela foi escrita.")
+                        }
                         Spacer(minLength: Size.space2)
                         if index == 0, model.sessions.pendingSubmitAction(session.id, alternate: false) != nil,
-                           model.sessions.runtimeCapabilities(session.selection.account).steer {
+                           model.sessions.canSendFirstQueuedNow(session.id) {
                             Button("Enviar agora") { model.sessions.sendFirstQueuedNow(session.id) }
                                 .buttonStyle(WSButtonStyle(variant: .link))
                                 .help("Orientar o turno em andamento com esta mensagem (⌃ + Enter)")

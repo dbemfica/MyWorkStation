@@ -17,6 +17,20 @@ public struct JSONRPCError: Error, Equatable, Sendable {
     }
     public static let closed = JSONRPCError(code: -32000, message: "O processo encerrou a conexão.")
     public static let timeout = JSONRPCError(code: -32001, message: "Tempo esgotado aguardando a resposta.")
+
+    /// O servidor respondeu ao pedido. Queda e tempo esgotado são falhas daqui: não dizem se ele chegou.
+    var isAnswer: Bool { self != .closed && self != .timeout }
+
+    /// O servidor não conhece o método. O Codex responde "unknown variant" em vez de -32601.
+    var deniesMethod: Bool { code == -32601 || (code == -32600 && message.contains("unknown variant")) }
+
+    /// O servidor respondeu que a conversa pedida não existe. Cada CLI usa um código e uma frase.
+    var deniesSession: Bool {
+        guard isAnswer else { return false }
+        if code == -32002 { return true }
+        let text = message.lowercased()
+        return ["session not found", "thread not found", "no rollout found", "invalid session id"].contains { text.contains($0) }
+    }
 }
 
 /// Mensagem iniciada pelo servidor: notificação ou pedido que exige resposta.
