@@ -153,6 +153,7 @@ Digitar atualiza só o editor. A resposta em andamento atualiza só a própria m
 - **Todo cache tem limite de bytes** e confere se o conteúdo ainda é o mesmo antes do uso. Resultado assíncrono só é aplicado se a sessão, o item e o pedido ainda forem os atuais.
 - **Trabalho periódico só com a tela visível.** Saída em rajada é publicada em lotes. Durante um arraste, o valor fica local e só é salvo ao soltar.
 - **Gravação do estado passa pelo `StateSaver`.** Não codifique JSON do estado na thread principal.
+- **Menu dentro de lista preguiçosa** (`LazyVStack`) usa `.menuStyle(.button).buttonStyle(.plain)`. Com `.borderlessButton`, o layout pode se refazer sem parar e travar o app.
 - **Rolagem da conversa** é decidida por `ScrollFollow`, com `ScrollPosition` presa ao fim. Não acrescente outro observador que role a conversa, e mantenha uma única view por linha da `LazyVStack`: já houve travamento por oscilação da altura estimada.
 
 `RefreshBudgetTests` trava a regra principal: monta a tela, digita, recebe texto e falha se outra tela for refeita. Se ele falhar, corrija a leitura da tela em vez de aumentar o limite. Tela nova que fica visível junto da conversa recebe `BodyCounter.hit` no início do `body` e entra na lista do teste.

@@ -133,9 +133,11 @@ struct IssueCard: View {
                 Menu {
                     Button(issue.isOpen ? "Fechar issue" : "Reabrir issue") { model.requestIssueState(issue) }.disabled(model.isGitHubOffline)
                     if let url = issue.url { Button("Abrir no navegador") { openURL(url) } }
-                } label: { Image(systemName: "ellipsis") }
+                } label: { Image(systemName: "ellipsis").padding(Size.space1).contentShape(Rectangle()) }
                     .clickableCursor()
-                    .menuStyle(.borderlessButton).fixedSize()
+                    // `.borderlessButton` refaz o layout sem parar dentro da `LazyVStack` e trava o app.
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .focusRing()
                     .accessibilityLabel("Ações da issue #\(issue.number)")
             }
         }
