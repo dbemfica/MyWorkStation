@@ -130,4 +130,44 @@ struct ImagePreviewE2ETests {
                     "o cartão (\(card.frame)) deveria ficar abaixo da mensagem final (\(finalText.frame))")
         }
     }
+
+    /// O tamanho da imagem no cartão e a adaptação à largura só existem na tela montada.
+    @Test("a imagem do arquivo gerado aparece grande na conversa, sem clicar, e mantém os comandos",
+          arguments: [CGSize(width: 1280, height: 820), CGSize(width: 720, height: 820)])
+    func generatedFileImageIsLarge(window: CGSize) async throws {
+        let bitmap = try #require(NSBitmapImageRep(data: Self.png(side: 1600)))
+        let wide = try #require(bitmap.cgImage?.cropping(to: CGRect(x: 0, y: 0, width: 1600, height: 1000)))
+        let png = try #require(NSBitmapImageRep(cgImage: wide).representation(using: .png, properties: [:]))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("grande-\(UUID().uuidString).png").resolvingSymlinksInPath()
+        try png.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        try await HeadlessApp.run(size: window) { app in
+            app.model.generatedFiles = GeneratedFilesStore(locator: GeneratedFileLocator())
+            let selection = AgentSelection(providerID: ConnectorID("simulated-agent"), modelID: "sintetico")
+            let run = RunID("turno-grande")
+            var session = AgentSession(title: "Imagem grande", project: "Exemplo", selection: selection, status: .completed)
+            var prompt = Message(role: .user, text: "Gere o print", runID: run)
+            prompt.turnTiming = TurnTiming(startedAt: Date(timeIntervalSinceNow: -60))
+            prompt.turnTiming?.finish(.completed, at: Date())
+            session.messages = [prompt, Message(role: .agent, text: "Captura em `\(url.path)`.", selection: selection, runID: run)]
+            app.model.sessions.restore(sessions: [session], selected: session.id, favorites: [])
+            if app.button("Agentes") != nil { try await app.press("Agentes") }
+
+            let name = url.lastPathComponent
+            let image = try await app.wait("imagem grande") { app.first { $0.label == "Imagem \(name)" && !$0.frame.isEmpty } }
+            #expect(image.frame.width > (window.width > 1000 ? 600 : 260))
+            #expect(image.frame.height <= 560.5)
+            #expect(abs(image.frame.width / image.frame.height - 1.6) < 0.02)
+            #expect(image.frame.minX >= app.window.frame.minX && image.frame.maxX <= app.window.frame.maxX)
+            if let folder = ProcessInfo.processInfo.environment["IMAGE_PREVIEW_PRINT"] {
+                try await Task.sleep(for: .seconds(1))
+                try app.snapshot().write(to: URL(fileURLWithPath: folder).appendingPathComponent("conversa-\(Int(window.width)).png"))
+            }
+            try await app.press("Copiar arquivo \(name)")
+            #expect(app.model.toast == "Arquivo copiado")
+            try await app.press("Abrir imagem \(name)")
+            #expect(app.model.imagePreview?.title == name)
+        }
+    }
 }

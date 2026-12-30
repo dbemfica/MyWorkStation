@@ -110,7 +110,7 @@ struct GeneratedImageView: View {
 
     var body: some View {
         if let data = item.previewImage, let size = ThumbnailStore.shared.size(of: data) {
-            PreviewImage(data: data, size: size, box: CGSize(width: min(480, size.width), height: min(480, size.height)))
+            PreviewImage(source: .data(data), size: size, box: CGSize(width: min(480, size.width), height: min(480, size.height)))
                 .clipShape(RoundedRectangle(cornerRadius: Size.radiusSurface))
                 .accessibilityLabel(item.input.map { "Imagem gerada: \($0)" } ?? "Imagem gerada")
                 .imageActions(openLabel: item.input.map { "Abrir imagem: \($0)" } ?? "Abrir imagem", open: open,
@@ -181,13 +181,20 @@ struct ContinuedTurnFooterView: View {
     }
 }
 
-/// Documentos gerados no turno, cada um com o botão de copiar para colar no compositor.
+/// Arquivos gerados no turno, cada um com o botão de copiar para colar no compositor. As imagens aparecem grandes, uma
+/// por linha; os demais ficam em cartões compactos depois delas.
 struct GeneratedFilesView: View {
     let files: [GeneratedFile]
 
     var body: some View {
-        WrappingRow(spacing: Size.space2) {
-            ForEach(files) { GeneratedFileCard(file: $0) }
+        let others = files.filter { $0.pixelSize == nil }
+        VStack(alignment: .leading, spacing: Size.space2) {
+            ForEach(files.filter { $0.pixelSize != nil }) { GeneratedFileCard(file: $0) }
+            if !others.isEmpty {
+                WrappingRow(spacing: Size.space2) {
+                    ForEach(others) { GeneratedFileCard(file: $0) }
+                }
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Arquivos gerados, \(files.count)")
@@ -197,6 +204,9 @@ struct GeneratedFilesView: View {
 
 private struct GeneratedFileCard: View {
     private static let preview = CGSize(width: 36, height: 36)
+    private static let compactWidth: CGFloat = 260
+    /// Área da imagem grande: a coluna da conversa, com altura que ainda deixa o texto por perto.
+    private static let largeArea = CGSize(width: Size.conversationMaxWidth - Size.space2 * 2, height: 560)
     @Environment(AppModel.self) private var model
     let file: GeneratedFile
 
@@ -216,13 +226,24 @@ private struct GeneratedFileCard: View {
     private func open() { model.openGeneratedFile(file) }
 
     var body: some View {
-        HStack(spacing: Size.space2) {
-            if file.isImage { summary.opensImage(open) } else { summary }
-            if file.isImage { IconButton(symbol: Self.openImageSymbol, label: "Abrir imagem \(file.name)", action: open) }
-            IconButton(symbol: "document.on.document", label: "Copiar arquivo \(file.name)", action: copy)
+        let large = file.pixelSize?.fitted(in: Self.largeArea)
+        VStack(alignment: .leading, spacing: Size.space2) {
+            HStack(spacing: Size.space2) {
+                if file.isImage { summary.opensImage(open) } else { summary }
+                if file.isImage { IconButton(symbol: Self.openImageSymbol, label: "Abrir imagem \(file.name)", action: open) }
+                IconButton(symbol: "document.on.document", label: "Copiar arquivo \(file.name)", action: copy)
+            }
+            if let large {
+                PreviewImage(source: .file(path: file.path, byteCount: file.byteCount), size: large, box: large)
+                    .background(Palette.codeBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: Size.radiusControl))
+                    .accessibilityLabel("Imagem \(file.name)")
+                    .opensImage(open)
+            }
         }
         .padding(Size.space2)
-        .frame(width: 260)
+        .frame(minWidth: large == nil ? Self.compactWidth : nil,
+               maxWidth: max(Self.compactWidth, (large?.width ?? 0) + Size.space2 * 2), alignment: .leading)
         .background(RoundedRectangle(cornerRadius: Size.radiusSurface).fill(Palette.surface))
         .overlay(RoundedRectangle(cornerRadius: Size.radiusSurface).strokeBorder(Palette.componentBorder))
         .help(file.path)
@@ -251,7 +272,8 @@ private struct GeneratedFileCard: View {
     }
 
     @ViewBuilder private var icon: some View {
-        if file.isImage {
+        // Com a imagem grande logo abaixo, a miniatura seria repetida.
+        if file.isImage, file.pixelSize == nil {
             ThumbnailView(source: .file(path: file.path, byteCount: file.byteCount), box: Self.preview, fills: true) { image in
                 if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() } else { glyph }
             }
