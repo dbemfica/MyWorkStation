@@ -23,6 +23,8 @@ Run **Codex**, **Claude Code**, **GitHub Copilot**, **Google Antigravity**, and 
   <img src="docs/assets/demo.gif" alt="My Workstation demo switching between the Dashboard, side-by-side diff, merge, and Git graph" width="920" />
 </p>
 
+<a id="por-que-usar-o-my-workstation"></a>
+
 ## Why use My Workstation?
 
 Switching between five terminals, browser tabs, Git clients, and task boards breaks your focus. **My Workstation** brings the entire engineering workflow together in a native app built with **Swift 6 + SwiftUI** that is fast, unobtrusive, and focused on privacy.
@@ -61,6 +63,8 @@ Switching between five terminals, browser tabs, Git clients, and task boards bre
 - A **Trabalhando** (Working) section in the sidebar for tracking running sessions and background tasks without losing focus on what needs your decision.
 - Clear approval cards and interactive questions before the agent makes critical changes.
 
+<a id="multiplas-contas"></a>
+
 ### 👥 Multiple accounts for the same agent
 In **Configurações → Conectores** (Settings → Connectors), click **Adicionar conta** (Add account) to have more than one account in Claude Code, Codex, GitHub Copilot, or OpenCode. The login that already exists on your Mac becomes the **Principal** (Primary) account. Google Antigravity supports only one because its CLI does not keep logins separate.
 
@@ -69,14 +73,14 @@ In **Configurações → Conectores** (Settings → Connectors), click **Adicion
 | Situation | Account used |
 | --- | --- |
 | New conversation | The one chosen in the model picker. When you select an agent, the app suggests its **Padrão** (Default) account, set in **Configurações → Conectores** (Settings → Connectors), or the **Principal** (Primary) account if none has been set. |
-| Conversation with turns | The same one used in the first turn with that agent. To use another, the app opens a new conversation without the history. |
-| Parallel run | The one the conversation already uses for each agent. For a new agent, its default account. |
-| Account disconnected, removed, or with a changed login | None. Sending is blocked, your text is preserved, and the app asks you to take action. |
+| Conversation with prior messages | The same one used in the first turn with that agent. To use another, the app opens a new conversation without the history. |
+| Parallel execution | The one the conversation already uses for each agent. For a new agent, its default account. |
+| Account disconnected, removed, or signed in as a different user | None. Sending is blocked, your text is preserved, and the app asks you to take action. |
 
 **For developers**
 
 - `AgentAccountRef` identifies the account by the agent and account pair. The `ConnectorID` alone is not enough.
-- `AgentAccountBook` stores the account records and each agent's default account. `AgentAccountsController` resolves the connector, state, and blocking of each account.
+- `AgentAccountBook` stores the account records and each agent's default account. `AgentAccountsController` determines each account's connector, status, and whether it is blocked.
 - `SessionsController.preferredAccount(for:in:)` chooses the suggested account, and `canSelect(_:_:)` prevents moving a conversation with turns to another account of the same agent.
 - `verifyLogin(_:)` checks the login before each turn for agents that report their identity.
 - `AgentProfile` defines the environment variables that isolate each additional account's folder, such as `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. The primary account uses the CLI's default profile, unchanged.
@@ -104,12 +108,14 @@ See all the details and limits in [docs/refinamento-de-requisitos.md](docs/refin
 - Visual merge conflict resolution in panes.
 - **Stash**, **worktree**, and remote management with an always-visible status bar.
 
-### 📥 Inbox (Entrada) and Usage (`⌘U`)
+### 📥 **Entrada** (Inbox) and **Uso** (Usage, `⌘U`)
 - Centralize mentions, notifications, and pending reviews from GitHub, Azure DevOps, and Microsoft Teams.
 - Track token usage, cache, and estimated cost by day, model, and session in a dedicated panel.
 - With multiple accounts, see the quota and usage of each one separately.
 
 ---
+
+<a id="integracoes-e-conectores"></a>
 
 ## Integrations and connectors
 
@@ -127,6 +133,8 @@ All integrations are **optional** and independent. Claude Code, Codex, GitHub Co
 | Service | **Microsoft Teams** | Mentions, chats, and channels via Microsoft Graph (MSAL) |
 
 ---
+
+<a id="instalar"></a>
 
 ## Install
 
@@ -152,11 +160,13 @@ Open **Configurações → Aplicativo** (Settings → Application) and click **B
 
 ---
 
+<a id="privacidade-e-seguranca"></a>
+
 ## Privacy and security
 
-My Workstation was designed for use in a public repository and demanding environments:
+My Workstation was designed for use with public repositories and in demanding environments:
 
-- **Credentials exclusively in the macOS Keychain:** tokens and PATs managed by the app (such as the Azure DevOps one) never go into preferences, saved state, logs, or local files.
+- **Credentials exclusively in the macOS Keychain:** tokens and PATs managed by the app (such as the Azure DevOps PAT) never go into preferences, saved state, logs, or local files.
 - **Shared login preserved:** in CLI-based integrations, the app does not copy or persist your credentials. Disconnecting ends only the local integration.
 - **Isolated accounts:** each additional agent account uses its own profile folder, and the CLI manages the login. If an account becomes unavailable, nothing is sent through another one.
 - **Isolated networking and processes:** authenticated requests validate the allowed destination and use HTTPS without cookies or disk cache, and child processes go through environment sanitization.
@@ -165,6 +175,8 @@ My Workstation was designed for use in a public repository and demanding environ
 See [SECURITY.md](SECURITY.md) (in Portuguese) for where local data is stored and how to report a vulnerability privately.
 
 ---
+
+<a id="compilar"></a>
 
 ## Build locally
 
@@ -176,7 +188,7 @@ scripts/install-hooks.sh
 scripts/build-release.sh
 ```
 
-The built app is in `build/Release/`. To open it in Xcode, run `xcodegen generate` and open `MyWorkstation.xcodeproj`.
+The compiled application is located in `build/Release/`. To open the project in Xcode, run `xcodegen generate` and open `MyWorkstation.xcodeproj`.
 
 Code, architecture, performance, and testing conventions are documented in [AGENTS.md](AGENTS.md) (in Portuguese).
 
