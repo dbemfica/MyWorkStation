@@ -1,182 +1,174 @@
 <div align="center">
 
-<img src="App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-128.png" width="96" height="96" alt="Ícone do My Workstation" />
+<img src="App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-128.png" width="96" height="96" alt="My Workstation icon" />
 
 # My Workstation
 
-**Todos os seus agentes de código, repositórios e tarefas em uma única janela nativa para macOS.**
+**All your coding agents, repositories, and tasks in a single native macOS window.**
 
-Execute sessões com **Codex**, **Claude Code**, **GitHub Copilot**, **Google Antigravity** e **OpenCode** lado a lado com **GitHub**, **Azure DevOps**, **Microsoft Teams** e um cliente **Git completo** — usando as CLIs oficiais e os logins que você já tem no Mac.
+Run **Codex**, **Claude Code**, **GitHub Copilot**, **Google Antigravity**, and **OpenCode** sessions side by side with **GitHub**, **Azure DevOps**, **Microsoft Teams**, and a **full Git client** — using the official CLIs and the logins you already have on your Mac.
 
-[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?style=flat-square&logo=apple&logoColor=white)](#instalar)
-[![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](#compilar)
+[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?style=flat-square&logo=apple&logoColor=white)](#install)
+[![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](#build-locally)
 [![Releases](https://img.shields.io/github/v/release/dbemfica/MyWorkStation?style=flat-square&label=release)](https://github.com/dbemfica/MyWorkStation/releases)
-[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue?style=flat-square)](LICENSE)
+[![MIT License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 
-[Instalar](#instalar) · [Recursos](#por-que-usar-o-my-workstation) · [Integrações](#integracoes-e-conectores) · [Segurança](#privacidade-e-seguranca) · [Compilar](#compilar)
+[Install](#install) · [Features](#why-use-my-workstation) · [Integrations](#integrations-and-connectors) · [Security](#privacy-and-security) · [Build](#build-locally)
 
 </div>
 
 ---
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="Demonstração do My Workstation alternando entre Dashboard, Diff lado a lado, Merge e Grafo Git" width="920" />
+  <img src="docs/assets/demo.gif" alt="My Workstation demo switching between the Dashboard, side-by-side diff, merge, and Git graph" width="920" />
 </p>
 
-## Por que usar o My Workstation?
+## Why use My Workstation?
 
-Alternar entre cinco terminais, abas do navegador, clientes de Git e quadros de tarefas quebra o foco. O **My Workstation** reúne todo o fluxo de engenharia em um app nativo feito em **Swift 6 + SwiftUI**, rápido, discreto e focado em privacidade.
+Switching between five terminals, browser tabs, Git clients, and task boards breaks your focus. **My Workstation** brings the entire engineering workflow together in a native app built with **Swift 6 + SwiftUI** that is fast, unobtrusive, and focused on privacy.
 
-- **Um lugar para todos os seus agentes:** abra sessões paralelas com os principais agentes de código do mercado, sem trocar de janela nem perder o contexto.
-- **Zero duplicação de login:** reaproveite as CLIs oficiais já instaladas no seu Mac e a autenticação de cada uma. Todas as integrações são opcionais.
-- **Várias contas do mesmo agente:** use, por exemplo, a conta pessoal e a da empresa no mesmo app, cada uma com login, cota e consumo separados. A conversa fica presa à conta em que começou e nunca muda de conta sozinha. [Veja como funciona](#multiplas-contas).
-- **Do card ao código sem atrito:** puxe uma issue do GitHub ou um card do Azure Boards pelo menu `#`, refine os requisitos com o agente em modo de planejamento e só implemente depois da sua aprovação.
-- **Git nativo e editável:** inspecione o grafo de commits, edite diffs hunk a hunk, resolva conflitos de merge em painéis e gerencie worktrees e stashes sem sair do app.
-- **Controle real de uso e custos:** acompanhe cota, consumo, tokens, cache e custo estimado por dia, modelo e sessão com `⌘U`.
-- **Privacidade por padrão:** credenciais do app ficam exclusivamente no Keychain do macOS, sem telemetria e sem buscas automáticas de atualização.
+- **One place for all your agents:** open parallel sessions with the leading coding agents without switching windows or losing context.
+- **No duplicate logins:** reuse the official CLIs already installed on your Mac and their existing authentication. Every integration is optional.
+- **Multiple accounts for the same agent:** for example, use your personal and work accounts in the same app, each with its own login, quota, and usage. A conversation stays tied to the account it started with and never switches accounts on its own. [See how it works](#-multiple-accounts-for-the-same-agent).
+- **From card to code without friction:** pull in a GitHub issue or an Azure Boards card from the `#` menu, refine the requirements with the agent in planning mode, and implement only after you approve.
+- **Native, editable Git:** inspect the commit graph, edit diffs hunk by hunk, resolve merge conflicts in panes, and manage worktrees and stashes without leaving the app.
+- **Real control over usage and costs:** track quota, usage, tokens, cache, and estimated cost by day, model, and session with `⌘U`.
+- **Private by default:** the app's credentials are stored exclusively in the macOS Keychain, with no telemetry and no automatic update checks.
 
----
-
-## Principais telas
-
-| Dashboard unificado | Diff lado a lado editável |
-| :---: | :---: |
-| ![Dashboard do My Workstation com plano, revisões e entregas](docs/assets/dashboard-crop.png) | ![Editor de diff lado a lado do My Workstation](docs/assets/git-diff.png) |
-
-| Resolução visual de conflitos | Grafo de commits e histórico |
-| :---: | :---: |
-| ![Resolução de merge em três painéis no My Workstation](docs/assets/git-merge.png) | ![Grafo de branches e detalhes de commit no My Workstation](docs/assets/git-graph.png) |
-
-> *Capturas geradas com dados 100% sintéticos no modo simulado do app.*
+> **Interface language:** the app's interface is in Brazilian Portuguese. This README shows the on-screen labels in bold, followed by their English translation in parentheses.
 
 ---
 
-## O que vem incluído
+## Main screens
 
-### 🤖 Sessões multi-agente em paralelo
-- Conversas em streaming fluido com realce de código, anexos por arrastar e soltar e pré-visualização de imagens.
-- **Ditado por voz local** usando o reconhecimento de fala da Apple no próprio Mac (o áudio é transcrito e descartado).
-- Seção **Trabalhando** na barra lateral para acompanhar sessões em execução e tarefas em segundo plano sem perder o foco no que aguarda sua decisão.
-- Cartões claros de aprovação e perguntas interativas antes que o agente faça alterações críticas.
+| Unified dashboard | Editable side-by-side diff |
+| :---: | :---: |
+| ![My Workstation dashboard with plan, reviews, and deliveries](docs/assets/dashboard-crop.png) | ![My Workstation side-by-side diff editor](docs/assets/git-diff.png) |
 
-<a id="multiplas-contas"></a>
+| Visual conflict resolution | Commit graph and history |
+| :---: | :---: |
+| ![Three-pane merge resolution in My Workstation](docs/assets/git-merge.png) | ![Branch graph and commit details in My Workstation](docs/assets/git-graph.png) |
 
-### 👥 Várias contas do mesmo agente
-Em **Configurações → Conectores**, clique em **Adicionar conta** para ter mais de uma conta no Claude Code, Codex, GitHub Copilot ou OpenCode. O login que já existe no Mac vira a conta **Principal**. O Google Antigravity aceita uma só, porque a CLI não separa os logins.
+> *Screenshots generated with 100% synthetic data in the app's simulated mode.*
 
-**Como a conta é escolhida**
+---
 
-| Situação | Conta usada |
+## What's included
+
+### 🤖 Parallel multi-agent sessions
+- Smooth streaming conversations with syntax highlighting, drag-and-drop attachments, and image previews.
+- **Local voice dictation** using Apple's speech recognition on your Mac (audio is transcribed and discarded).
+- A **Trabalhando** (Working) section in the sidebar for tracking running sessions and background tasks without losing focus on what needs your decision.
+- Clear approval cards and interactive questions before the agent makes critical changes.
+
+### 👥 Multiple accounts for the same agent
+In **Configurações → Conectores** (Settings → Connectors), click **Adicionar conta** (Add account) to have more than one account in Claude Code, Codex, GitHub Copilot, or OpenCode. The login that already exists on your Mac becomes the **Principal** (Primary) account. Google Antigravity supports only one because its CLI does not keep logins separate.
+
+**How the account is chosen**
+
+| Situation | Account used |
 | --- | --- |
-| Conversa nova | A escolhida no seletor de modelos. Ao selecionar um agente, o app sugere a conta **Padrão** dele, definida em **Configurações → Conectores**, ou a **Principal** se nenhuma foi definida. |
-| Conversa com turnos | A mesma do primeiro turno com aquele agente. Para usar outra, o app abre uma conversa nova, sem o histórico. |
-| Execução em paralelo | A que a conversa já usa em cada agente. Para um agente novo, a padrão dele. |
-| Conta desconectada, removida ou com o login trocado | Nenhuma. O envio é bloqueado, o texto é preservado e o app pede a sua ação. |
+| New conversation | The one chosen in the model picker. When you select an agent, the app suggests its **Padrão** (Default) account, set in **Configurações → Conectores** (Settings → Connectors), or the **Principal** (Primary) account if none has been set. |
+| Conversation with turns | The same one used in the first turn with that agent. To use another, the app opens a new conversation without the history. |
+| Parallel run | The one the conversation already uses for each agent. For a new agent, its default account. |
+| Account disconnected, removed, or with a changed login | None. Sending is blocked, your text is preserved, and the app asks you to take action. |
 
-**Para quem desenvolve**
+**For developers**
 
-- `AgentAccountRef` identifica a conta pelo par agente e conta. Só o `ConnectorID` não basta.
-- `AgentAccountBook` guarda o cadastro e a conta padrão de cada agente. `AgentAccountsController` resolve o conector, o estado e o bloqueio de cada conta.
-- `SessionsController.preferredAccount(for:in:)` escolhe a conta sugerida, e `canSelect(_:_:)` impede mover uma conversa com turnos para outra conta do mesmo agente.
-- `verifyLogin(_:)` confere o login antes de cada turno, nos agentes que informam a identidade.
-- `AgentProfile` define as variáveis de ambiente que isolam a pasta de cada conta adicional, como `CLAUDE_CONFIG_DIR` e `CODEX_HOME`. A conta principal usa o perfil padrão da CLI, sem alterações.
-- `AgentSwitchRuleTests` e `TurnLoginCheckTests` travam essas regras.
+- `AgentAccountRef` identifies the account by the agent and account pair. The `ConnectorID` alone is not enough.
+- `AgentAccountBook` stores the account records and each agent's default account. `AgentAccountsController` resolves the connector, state, and blocking of each account.
+- `SessionsController.preferredAccount(for:in:)` chooses the suggested account, and `canSelect(_:_:)` prevents moving a conversation with turns to another account of the same agent.
+- `verifyLogin(_:)` checks the login before each turn for agents that report their identity.
+- `AgentProfile` defines the environment variables that isolate each additional account's folder, such as `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. The primary account uses the CLI's default profile, unchanged.
+- `AgentSwitchRuleTests` and `TurnLoginCheckTests` enforce these rules.
 
-Veja o isolamento de cada CLI e os limites em [docs/contas-de-agentes.md](docs/contas-de-agentes.md).
+See how each CLI is isolated, along with the limits, in [docs/contas-de-agentes.md](docs/contas-de-agentes.md) (in Portuguese).
 
-### 📋 Dashboard unificado
-- Visão centralizada do seu plano de trabalho, **Aguardando minha revisão** e **Entregas da semana anterior**.
-- Suporta tags dos cards do Azure Boards, métricas clicáveis e atualização inteligente (o plano vale 15 minutos e o histórico da semana anterior vale 24 horas).
-- Os dados pertencem à conta conectada: trocar de conta ou desconectar limpa tudo da memória e do cache local.
+### 📋 Unified dashboard
+- A centralized view of your work plan, **Aguardando minha revisão** (Awaiting my review), and **Entregas da semana anterior** (Last week's deliveries).
+- Supports Azure Boards card tags, clickable metrics, and smart refresh (the plan is valid for 15 minutes and the previous week's history for 24 hours).
+- Data belongs to the connected account: switching accounts or disconnecting clears everything from memory and the local cache.
 
-### 🧭 Refinamento de requisitos antes de executar
-Escolha uma issue do GitHub ou um card do Azure Boards no menu `#` e selecione **Refinar antes de executar**:
-1. O agente lê o card (título, descrição, critérios de aceite, comentários e lista de anexos) como dado de terceiros.
-2. Analisa o projeto em modo de planejamento, tira dúvidas e entrega uma especificação estruturada.
-3. A implementação só começa após **Aprovar e implementar**, com nova conferência de mudanças no card.
-4. Opcionalmente, você pode publicar a especificação de volta no card original (**Atualizar card original**) revisando o diff antes.
+### 🧭 Requirements refinement before execution
+Choose a GitHub issue or an Azure Boards card from the `#` menu and select **Refinar antes de executar** (Refine before running):
+1. The agent reads the card (title, description, acceptance criteria, comments, and attachment list) as third-party data.
+2. It analyzes the project in planning mode, asks clarifying questions, and delivers a structured specification.
+3. Implementation starts only after **Aprovar e implementar** (Approve and implement), with another check for changes to the card.
+4. Optionally, you can publish the specification back to the original card (**Atualizar card original**, Update original card) after reviewing the diff.
 
-Veja todos os detalhes e limites em [docs/refinamento-de-requisitos.md](docs/refinamento-de-requisitos.md).
+See all the details and limits in [docs/refinamento-de-requisitos.md](docs/refinamento-de-requisitos.md) (in Portuguese).
 
-### 🔀 Cliente Git completo embutido
-- Grafo visual de branches e commits, histórico por arquivo e comparação entre branches.
-- Editor de diff lado a lado/unificado com ações por hunk.
-- Resolução visual de conflitos de merge em painéis.
-- Gerenciamento de **stashes**, **worktrees** e remotos com barra de status sempre visível.
+### 🔀 Full built-in Git client
+- Visual branch and commit graph, per-file history, and branch comparison.
+- Side-by-side/unified diff editor with per-hunk actions.
+- Visual merge conflict resolution in panes.
+- **Stash**, **worktree**, and remote management with an always-visible status bar.
 
-### 📥 Entrada (Inbox) e Uso (`⌘U`)
-- Centralize menções, notificações e revisões pendentes de GitHub, Azure DevOps e Microsoft Teams.
-- Acompanhe o consumo de tokens, cache e custo estimado por dia, modelo e sessão em um painel dedicado.
-- Com várias contas, veja a cota e o consumo de cada uma em separado.
+### 📥 Inbox (Entrada) and Usage (`⌘U`)
+- Centralize mentions, notifications, and pending reviews from GitHub, Azure DevOps, and Microsoft Teams.
+- Track token usage, cache, and estimated cost by day, model, and session in a dedicated panel.
+- With multiple accounts, see the quota and usage of each one separately.
 
 ---
 
-<a id="integracoes-e-conectores"></a>
+## Integrations and connectors
 
-## Integrações e conectores
+All integrations are **optional** and independent. Claude Code, Codex, GitHub Copilot, and OpenCode support [multiple accounts](#-multiple-accounts-for-the-same-agent):
 
-Todas as integrações são **opcionais** e independentes. Claude Code, Codex, GitHub Copilot e OpenCode aceitam [várias contas](#multiplas-contas):
-
-| Tipo | Conector | Como conecta |
+| Type | Connector | How it connects |
 | --- | --- | --- |
-| Agente | **Codex (OpenAI)** | CLI oficial `codex app-server`, com login ChatGPT |
-| Agente | **Claude Code (Anthropic)** | CLI oficial `claude` (`stream-json`), com login `claude.ai` |
-| Agente | **GitHub Copilot** | GitHub Copilot CLI, com o login da própria CLI |
-| Agente | **Google Antigravity** | CLI oficial `agy`, com login Google na própria CLI |
-| Agente | **OpenCode** | CLI oficial `opencode`, com o provedor configurado na CLI |
-| Serviço | **GitHub** | Repositórios, Issues, Pull Requests e Actions via `gh` |
-| Serviço | **Azure DevOps** | Boards, Repos e Pipelines via API REST com PAT no Keychain |
-| Serviço | **Microsoft Teams** | Menções, chats e canais via Microsoft Graph (MSAL) |
+| Agent | **Codex (OpenAI)** | Official `codex app-server` CLI, with ChatGPT login |
+| Agent | **Claude Code (Anthropic)** | Official `claude` CLI (`stream-json`), with `claude.ai` login |
+| Agent | **GitHub Copilot** | GitHub Copilot CLI, with the CLI's own login |
+| Agent | **Google Antigravity** | Official `agy` CLI, with Google login in the CLI itself |
+| Agent | **OpenCode** | Official `opencode` CLI, with the provider configured in the CLI |
+| Service | **GitHub** | Repositories, Issues, Pull Requests, and Actions via `gh` |
+| Service | **Azure DevOps** | Boards, Repos, and Pipelines via REST API with a PAT in the Keychain |
+| Service | **Microsoft Teams** | Mentions, chats, and channels via Microsoft Graph (MSAL) |
 
 ---
 
-<a id="instalar"></a>
+## Install
 
-## Instalar
+Requires **macOS 26** or later on a Mac with Apple silicon or an Intel processor.
 
-Requer **macOS 26** ou superior, em Mac com Apple Silicon ou Intel.
+1. Download the latest `.dmg` file from [Releases](https://github.com/dbemfica/MyWorkStation/releases).
+2. Open the DMG and drag **My Workstation** to **Applications**.
+3. Open the app.
 
-1. Baixe o arquivo `.dmg` mais recente em [Releases](https://github.com/dbemfica/MyWorkStation/releases).
-2. Abra o DMG e arraste o **My Workstation** para **Applications**.
-3. Abra o app.
+> **First launch without notarization:** if a version is not notarized by Apple, the release page says so. In that case, try to open the app once, then allow it in **System Settings → Privacy & Security → Open Anyway**.
 
-> **Primeira abertura sem notarização:** se a versão não for notarizada pela Apple, a página da release avisa. Nesse caso, tente abrir o app uma vez e libere em **Ajustes do Sistema → Privacidade e Segurança → Abrir Mesmo Assim**.
-
-Para conferir a integridade do download, baixe também o arquivo `.sha256` e execute na mesma pasta:
+To verify the integrity of the download, also download the `.sha256` file and run this in the same folder:
 
 ```bash
 shasum -a 256 -c MyWorkstation-*.dmg.sha256
 ```
 
-### Atualizar
+### Update
 
-Abra **Configurações → Aplicativo** e clique em **Buscar atualizações**. O app baixa e prepara a nova versão assinada; para concluir, clique em **Reiniciar e atualizar**. Nenhuma busca é feita sem o seu clique.
+Open **Configurações → Aplicativo** (Settings → Application) and click **Buscar atualizações** (Check for updates). The app downloads and prepares the new signed version; to finish, click **Reiniciar e atualizar** (Restart and update). The app never checks for updates unless you click.
 
-*As versões até a 0.1.1 não possuem esse recurso e precisam ser atualizadas manualmente pelo DMG.*
-
----
-
-<a id="privacidade-e-seguranca"></a>
-
-## Privacidade e segurança
-
-O My Workstation foi desenhado para uso em repositório público e ambientes exigentes:
-
-- **Credenciais exclusivamente no Keychain do macOS:** tokens e PATs gerenciados pelo app (como o do Azure DevOps) nunca vão para preferências, estado salvo, logs ou arquivos locais.
-- **Login compartilhado preservado:** nas integrações via CLI, o app não copia nem persiste suas credenciais. Desconectar encerra apenas a integração local.
-- **Contas isoladas:** cada conta adicional de um agente usa uma pasta de perfil própria, e a CLI administra o login. Se uma conta fica indisponível, nada é enviado por outra.
-- **Rede e processos isolados:** requisições autenticadas validam o destino permitido, usam HTTPS sem cookies nem cache em disco e processos filhos passam por sanitização de ambiente.
-- **Atualizações assinadas:** o `appcast.xml` e o DMG são verificados com assinatura Sparkle antes da extração.
-
-Veja em [SECURITY.md](SECURITY.md) onde os dados locais ficam guardados e como relatar uma vulnerabilidade em privado.
+*Versions up to 0.1.1 do not have this feature and must be updated manually using the DMG.*
 
 ---
 
-<a id="compilar"></a>
+## Privacy and security
 
-## Compilar localmente
+My Workstation was designed for use in a public repository and demanding environments:
 
-Requer **Xcode 27** e **XcodeGen**.
+- **Credentials exclusively in the macOS Keychain:** tokens and PATs managed by the app (such as the Azure DevOps one) never go into preferences, saved state, logs, or local files.
+- **Shared login preserved:** in CLI-based integrations, the app does not copy or persist your credentials. Disconnecting ends only the local integration.
+- **Isolated accounts:** each additional agent account uses its own profile folder, and the CLI manages the login. If an account becomes unavailable, nothing is sent through another one.
+- **Isolated networking and processes:** authenticated requests validate the allowed destination and use HTTPS without cookies or disk cache, and child processes go through environment sanitization.
+- **Signed updates:** the `appcast.xml` and the DMG are verified with a Sparkle signature before extraction.
+
+See [SECURITY.md](SECURITY.md) (in Portuguese) for where local data is stored and how to report a vulnerability privately.
+
+---
+
+## Build locally
+
+Requires **Xcode 27** and **XcodeGen**.
 
 ```bash
 brew install xcodegen gitleaks
@@ -184,67 +176,67 @@ scripts/install-hooks.sh
 scripts/build-release.sh
 ```
 
-O app compilado fica em `build/Release/`. Para abrir no Xcode, rode `xcodegen generate` e abra `MyWorkstation.xcodeproj`.
+The built app is in `build/Release/`. To open it in Xcode, run `xcodegen generate` and open `MyWorkstation.xcodeproj`.
 
-As convenções de código, arquitetura, desempenho e testes estão documentadas em [AGENTS.md](AGENTS.md).
+Code, architecture, performance, and testing conventions are documented in [AGENTS.md](AGENTS.md) (in Portuguese).
 
 ---
 
 <details>
-<summary><strong>Publicar uma nova versão (mantenedores)</strong></summary>
+<summary><strong>Publish a new version (maintainers)</strong></summary>
 
-Com a chave das atualizações configurada e a branch `main` local limpa, execute:
+With the update key configured and a clean local `main` branch, run:
 
 ```bash
 scripts/release.sh
 ```
 
-1. O script sugere a próxima versão a partir da última tag e mostra a descrição da release para edição.
-2. Após a confirmação, atualiza `CFBundleShortVersionString` e `CFBundleVersion`, faz o commit e cria a tag.
-3. O DMG e o `appcast.xml` são gerados neste Mac, a partir do commit da tag. Se algo falhar, o commit e a tag são desfeitos e nada vai para o GitHub. O macOS pode pedir acesso à chave do Sparkle: escolha **Permitir**.
-4. O script envia a `main` e a tag e cria um **rascunho** em Releases com os arquivos.
-5. Baixe o DMG do rascunho, teste e confirme a publicação marcando a versão como **Latest**.
+1. The script suggests the next version based on the latest tag and shows the release description for editing.
+2. After you confirm, it updates `CFBundleShortVersionString` and `CFBundleVersion`, commits, and creates the tag.
+3. The DMG and `appcast.xml` are generated on this Mac from the tagged commit. If anything fails, the commit and tag are undone and nothing goes to GitHub. macOS may ask for access to the Sparkle key: choose **Allow**.
+4. The script pushes `main` and the tag and creates a **draft** in Releases with the files.
+5. Download the DMG from the draft, test it, and confirm publication by marking the version as **Latest**.
 
-Os testes rodam nos PRs; se algo entrou na `main` sem PR, rode `scripts/test.sh` antes.
+Tests run on PRs; if anything landed on `main` without a PR, run `scripts/test.sh` first.
 
-| Comando | Uso |
+| Command | Purpose |
 | --- | --- |
-| `scripts/release.sh --dry-run` | Só mostra a versão e a descrição |
-| `scripts/release.sh --finish v<versão>` | Retoma uma tag já enviada usando o rascunho existente ou gerando os arquivos localmente |
-| `scripts/release.sh --actions` | Gera o DMG no GitHub Actions pelo fluxo [release.yml](.github/workflows/release.yml) (combina com `--finish`) |
+| `scripts/release.sh --dry-run` | Only shows the version and description |
+| `scripts/release.sh --finish v<version>` | Resumes an already pushed tag using the existing draft or by generating the files locally |
+| `scripts/release.sh --actions` | Generates the DMG in GitHub Actions using the [release.yml](.github/workflows/release.yml) workflow (can be combined with `--finish`) |
 
-Para ensaiar sem criar uma versão, use `scripts/build-release.sh` e depois `scripts/package-dmg.sh`.
+To rehearse without creating a version, use `scripts/build-release.sh` and then `scripts/package-dmg.sh`.
 
-### Chave das atualizações
+### Update key
 
-O app só instala atualizações assinadas com a chave do projeto. Configure uma única vez, depois de compilar:
+The app only installs updates signed with the project's key. Set it up once, after building:
 
-1. Rode `build/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys`. A chave privada fica no seu Keychain e o comando exibe a chave pública.
-2. Copie a chave pública para `SUPublicEDKey`, em `project.yml`, e rode `xcodegen generate`.
-3. Exporte a chave privada com `-x` para fora do repositório, guarde em um gerenciador de senhas e apague o arquivo. Para `--actions`, cadastre o conteúdo em `SPARKLE_PRIVATE_KEY` no GitHub Actions.
+1. Run `build/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys`. The private key is stored in your Keychain, and the command displays the public key.
+2. Copy the public key to `SUPublicEDKey` in `project.yml` and run `xcodegen generate`.
+3. Export the private key with `-x` to a location outside the repository, store it in a password manager, and delete the file. For `--actions`, add its contents as `SPARKLE_PRIVATE_KEY` in GitHub Actions.
 
-Não perca essa chave: sem ela e sem um certificado Developer ID, apps já instalados deixam de aceitar atualizações.
+Do not lose this key: without it and without a Developer ID certificate, installed apps will no longer accept updates.
 
-### Assinar e notarizar
+### Sign and notarize
 
-Sem certificado, o DMG sai com assinatura ad hoc (o macOS bloqueia a primeira abertura e volta a pedir acesso ao Keychain a cada versão). Com o Apple Developer Program, informe `SIGN_IDENTITY`, `NOTARY_KEY_PATH`, `NOTARY_KEY_ID` e `NOTARY_ISSUER_ID` ao `scripts/release.sh` (detalhes em `scripts/package-dmg.sh`).
+Without a certificate, the DMG is ad hoc signed (macOS blocks the first launch and asks for Keychain access again with each version). With the Apple Developer Program, provide `SIGN_IDENTITY`, `NOTARY_KEY_PATH`, `NOTARY_KEY_ID`, and `NOTARY_ISSUER_ID` to `scripts/release.sh` (details in `scripts/package-dmg.sh`).
 
-Para `--actions`, cadastre os cinco segredos em **Settings → Secrets and variables → Actions**:
+For `--actions`, add the five secrets in **Settings → Secrets and variables → Actions**:
 
-| Segredo | Conteúdo |
+| Secret | Contents |
 | --- | --- |
-| `MACOS_CERTIFICATE_P12` | Certificado **Developer ID Application** com chave privada, exportado em `.p12` e em Base64 |
-| `MACOS_CERTIFICATE_PASSWORD` | Senha do `.p12` |
-| `NOTARY_KEY_P8` | Conteúdo do `.p8` de uma chave de equipe do App Store Connect |
-| `NOTARY_KEY_ID` | ID dessa chave |
-| `NOTARY_ISSUER_ID` | ID do emissor |
+| `MACOS_CERTIFICATE_P12` | **Developer ID Application** certificate with its private key, exported as `.p12` and Base64-encoded |
+| `MACOS_CERTIFICATE_PASSWORD` | Password for the `.p12` |
+| `NOTARY_KEY_P8` | Contents of the `.p8` for an App Store Connect team key |
+| `NOTARY_KEY_ID` | ID of that key |
+| `NOTARY_ISSUER_ID` | Issuer ID |
 
-O nome do titular do certificado fica visível na assinatura do app.
+The certificate holder's name is visible in the app's signature.
 
 </details>
 
 ---
 
-## Licença
+## License
 
-Distribuído sob a licença [MIT](LICENSE). Marcas e logotipos de terceiros não estão cobertos por ela, e o projeto não é afiliado às empresas citadas. Veja [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Distributed under the [MIT](LICENSE) license. Third-party trademarks and logos are not covered by it, and the project is not affiliated with the companies mentioned. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
