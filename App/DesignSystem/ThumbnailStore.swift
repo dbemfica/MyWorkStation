@@ -111,12 +111,12 @@ struct ThumbnailView<Content: View>: View {
 
 /// Prévia de imagem dentro de uma área, com o espaço reservado antes de a miniatura chegar.
 struct PreviewImage: View {
-    let data: Data
+    let source: ImageThumbnailSource
     let size: CGSize
     let box: CGSize
 
     var body: some View {
-        ThumbnailView(source: .data(data), box: box) { image in
+        ThumbnailView(source: source, box: box) { image in
             Color.clear
                 .aspectRatio(size.width / max(1, size.height), contentMode: .fit)
                 .overlay { if let image { Image(decorative: image, scale: 1).resizable() } }

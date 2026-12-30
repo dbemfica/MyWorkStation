@@ -1,17 +1,38 @@
 import Foundation
 
+/// Dimensões de uma imagem em pixels, já na orientação em que ela aparece.
+public struct PixelSize: Hashable, Sendable {
+    public let width: Int
+    public let height: Int
+
+    public init(width: Int, height: Int) {
+        self.width = width
+        self.height = height
+    }
+
+    /// Tamanho exibido: cabe na área, mantém a proporção e nunca amplia.
+    public func fitted(in box: CGSize) -> CGSize {
+        let size = CGSize(width: Double(max(1, width)), height: Double(max(1, height)))
+        let scale = min(1, box.width / size.width, box.height / size.height)
+        return CGSize(width: size.width * scale, height: size.height * scale)
+    }
+}
+
 /// Documento ou mídia que o agente gerou num turno, já localizado no disco.
 public struct GeneratedFile: Hashable, Sendable, Identifiable {
     public let path: String
     public let byteCount: Int
+    /// Só em imagens cujo cabeçalho pôde ser lido.
+    public let pixelSize: PixelSize?
     public var id: String { path }
     public var name: String { (path as NSString).lastPathComponent }
     public var fileExtension: String { (path as NSString).pathExtension.lowercased() }
     public var isImage: Bool { AttachmentPolicy.imageMediaType(forExtension: fileExtension) != nil }
 
-    public init(path: String, byteCount: Int) {
+    public init(path: String, byteCount: Int, pixelSize: PixelSize? = nil) {
         self.path = path
         self.byteCount = byteCount
+        self.pixelSize = pixelSize
     }
 }
 

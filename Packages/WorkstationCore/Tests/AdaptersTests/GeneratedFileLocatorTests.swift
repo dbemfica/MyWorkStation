@@ -63,4 +63,15 @@ import Testing
             #expect(await GeneratedFileLocator().resolve("app/outro.swift", from: folder) == nil)
         }
     }
+
+    @Test func readsTheSizeOfImagesOnly() async throws {
+        try await withFolder { root in
+            let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII="))
+            try png.write(to: root.appendingPathComponent("app/certa.png"))
+            try write("app/corrompida.png", in: root, at: start)
+            try write("app/a.pdf", in: root, at: start)
+            let files = await GeneratedFileLocator().locate(search(root, changed: ["app/certa.png", "app/corrompida.png", "app/a.pdf"], since: nil))
+            #expect(files.map(\.pixelSize) == [PixelSize(width: 1, height: 1), nil, nil])
+        }
+    }
 }
