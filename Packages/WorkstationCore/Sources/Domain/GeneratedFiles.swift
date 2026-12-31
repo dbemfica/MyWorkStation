@@ -1,3 +1,5 @@
+// Explícito por causa do `CGSize`: sem ele, o compilador cai na otimização do build Release.
+import CoreGraphics
 import Foundation
 
 /// Dimensões de uma imagem em pixels, já na orientação em que ela aparece.
