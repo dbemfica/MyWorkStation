@@ -474,7 +474,7 @@ public final class SessionWorkspaceController {
                     try await git.publish(remote: "origin", branch: branch, at: dir)
                     return .confirmed
                 } catch {
-                    return .recoverableFailure((error as? NormalizedError)?.shownMessage ?? .verbatim(String(describing: error)))
+                    return .recoverableFailure((error as? NormalizedError)?.shownMessage ?? .diagnostic(String(describing: error)))
                 }
             })
     }
@@ -519,7 +519,7 @@ public final class SessionWorkspaceController {
                     self?.sessions.appendSystemMessage(id, AppText("notice.pullRequestOpened", "Pull request aberto: \(pr.repository)#\(pr.number) — \(pr.title)", "\(pr.repository)#\(pr.number)", pr.title))
                     return .confirmed
                 } catch {
-                    return .recoverableFailure((error as? NormalizedError)?.shownMessage ?? .verbatim(String(describing: error)))
+                    return .recoverableFailure((error as? NormalizedError)?.shownMessage ?? .diagnostic(String(describing: error)))
                 }
             })
     }

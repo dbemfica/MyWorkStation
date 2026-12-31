@@ -105,7 +105,7 @@ public final class ShellCommandsController {
             let last = await entry.output.snapshot()
             finish(activity, entry, last, exitCode: Int(code), state: entry.isStopped ? .declined : code == 0 ? .completed : .failed)
         } catch {
-            let message = (error as? NormalizedError)?.message ?? error.localizedDescription
+            let message = (error as? NormalizedError)?.message ?? CredentialRedaction.redact(error.localizedDescription)
             finish(activity, entry, (message, false), exitCode: nil, state: .failed)
         }
     }

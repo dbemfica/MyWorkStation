@@ -123,7 +123,7 @@ public final class AppleSpeechRecognizer: SpeechRecognitionPort, @unchecked Send
                 }
                 output.finish()
             } catch {
-                output.finish(throwing: SpeechFailure.engine(.verbatim(error.localizedDescription)))
+                output.finish(throwing: SpeechFailure.engine(.diagnostic(error.localizedDescription)))
             }
         }
         let observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in

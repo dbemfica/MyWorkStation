@@ -238,7 +238,7 @@ public final class TerminalsController {
                 entry.process = nil
             }
         } catch {
-            entry.error = (error as? NormalizedError)?.shownMessage ?? .verbatim(error.localizedDescription)
+            entry.error = (error as? NormalizedError)?.shownMessage ?? .diagnostic(error.localizedDescription)
         }
     }
 
@@ -347,6 +347,6 @@ public final class CaptureController {
         if let normalized = error as? NormalizedError {
             return normalized.shownText
         }
-        return .verbatim(error.localizedDescription)
+        return .diagnostic(error.localizedDescription)
     }
 }

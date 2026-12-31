@@ -34,7 +34,7 @@ enum WorkspaceErrorText {
     static func describe(_ error: Error) -> AppText {
         if let normalized = error as? NormalizedError { return normalized.shownText }
         if let error = error as? any AppTextError { return error.text }
-        return .verbatim((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+        return .diagnostic((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
     }
 }
 

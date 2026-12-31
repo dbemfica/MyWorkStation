@@ -59,7 +59,7 @@ public struct LocalDevices: DevicePort {
 
     private func failure(_ device: DeviceTarget, _ stderr: String) -> NormalizedError {
         NormalizedError(code: "device-screenshot", message: AppText("adapters.couldntCaptureTheScreenOfName", "Não foi possível capturar a tela de \(device.name).", device.name),
-                        recovery: device.isRunning ? .verbatim(stderr.trimmingCharacters(in: .whitespacesAndNewlines)) : AppText("adapters.turnOnTheDeviceFirst", "Ligue o dispositivo primeiro."))
+                        recovery: device.isRunning ? .diagnostic(stderr.trimmingCharacters(in: .whitespacesAndNewlines)) : AppText("adapters.turnOnTheDeviceFirst", "Ligue o dispositivo primeiro."))
     }
 
     static func parseSimulators(_ json: String) -> [DeviceTarget] {

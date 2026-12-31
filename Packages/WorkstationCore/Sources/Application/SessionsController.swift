@@ -1368,7 +1368,7 @@ public final class SessionsController {
         } catch {
             guard !refused else { return .refused }
             guard let self = controller() else { return .released }
-            self.apply(.failed(NormalizedError(code: "runtime", message: String(describing: error))), session: id,
+            self.apply(.failed(NormalizedError(code: "runtime", message: .diagnostic(String(describing: error)))), session: id,
                        userMessageID: userMessageID, selection: selection, accepted: &accepted)
         }
         return refused ? .refused : .ended

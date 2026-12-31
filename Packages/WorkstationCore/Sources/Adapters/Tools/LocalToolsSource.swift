@@ -126,7 +126,7 @@ public struct LocalToolsSource: LocalToolsPort {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
             try SkillDocument.render(name: name, description: description, body: body).write(to: file, atomically: true, encoding: .utf8)
         } catch {
-            throw NormalizedError(code: "skill-write", message: AppText("adapters.couldntSaveTheSkill", "Não foi possível gravar o skill."), recovery: .verbatim(error.localizedDescription))
+            throw NormalizedError(code: "skill-write", message: AppText("adapters.couldntSaveTheSkill", "Não foi possível gravar o skill."), recovery: .diagnostic(error.localizedDescription))
         }
         return SkillInfo(name: name, description: description, path: file.path, source: "\(layout.name) · usuário")
     }
@@ -143,7 +143,7 @@ public struct LocalToolsSource: LocalToolsPort {
         do {
             try FileManager.default.removeItem(at: folder)
         } catch {
-            throw NormalizedError(code: "skill-remove", message: AppText("adapters.couldntRemoveTheSkill", "Não foi possível remover o skill."), recovery: .verbatim(error.localizedDescription))
+            throw NormalizedError(code: "skill-remove", message: AppText("adapters.couldntRemoveTheSkill", "Não foi possível remover o skill."), recovery: .diagnostic(error.localizedDescription))
         }
     }
 

@@ -121,7 +121,7 @@ struct FileBrowserView: View {
                 try await editor.save()
                 model.showToast(UIText(.panelFileSaved))
             } catch {
-                model.showToast(UIText(.panelFileNotSaved(localizedDescription: error.localizedDescription)))
+                model.showToast(UIText(.panelFileNotSaved(localizedDescription: CredentialRedaction.redact(error.localizedDescription))))
             }
         }
     }
