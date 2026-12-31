@@ -78,7 +78,7 @@ public struct SessionSection: Hashable, Sendable, Identifiable {
 
 /// Ordem da lista lateral sem filtro: paradas em cima, em execução embaixo.
 public struct SidebarOrder: Hashable, Sendable {
-    /// Soltas e de projeto: aguardando ação, concluídas e com falha, seguidas das disponíveis e pausadas.
+    /// Eventos mais recentes primeiro, seguidos das demais sessões paradas.
     public var idle: [AgentSession]
     /// Em execução, soltas ou de projeto, da última da lista para a primeira.
     public var working: [AgentSession]
@@ -93,12 +93,30 @@ public enum SessionOrganizer {
         let awaiting = stopped.filter { $0.status == .awaitingAction }
         let finished = stopped.filter { $0.status == .completed || $0.status == .failed }
         let available = stopped.filter { $0.status == .available || $0.status == .paused }
-        return SidebarOrder(idle: awaiting + finished + available, working: visible.filter(isWorking).reversed())
+        return SidebarOrder(idle: bySidebarEvent(awaiting + finished + available), working: visible.filter(isWorking).reversed())
     }
 
     /// Só a sessão em execução, ou à espera do que o agente deixou em segundo plano, fica embaixo:
     /// a que aguarda ação precisa do usuário e sobe com as paradas.
     private static func isWorking(_ session: AgentSession) -> Bool { session.status == .running || session.isAwaitingBackground }
+
+    /// Estado que pode registrar um evento na seção superior.
+    public static func eventStatus(_ session: AgentSession) -> SessionStatus? {
+        guard !isWorking(session) else { return nil }
+        switch session.status {
+        case .awaitingAction, .completed, .failed: return session.status
+        default: return nil
+        }
+    }
+
+    private static func bySidebarEvent(_ sessions: [AgentSession]) -> [AgentSession] {
+        sessions.sorted { lhs, rhs in
+            guard let leftDate = lhs.sidebarEventAt else { return false }
+            guard let rightDate = rhs.sidebarEventAt else { return true }
+            if leftDate != rightDate { return leftDate > rightDate }
+            return lhs.id.description < rhs.id.description
+        }
+    }
 
     public static func sections(_ sessions: [AgentSession], filter: SessionFilter, now: Date) -> [SessionSection] {
         sections(matching: sessions.filter { filter.matches($0, now: now) }, now: now)
@@ -114,7 +132,7 @@ public enum SessionOrganizer {
         let idle = rest.filter { !isWorking($0) }
 
         var result: [SessionSection] = []
-        if !idle.isEmpty { result.append(SessionSection(kind: .sessions, title: AppText("domain.sessions", "Sessões"), sessions: idle)) }
+        if !idle.isEmpty { result.append(SessionSection(kind: .sessions, title: AppText("domain.sessions", "Sessões"), sessions: bySidebarEvent(idle))) }
         if !snoozed.isEmpty { result.append(SessionSection(kind: .snoozed, title: AppText("domain.snoozed", "Adiadas"), sessions: snoozed)) }
         if !archived.isEmpty { result.append(SessionSection(kind: .archived, title: AppText("domain.archived", "Arquivadas"), sessions: archived)) }
         if !working.isEmpty { result.append(SessionSection(kind: .working, title: AppText("domain.working", "Trabalhando"), sessions: working)) }
