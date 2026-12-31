@@ -41,6 +41,8 @@ public final class SessionProjection: Identifiable {
     @ObservationIgnored private let source: (SessionID) -> AgentSession?
     @ObservationIgnored private var hidesActivity: Bool
     @ObservationIgnored var revealPacing = RevealPacing()
+    /// Janela mais ativa entre as que mostram esta conversa.
+    @ObservationIgnored private var activity = WindowActivity.focused
 
     private struct ReferenceSource: Equatable {
         let messages: [UUID]
@@ -113,7 +115,7 @@ public final class SessionProjection: Identifiable {
     public var timeline: SessionTimeline? {
         if let liveTimeline { return liveTimeline }
         guard let session = source(id) else { return nil }
-        let new = SessionTimeline(session, hidesActivity: hidesActivity, pacing: revealPacing)
+        let new = SessionTimeline(session, hidesActivity: hidesActivity, pacing: revealPacing, activity: activity)
         liveTimeline = new
         return new
     }
@@ -129,6 +131,15 @@ public final class SessionProjection: Identifiable {
     }
 
     // MARK: Atualização pelo controlador
+
+    func holdTimeline() { liveTimeline?.hold() }
+
+    func catchesUp(to new: WindowActivity) -> Bool { new.catchesUp(from: activity) }
+
+    func setActivity(_ new: WindowActivity) {
+        activity = new
+        liveTimeline?.setActivity(new)
+    }
 
     /// Tudo o que é leve: rascunho, cabeçalho, permissões, avisos e selo.
     func syncInfo(_ session: AgentSession) {

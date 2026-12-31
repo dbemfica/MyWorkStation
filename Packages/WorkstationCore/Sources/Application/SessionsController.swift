@@ -1727,14 +1727,25 @@ public final class SessionsController {
 
     private var currentStreamInterval: Duration? { activity == .focused ? streamInterval : RefreshPace(activity).stream }
 
-    /// Troca o ritmo dos lotes. Quando uma janela volta à vista ou ao foco, o que chegou aparece de uma vez.
-    public func setActivity(_ new: WindowActivity) {
-        guard new != activity else { return }
-        let catchesUp = new.catchesUp(from: activity)
-        activity = new
-        for batch in streamBatches.values {
-            if catchesUp { batch.flush() }
-            batch.setInterval(currentStreamInterval)
+    /// Troca o ritmo. Quando uma janela volta à vista ou ao foco, o que chegou aparece de uma vez.
+    /// - Parameters:
+    ///   - new: janela mais ativa do app, que decide os lotes de dados.
+    ///   - threads: janela mais ativa entre as que mostram cada conversa. As que não estão aqui ficam como estão.
+    public func setActivity(_ new: WindowActivity, threads: [SessionID: WindowActivity] = [:]) {
+        // Primeiro os dados, com a tela segura; depois a tela, já com tudo. Assim cada conversa muda uma vez só.
+        for id in threads.keys { projections[id]?.holdTimeline() }
+        if new != activity {
+            let catchesUp = new.catchesUp(from: activity)
+            activity = new
+            for batch in streamBatches.values {
+                if catchesUp { batch.flush() }
+                batch.setInterval(currentStreamInterval)
+            }
+        }
+        for (id, activity) in threads {
+            // Outra janela já mantinha os lotes, mas esta conversa volta agora: não espera o próximo.
+            if activity.isOnScreen, let batch = streamBatches[id], projections[id]?.catchesUp(to: activity) == true { batch.flush() }
+            projections[id]?.setActivity(activity)
         }
     }
 

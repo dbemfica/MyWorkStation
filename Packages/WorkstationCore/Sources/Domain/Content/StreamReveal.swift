@@ -11,8 +11,8 @@ public struct StreamReveal: Sendable {
     /// Linhas terminadas já lidas; usado pelos testes.
     public var scannedLines: Int { scan.lines }
 
-    private let interval: Duration
-    private let idle: Duration
+    private var interval: Duration
+    private var idle: Duration
     private var latest: String
     private var scan = Scan()
     private var changedAt = Duration.zero
@@ -40,6 +40,22 @@ public struct StreamReveal: Sendable {
             }
         }
         release(now: now)
+    }
+
+    /// Troca o ritmo e recalcula os prazos a partir da última entrega e da última mudança do texto.
+    public mutating func setPace(interval: Duration, idle: Duration, now: Duration) {
+        self.interval = interval
+        self.idle = idle
+        release(now: now)
+    }
+
+    /// Mostra tudo o que chegou, inclusive o trecho incompleto.
+    public mutating func releaseAll(_ text: String, now: Duration) {
+        update(text, now: now)
+        deadline = nil
+        guard displayed.utf8.count != latest.utf8.count else { return }
+        displayed = latest
+        releasedAt = now
     }
 
     private mutating func release(now: Duration) {
