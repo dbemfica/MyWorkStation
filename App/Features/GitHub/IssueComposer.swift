@@ -9,16 +9,16 @@ struct IssueComposer: View {
     var body: some View {
         @Bindable var area = model.gitHub
         VStack(alignment: .leading, spacing: Size.space3) {
-            TextField("Descreva a issue. A primeira linha é o título e #nome é uma label.", text: $area.promptText, axis: .vertical)
+            TextField(UIText(.githubNewIssuePlaceholder), text: $area.promptText, axis: .vertical)
                 .textFieldStyle(.plain)
                 .type(Typo.composer)
                 .lineLimit(2...8)
-                .accessibilityLabel("Descrição da nova issue")
+                .accessibilityLabel(UIText(.githubNewIssueDescription))
                 .accessibilityIdentifier("github-prompt")
             HStack {
-                Text("Option + Return quebra a linha.").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+                Text(UIText(.githubNewLineHint)).type(Typo.caption).foregroundStyle(Palette.textSecondary)
                 Spacer()
-                Button("Criar preview", systemImage: "plus") { preview() }
+                Button(UIText(.githubCreatePreview), systemImage: "plus") { preview() }
                     .buttonStyle(WSButtonStyle(variant: .primary))
                     .disabled(area.promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -31,7 +31,7 @@ struct IssueComposer: View {
     }
 
     private func preview() {
-        if !model.gitHub.makePreview() { model.showToast("Escreva um título na primeira linha.") }
+        if !model.gitHub.makePreview() { model.showToast(UIText(.githubTitleRequired)) }
     }
 
     private func previewPanel(_ draft: IssueDraft) -> some View {
@@ -39,10 +39,10 @@ struct IssueComposer: View {
         let title = Binding(get: { area.draft?.title ?? "" }, set: { area.draft?.title = $0 })
         let bodyText = Binding(get: { area.draft?.body ?? "" }, set: { area.draft?.body = $0 })
         let labels = Binding(get: { area.draft?.labels ?? [] }, set: { area.draft?.labels = $0 })
-        return GitHubPanel(title: "Pré-visualização da issue") {
+        return GitHubPanel(title: UIText(.githubIssuePreview)) {
             if !area.unknownLabels.isEmpty {
-                InlineNotice(tone: .warning, title: "Labels que não existem no repositório",
-                             detail: area.unknownLabels.map { "#\($0)" }.joined(separator: ", ") + ". Elas não serão enviadas.")
+                InlineNotice(tone: .warning, title: UIText(.githubUnknownLabels),
+                             detail: UIText(.githubUnknownLabelsHint(labels: area.unknownLabels.map { "#\($0)" }.joined(separator: ", "))))
             }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: Size.space4) {
@@ -53,8 +53,8 @@ struct IssueComposer: View {
             }
             HStack {
                 Spacer()
-                Button("Descartar preview") { area.discardPreview() }.buttonStyle(WSButtonStyle())
-                Button("Revisar e criar", systemImage: "checkmark") { model.requestIssueCreation() }
+                Button(UIText(.githubDiscardPreview)) { area.discardPreview() }.buttonStyle(WSButtonStyle())
+                Button(UIText(.githubReviewAndCreate), systemImage: "checkmark") { model.requestIssueCreation() }
                     .buttonStyle(WSButtonStyle(variant: .primary))
                     .disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.isGitHubOffline)
             }
@@ -63,17 +63,17 @@ struct IssueComposer: View {
 
     private func fields(_ title: Binding<String>, _ bodyText: Binding<String>, _ labels: Binding<[String]>) -> some View {
         VStack(alignment: .leading, spacing: Size.space3) {
-            LabeledField(label: "Título", placeholder: "Resumo da issue", text: title)
-            LabeledEditor(label: "Descrição", text: bodyText)
+            LabeledField(label: UIText(.githubFieldTitle), placeholder: UIText(.githubIssueSummary), text: title)
+            LabeledEditor(label: UIText(.githubFieldDescription), text: bodyText)
             LabelPicker(available: model.gitHub.labels, selection: labels)
         }
     }
 
     private func card(_ draft: IssueDraft) -> some View {
         VStack(alignment: .leading, spacing: Size.space2) {
-            Text("Nova issue").type(Typo.metadata).foregroundStyle(Palette.textSecondary)
-            Text(draft.title.isEmpty ? "(sem título)" : draft.title).type(Typo.bodyEmphasis)
-            Text(draft.body.isEmpty ? "Sem descrição." : draft.body).type(Typo.metadata).foregroundStyle(Palette.textSecondary).lineLimit(8)
+            Text(UIText(.githubNewIssue)).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+            Text(draft.title.isEmpty ? UIText(.githubUntitled) : .verbatim(draft.title)).type(Typo.bodyEmphasis)
+            Text(draft.body.isEmpty ? UIText(.dashboardNoDescription) : .verbatim(draft.body)).type(Typo.metadata).foregroundStyle(Palette.textSecondary).lineLimit(8)
             IssueTags(labels: draft.labels)
         }
         .padding(10)
@@ -81,6 +81,6 @@ struct IssueComposer: View {
         .background(RoundedRectangle(cornerRadius: 9).fill(Palette.surface))
         .overlay(RoundedRectangle(cornerRadius: 9).stroke(Palette.border, lineWidth: Size.borderWidth))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Card da nova issue: \(draft.title)")
+        .accessibilityLabel(UIText(.githubNewIssueCard(title: draft.title)))
     }
 }

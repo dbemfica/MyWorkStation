@@ -31,11 +31,10 @@ enum WorkspaceSheet: Identifiable {
 }
 
 enum WorkspaceErrorText {
-    static func describe(_ error: Error) -> String {
-        if let normalized = error as? NormalizedError {
-            return [normalized.message, normalized.recovery].compactMap { $0 }.joined(separator: " ")
-        }
-        return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+    static func describe(_ error: Error) -> AppText {
+        if let normalized = error as? NormalizedError { return normalized.shownText }
+        if let error = error as? any AppTextError { return error.text }
+        return .diagnostic((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
     }
 }
 
@@ -61,7 +60,8 @@ extension AppModel {
 
     func attachImage(_ data: Data, to id: SessionID) {
         do {
-            let attachment = try images.importImageData(data, name: "Imagem colada")
+            let name = AppText("session.pastedImage", "Imagem colada")
+            let attachment = try images.importImageData(data, name: name.source).named(name)
             if let rejection = sessions.addAttachment(id, attachment) { showToast(rejection.message) }
         } catch {
             showToast(WorkspaceErrorText.describe(error))
@@ -72,7 +72,7 @@ extension AppModel {
         if let rejection = sessions.addAttachment(id, .pastedText(text)) {
             showToast(rejection.message)
         } else {
-            showToast("Texto grande colado como anexo.")
+            showToast(UIText(.sessionLargeTextPastedAsAnAttachment))
         }
     }
 
@@ -81,8 +81,8 @@ extension AppModel {
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
-        panel.prompt = "Anexar"
-        panel.message = "Imagens vão como imagem; outros arquivos vão como caminho para o agente."
+        panel.prompt = text(UIText(.sessionAttachPrompt))
+        panel.message = text(UIText(.sessionAttachMessage))
         guard panel.runModal() == .OK else { return }
         attach(panel.urls, to: id)
     }
@@ -103,7 +103,7 @@ struct AttachmentStrip: View {
                 }
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Anexos da mensagem, \(session.draftAttachments.count)")
+            .accessibilityLabel(UIText(.sessionMessageAttachmentsDraftAttachmentsCount(draftAttachmentsCount: "\(session.draftAttachments.count)")))
             .accessibilityIdentifier("composer-attachments")
         }
     }
@@ -128,21 +128,21 @@ struct AttachmentChip: View {
             } else {
                 Image(systemName: attachment.kind == .image ? "photo" : "doc.plaintext").accessibilityHidden(true)
             }
-            Text(attachment.name).type(Typo.caption).lineLimit(1)
-            Text(ByteCountFormatter.string(fromByteCount: Int64(attachment.byteCount), countStyle: .file))
+            Text(attachment.nameText).type(Typo.caption).lineLimit(1)
+            Text(UIText.bytes(attachment.byteCount))
                 .type(Typo.caption).foregroundStyle(Palette.textSecondary)
             if let onRemove {
                 Button { onRemove() } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
                     .clickableCursor()
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Remover anexo \(attachment.name)")
+                    .accessibilityLabel(UIText { [name = attachment.nameText] text in .sessionRemoveAttachmentName(name: text(name)) })
             }
         }
         .padding(.horizontal, Size.space2)
         .padding(.vertical, 4)
         .background(Capsule().fill(Palette.rail))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(attachment.kind == .image ? "Imagem" : "Texto colado"): \(attachment.name)")
+        .accessibilityLabel(UIText.joined([UIText(attachment.kind == .image ? .sessionImage : .sessionPastedText), attachment.nameText], separator: ": "))
     }
 }
 
@@ -153,7 +153,7 @@ struct AttachmentGroup: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space2) {
             if attachments.count > 1 {
-                Text("\(attachments.count) anexos").type(Typo.sessionInfo).foregroundStyle(Palette.textSecondary)
+                Text(UIText(.sessionAttachmentsCountAttachments(attachmentsCount: attachments.count))).type(Typo.sessionInfo).foregroundStyle(Palette.textSecondary)
                     .accessibilityAddTraits(.isHeader)
             }
             WrappingRow(spacing: Size.space2) {
@@ -162,7 +162,7 @@ struct AttachmentGroup: View {
         }
         .padding(.top, Size.space1)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Anexos da mensagem, \(attachments.count)")
+        .accessibilityLabel(UIText(.sessionMessageAttachmentsAttachmentsCount(attachmentsCount: "\(attachments.count)")))
     }
 }
 
@@ -170,7 +170,7 @@ private struct AttachmentTile: View {
     static let preview = CGSize(width: 112, height: 72)
     let attachment: Attachment
 
-    private var kindLabel: String { attachment.kind == .image ? "Imagem" : "Texto colado" }
+    private var kindLabel: UIText { attachment.kind == .image ? UIText(.sessionImage) : UIText(.sessionPastedText) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -179,14 +179,14 @@ private struct AttachmentTile: View {
                 .background(Palette.codeBackground)
                 .clipShape(RoundedRectangle(cornerRadius: Size.radiusControl))
                 .overlay(RoundedRectangle(cornerRadius: Size.radiusControl).strokeBorder(Palette.componentBorder))
-            Text(attachment.name).type(Typo.caption).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.middle)
-            Text("\(kindLabel) · \(ByteCountFormatter.string(fromByteCount: Int64(attachment.byteCount), countStyle: .file))")
+            Text(attachment.nameText).type(Typo.caption).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.middle)
+            Text(UIText.joined([kindLabel, .bytes(attachment.byteCount)]))
                 .type(Typo.caption).foregroundStyle(Palette.textSecondary).lineLimit(1)
         }
         .frame(width: Self.preview.width, alignment: .leading)
-        .help(attachment.name)
+        .help(attachment.nameText)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(kindLabel): \(attachment.name)")
+        .accessibilityLabel(UIText.joined([kindLabel, attachment.nameText], separator: ": "))
     }
 
     @ViewBuilder private var preview: some View {
@@ -252,7 +252,7 @@ struct ChangesView: View {
     var embedded = false
     @State private var files: [PatchFile] = []
     @State private var selected: String?
-    @State private var error: String?
+    @State private var error: AppText?
     @State private var loading = false
     @State private var commenting: (line: Int, code: String)?
     @State private var prepared: (path: String, document: GitDiffDocument)?
@@ -284,12 +284,12 @@ struct ChangesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space3) {
             HStack {
-                Text("Mudanças").type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
+                Text(UIText(.sessionChanges)).type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Picker("Comparar", selection: scopeChoice) {
-                    if lastTurnMessage != nil { Text("Do turno").tag(0) }
-                    Text("Da sessão").tag(1)
-                    Text("Não commitadas").tag(2)
+                Picker(UIText(.sessionCompare), selection: scopeChoice) {
+                    if lastTurnMessage != nil { Text(UIText(.sessionFromTheTurn)).tag(0) }
+                    Text(UIText(.sessionFromTheSession)).tag(1)
+                    Text(UIText(.sessionUncommitted182)).tag(2)
                 }
                 .clickableCursor()
                 .pickerStyle(.segmented)
@@ -301,7 +301,7 @@ struct ChangesView: View {
             } else if loading {
                 ProgressView().controlSize(.small)
             } else if files.isEmpty {
-                Text("Nenhuma mudança.").type(Typo.body).foregroundStyle(Palette.textSecondary)
+                Text(UIText(.sessionNoChanges)).type(Typo.body).foregroundStyle(Palette.textSecondary)
             } else {
                 let layout = embedded ? AnyLayout(VStackLayout(alignment: .leading, spacing: Size.space3))
                                       : AnyLayout(HStackLayout(alignment: .top, spacing: Size.space3))
@@ -321,11 +321,11 @@ struct ChangesView: View {
                 }
             }
             HStack {
-                Text("Clique numa linha adicionada ou de contexto para comentar; o comentário vai ao compositor como citação.")
+                Text(UIText(.sessionClickAnAddedOrContextLine))
                     .type(Typo.caption).foregroundStyle(Palette.textSecondary)
                 Spacer()
                 if !embedded {
-                    Button("Fechar") { dismiss() }.buttonStyle(WSButtonStyle(variant: .secondary)).keyboardShortcut(.cancelAction)
+                    Button(UIText(.commonClose)) { dismiss() }.buttonStyle(WSButtonStyle(variant: .secondary)).keyboardShortcut(.cancelAction)
                 }
             }
         }
@@ -354,7 +354,9 @@ struct ChangesView: View {
         }
         .clickableCursor()
         .buttonStyle(.plain)
-        .accessibilityLabel("\(file.path), \(label(file.status)), \(file.additions) linhas adicionadas, \(file.deletions) removidas")
+        .accessibilityLabel(UIText { [status = label(file.status)] text in
+            .sessionFileChange(path: file.path, status: text(status), additions: "\(file.additions)", deletions: "\(file.deletions)")
+        })
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
@@ -362,19 +364,19 @@ struct ChangesView: View {
         if let file = files.first(where: { $0.path == selected }) ?? files.first {
             VStack(alignment: .leading, spacing: Size.space2) {
                 if file.isBinary {
-                    Text("Arquivo binário").type(Typo.body)
+                    Text(UIText(.sessionBinaryFile)).type(Typo.body)
                 } else {
                     diff(file)
                 }
                 if let commenting {
                     HStack(spacing: Size.space2) {
                         Text("\(file.path):\(commenting.line)").type(Typo.caption).foregroundStyle(Palette.textSecondary)
-                        TextField("Comentário sobre a linha", text: $comment)
+                        TextField(UIText(.sessionCommentOnTheLine), text: $comment)
                             .textFieldStyle(.roundedBorder)
                             .accessibilityIdentifier("line-comment")
                             .onSubmit { addComment(file) }
-                        Button("Citar") { addComment(file) }.buttonStyle(WSButtonStyle(variant: .primary))
-                        Button("Cancelar") { self.commenting = nil }.buttonStyle(WSButtonStyle(variant: .secondary))
+                        Button(UIText(.sessionQuote)) { addComment(file) }.buttonStyle(WSButtonStyle(variant: .primary))
+                        Button(UIText(.commonCancel)) { self.commenting = nil }.buttonStyle(WSButtonStyle(variant: .secondary))
                     }
                 }
             }
@@ -387,7 +389,7 @@ struct ChangesView: View {
             if let prepared, prepared.path == file.path, prepared.document.patch == file.patch {
                 let document = prepared.document
                 if document.isTooLarge {
-                    Text("Diferença grande demais para exibir aqui.").type(Typo.body).foregroundStyle(Palette.textSecondary)
+                    Text(UIText(.sessionThisDiffIsTooLargeTo)).type(Typo.body).foregroundStyle(Palette.textSecondary)
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
@@ -424,7 +426,7 @@ struct ChangesView: View {
         guard let commenting else { return }
         model.sessions.addContext(sessionID, .lineComment(path: file.path, line: commenting.line, code: commenting.code, comment: comment))
         self.commenting = nil
-        model.showToast("Comentário citado no compositor.")
+        model.showToast(UIText(.sessionCommentQuotedInTheComposer))
     }
 
     private func load() async {
@@ -457,12 +459,12 @@ struct ChangesView: View {
         }
     }
 
-    private func label(_ status: PatchFile.Status) -> String {
+    private func label(_ status: PatchFile.Status) -> UIText {
         switch status {
-        case .added: "novo"
-        case .deleted: "apagado"
-        case .modified: "alterado"
-        case .renamed: "renomeado"
+        case .added: UIText(.sessionFileAdded)
+        case .deleted: UIText(.sessionFileDeleted)
+        case .modified: UIText(.sessionFileModified)
+        case .renamed: UIText(.sessionFileRenamed)
         }
     }
 }
@@ -494,8 +496,10 @@ struct DiffLineRow: View {
         .clickableCursor()
         .buttonStyle(.plain)
         .disabled(line.kind == .removed || line.kind == .note)
-        .accessibilityLabel("\(kindLabel) linha \(line.newNumber.map(String.init) ?? ""): \(line.text)")
-        .accessibilityHint(line.kind == .removed ? "" : "Comentar esta linha")
+        .accessibilityLabel(UIText { [kindLabel, line] text in
+            .sessionLineLabel(kind: text(kindLabel), number: line.newNumber.map(String.init) ?? "", text: line.text)
+        })
+        .accessibilityHint(line.kind == .removed ? .verbatim("") : UIText(.sessionCommentOnThisLine))
     }
 
     private var background: Color {
@@ -506,11 +510,11 @@ struct DiffLineRow: View {
         }
     }
 
-    private var kindLabel: String {
+    private var kindLabel: UIText {
         switch line.kind {
-        case .added: "Adicionada,"
-        case .removed: "Removida,"
-        default: ""
+        case .added: UIText(.sessionAdded)
+        case .removed: UIText(.sessionRemoved)
+        default: .verbatim("")
         }
     }
 }
@@ -522,26 +526,26 @@ struct CommitSheet: View {
     @Environment(\.dismiss) private var dismiss
     let sessionID: SessionID
     @State private var message = ""
-    @State private var error: String?
+    @State private var error: AppText?
     @State private var working = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space4) {
-            Text("Commit da sessão").type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
-            Text("Inclui todas as mudanças da pasta da sessão (git add -A).").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+            Text(UIText(.sessionSessionCommit)).type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
+            Text(UIText(.sessionIncludesAllChangesInTheSession)).type(Typo.caption).foregroundStyle(Palette.textSecondary)
             TextEditor(text: $message).font(.system(size: 14)).frame(height: 120)
                 .scrollContentBackground(.hidden).padding(6)
                 .background(RoundedRectangle(cornerRadius: Size.radiusControl).fill(Palette.rail))
-                .accessibilityLabel("Mensagem do commit")
+                .accessibilityLabel(UIText(.sessionCommitMessage))
                 .accessibilityIdentifier("commit-message")
             if let error { Text(error).type(Typo.metadata).foregroundStyle(Palette.error) }
             HStack {
-                Button("Gerar com o agente", systemImage: "sparkles") { generate() }
+                Button(UIText(.sessionGenerateWithTheAgent), systemImage: "sparkles") { generate() }
                     .buttonStyle(WSButtonStyle(variant: .secondary))
                     .disabled(working || !model.workspace.canGenerate(for: sessionID))
                 Spacer()
-                Button("Cancelar") { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction)
-                Button("Commit") { commit() }.buttonStyle(WSButtonStyle(variant: .primary))
+                Button(UIText(.commonCancel)) { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction)
+                Button(UIText(.sessionCommit)) { commit() }.buttonStyle(WSButtonStyle(variant: .primary))
                     .disabled(working || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
@@ -581,36 +585,36 @@ struct SessionPullRequestSheet: View {
     @State private var title = ""
     @State private var bodyText = ""
     @State private var isDraft = false
-    @State private var error: String?
+    @State private var error: AppText?
     @State private var working = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space4) {
-            Text("Abrir pull request").type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
+            Text(UIText(.sessionOpenPullRequest)).type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
             if let target {
                 Text("\(target.repository) · \(target.sourceBranch) → \(target.targetBranch)").type(Typo.metadata)
                     .foregroundStyle(Palette.textSecondary)
-                LabeledField(label: "Título", placeholder: "Resumo da mudança", text: $title)
+                LabeledField(label: UIText(.sessionTitle), placeholder: UIText(.sessionChangeSummary), text: $title)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Descrição").type(Typo.label).foregroundStyle(Palette.textSecondary)
+                    Text(UIText(.sessionDescription)).type(Typo.label).foregroundStyle(Palette.textSecondary)
                     TextEditor(text: $bodyText).font(.system(size: 14)).frame(height: 140)
                         .scrollContentBackground(.hidden).padding(6)
                         .background(RoundedRectangle(cornerRadius: Size.radiusControl).fill(Palette.rail))
-                        .accessibilityLabel("Descrição")
+                        .accessibilityLabel(UIText(.sessionDescription))
                 }
-                Toggle("Criar como rascunho", isOn: $isDraft).clickableCursor()
-                Text("Envie a branch antes (Opções da sessão → Enviar branch).").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+                Toggle(UIText(.sessionCreateAsDraft), isOn: $isDraft).clickableCursor()
+                Text(UIText(.sessionPushTheBranchFirstSessionOptions)).type(Typo.caption).foregroundStyle(Palette.textSecondary)
             } else if error == nil {
                 ProgressView().controlSize(.small)
             }
             if let error { Text(error).type(Typo.metadata).foregroundStyle(Palette.error) }
             HStack {
-                Button("Gerar com o agente", systemImage: "sparkles") { generate() }
+                Button(UIText(.sessionGenerateWithTheAgent), systemImage: "sparkles") { generate() }
                     .buttonStyle(WSButtonStyle(variant: .secondary))
                     .disabled(working || target == nil || !model.workspace.canGenerate(for: sessionID))
                 Spacer()
-                Button("Cancelar") { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction)
-                Button("Revisar e criar") { submit() }.buttonStyle(WSButtonStyle(variant: .primary))
+                Button(UIText(.commonCancel)) { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction)
+                Button(UIText(.sessionReviewAndCreate)) { submit() }.buttonStyle(WSButtonStyle(variant: .primary))
                     .disabled(target == nil || title.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
@@ -642,7 +646,7 @@ struct SessionPullRequestSheet: View {
         // A confirmação abre depois que esta folha fecha (uma folha por vez).
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             if !model.workspace.requestPullRequest(id, target: target, title: title, body: body, isDraft: draft) {
-                model.showToast("Já existe uma criação igual pendente ou faltam dados. Verifique antes de repetir.")
+                model.showToast(UIText(.sessionAnIdenticalCreationIsAlreadyPending))
             }
         }
     }
@@ -655,29 +659,29 @@ struct NewWorktreeSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var folder = ""
     @State private var branch = AuxiliaryText.branchName(from: "nova sessão")
-    @State private var error: String?
+    @State private var error: AppText?
     @State private var working = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space4) {
-            Text("Nova sessão em worktree").type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
-            Text("O app cria um worktree com branch própria numa pasta dele; a sessão trabalha lá sem mexer no seu checkout.")
+            Text(UIText(.sessionNewSessionInWorktree)).type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
+            Text(UIText(.sessionTheAppCreatesAWorktreeWith))
                 .type(Typo.caption).foregroundStyle(Palette.textSecondary)
             HStack(alignment: .bottom) {
-                LabeledField(label: "Repositório", placeholder: "/caminho/do/repositório", text: $folder)
+                LabeledField(label: UIText(.commonRepository), placeholder: UIText(.sessionPathToRepository), text: $folder)
                     .accessibilityIdentifier("worktree-folder")
-                Button("Escolher…") { choose() }.buttonStyle(WSButtonStyle(variant: .secondary))
+                Button(UIText(.sessionChoose218)) { choose() }.buttonStyle(WSButtonStyle(variant: .secondary))
             }
-            LabeledField(label: "Branch", placeholder: "sessao/minha-tarefa", text: $branch)
+            LabeledField(label: UIText(.sessionBranch), placeholder: .verbatim("sessao/minha-tarefa"), text: $branch)
                 .accessibilityIdentifier("worktree-branch")
             if !branch.isEmpty, !AuxiliaryText.isValidBranch(branch) {
-                Text("Nome de branch inválido.").type(Typo.metadata).foregroundStyle(Palette.warning)
+                Text(UIText(.sessionInvalidBranchName)).type(Typo.metadata).foregroundStyle(Palette.warning)
             }
             if let error { Text(error).type(Typo.metadata).foregroundStyle(Palette.error) }
             HStack {
                 Spacer()
-                Button("Cancelar") { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction)
-                Button("Criar sessão") { create() }.buttonStyle(WSButtonStyle(variant: .primary))
+                Button(UIText(.commonCancel)) { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction)
+                Button(UIText(.sessionCreateSession)) { create() }.buttonStyle(WSButtonStyle(variant: .primary))
                     .disabled(working || folder.isEmpty || !AuxiliaryText.isValidBranch(branch))
             }
         }
@@ -689,7 +693,7 @@ struct NewWorktreeSheet: View {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
-        panel.prompt = "Escolher"
+        panel.prompt = model.text(UIText(.sessionChoose))
         if panel.runModal() == .OK, let url = panel.url { folder = url.path }
     }
 
@@ -723,31 +727,33 @@ struct LinkedPullRequestPill: View {
             Button {
                 if let url = pr.url { NSWorkspace.shared.open(url) }
             } label: {
-                Pill(text: "PR #\(pr.number) · \(state(pr.state))\(checks(pr.checks))", symbol: "arrow.triangle.pull", tone: tone(pr))
+                Pill(text: .joined([.verbatim("PR #\(pr.number)"), state(pr.state), checks(pr.checks)]), symbol: "arrow.triangle.pull", tone: tone(pr))
             }
             .clickableCursor()
             .buttonStyle(.plain)
             .help(pr.title)
-            .accessibilityLabel("Pull request \(pr.number), \(state(pr.state))\(checks(pr.checks)). Abrir no navegador")
+            .accessibilityLabel(UIText { [state = state(pr.state), checks = checks(pr.checks)] text in
+                .sessionPullRequestInBrowser(number: "\(pr.number)", state: text(state), checks: checks.map { " · " + text($0) } ?? "")
+            })
             .task(id: session.id) { await model.workspace.refreshLinkedPullRequest(session.id) }
         }
     }
 
-    private func state(_ s: PullRequest.State) -> String {
+    private func state(_ s: PullRequest.State) -> UIText {
         switch s {
-        case .open: "aberto"
-        case .draft: "rascunho"
-        case .merged: "mesclado"
-        case .closed: "fechado"
+        case .open: UIText(.sessionPrOpen)
+        case .draft: UIText(.sessionPrDraft)
+        case .merged: UIText(.sessionPrMerged)
+        case .closed: UIText(.sessionPrClosed)
         }
     }
 
-    private func checks(_ c: ChecksState) -> String {
+    private func checks(_ c: ChecksState) -> UIText? {
         switch c {
-        case .passing: " · checks ok"
-        case .failing: " · checks falhando"
-        case .pending: " · checks rodando"
-        default: ""
+        case .passing: UIText(.sessionChecksPassed)
+        case .failing: UIText(.sessionChecksFailing)
+        case .pending: UIText(.sessionChecksRunning)
+        default: nil
         }
     }
 
@@ -763,7 +769,7 @@ struct WorkspaceSheetHost: ViewModifier {
     @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
-        content.sheet(item: Binding(get: { model.workspaceSheet }, set: { model.workspaceSheet = $0 })) { sheet in
+        content.interfaceSheet(item: Binding(get: { model.workspaceSheet }, set: { model.workspaceSheet = $0 })) { sheet in
             switch sheet {
             case .details(let id): SessionDetailsSheet(sessionID: id)
             case .changes(let id, let scope): ChangesView(sessionID: id, scope: scope)
@@ -788,7 +794,7 @@ private struct TurnDiffSheet: View {
             HStack {
                 Text(file.path).type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Fechar") { dismiss() }
+                Button(UIText(.commonClose)) { dismiss() }
                     .buttonStyle(WSButtonStyle(variant: .secondary))
                     .keyboardShortcut(.cancelAction)
             }

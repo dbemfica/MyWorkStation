@@ -2,8 +2,8 @@ import SwiftUI
 
 /// Seção das Configurações: cabeçalho e grupos, com rolagem própria.
 struct SettingsPage<Actions: View, Content: View>: View {
-    let title: String
-    let subtitle: String
+    let title: UIText
+    let subtitle: UIText
     let padding: CGFloat
     @ViewBuilder var actions: Actions
     @ViewBuilder var content: Content
@@ -23,15 +23,15 @@ struct SettingsPage<Actions: View, Content: View>: View {
 }
 
 extension SettingsPage where Actions == EmptyView {
-    init(title: String, subtitle: String, padding: CGFloat, @ViewBuilder content: () -> Content) {
+    init(title: UIText, subtitle: UIText, padding: CGFloat, @ViewBuilder content: () -> Content) {
         self.init(title: title, subtitle: subtitle, padding: padding, actions: { EmptyView() }, content: content)
     }
 }
 
 /// Lista agrupada com título e nota opcionais.
 struct SettingsGroup<Content: View>: View {
-    var title: String?
-    var note: String?
+    var title: UIText?
+    var note: UIText?
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -46,7 +46,7 @@ struct SettingsGroup<Content: View>: View {
 }
 
 struct SettingsNote: View {
-    let text: String
+    let text: UIText
     var body: some View {
         Text(text).type(Typo.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
     }
@@ -63,8 +63,8 @@ extension View {
 
 /// Linha de preferência: nome e explicação à esquerda, controle à direita.
 struct SettingsRow<Control: View>: View {
-    let title: String
-    var detail: String?
+    let title: UIText
+    var detail: UIText?
     @ViewBuilder var control: Control
 
     var body: some View {
@@ -83,8 +83,8 @@ struct SettingsRow<Control: View>: View {
 }
 
 struct SettingsToggle: View {
-    let title: String
-    var detail: String?
+    let title: UIText
+    var detail: UIText?
     @Binding var isOn: Bool
 
     var body: some View {
@@ -99,8 +99,8 @@ struct SettingsToggle: View {
 }
 
 struct SettingsPicker<Value: Hashable, Options: View>: View {
-    let title: String
-    var detail: String?
+    let title: UIText
+    var detail: UIText?
     @Binding var selection: Value
     @ViewBuilder var options: Options
 

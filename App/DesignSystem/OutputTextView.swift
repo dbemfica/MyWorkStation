@@ -15,7 +15,7 @@ struct OutputTextView: NSViewRepresentable {
     /// Total de linhas que já saíram do início do texto.
     var droppedLines = 0
     let style: OutputTextStyle
-    let label: String
+    let label: UIText
     var identifier = ""
     var inset: CGFloat = 0
     /// Com limite, a altura acompanha o conteúdo até ele. Sem limite, ocupa o espaço oferecido.
@@ -30,7 +30,7 @@ struct OutputTextView: NSViewRepresentable {
     }
 
     func updateNSView(_ view: OutputScrollView, context: Context) {
-        view.output.setAccessibilityLabel(label)
+        view.output.setAccessibilityLabel(label.resolved(in: context.environment.locale))
         view.output.setAccessibilityIdentifier(identifier)
         view.output.textContainerInset = NSSize(width: inset, height: inset)
         view.followsEnd = followsEnd

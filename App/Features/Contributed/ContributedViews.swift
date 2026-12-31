@@ -11,7 +11,7 @@ struct ContributedDestinationView: View {
     @State private var position = ScrollPosition()
 
     var body: some View {
-        let item = model.connectors.railItems.first { $0.id == contribution }
+        let title = model.connectors.railItems.first { $0.id == contribution }.map { UIText($0.title) } ?? .verbatim(contribution)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 switch contribution {
@@ -22,12 +22,12 @@ struct ContributedDestinationView: View {
                 case "azure-devops.main":
                     AzureDevOpsView(connector: connector)
                 case "simulated.runs":
-                    WorkAreaView(connector: connector, title: item?.title ?? contribution, sections: [.issues, .actions])
+                    WorkAreaView(connector: connector, title: title, sections: [.issues, .actions])
                 case "simulated.board":
-                    BoardsView(connector: connector, title: item?.title ?? contribution)
+                    BoardsView(connector: connector, title: title)
                 default:
-                    ViewHeader(title: item?.title ?? contribution, subtitle: model.displayName(connector))
-                    EmptyState(message: "Esta área ainda não tem conteúdo.")
+                    ViewHeader(title: title, subtitle: .verbatim(model.displayName(connector)))
+                    EmptyState(message: UIText(.commonThisAreaHasNoContentYet))
                 }
             }
             .padding(padding)

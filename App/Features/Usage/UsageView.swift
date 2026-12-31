@@ -23,8 +23,8 @@ struct UsageView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Size.space6) {
-                ViewHeader(title: "Uso", subtitle: "Cota e consumo de cada agente conectado, e tokens, cache e custo estimado das sessões neste Mac.") {
-                    Button("Atualizar", systemImage: "arrow.clockwise") { Task { await refresh() } }
+                ViewHeader(title: UIText(.usageTitle), subtitle: UIText(.usageSubtitle)) {
+                    Button(UIText(.panelRefresh), systemImage: "arrow.clockwise") { Task { await refresh() } }
                         .buttonStyle(WSButtonStyle(variant: .secondary))
                         .disabled(refreshing)
                 }
@@ -36,40 +36,40 @@ struct UsageView: View {
                 agents(all)
                 if !filters.isEmpty { filterPicker(filters, current: current) }
                 if report.isEmpty && current != .all {
-                    EmptyState(message: "Nenhum uso registrado nesta conta.", detail: "O uso aparece depois do primeiro turno feito com ela neste app.",
+                    EmptyState(message: UIText(.usageNoneForAccount), detail: UIText(.usageNoneForAccountHint),
                                symbol: "chart.bar")
                 } else if report.isEmpty {
-                    EmptyState(message: "Ainda não há uso registrado.", detail: "O uso aparece depois do primeiro turno de uma sessão com um agente que informa tokens.",
+                    EmptyState(message: UIText(.usageNone), detail: UIText(.usageNoneHint),
                                symbol: "chart.bar")
                 } else {
                     totals(report)
-                    section("Por dia") {
+                    section(UIText(.usageByDay)) {
                         ForEach(report.byDay.suffix(14).reversed()) { row in
-                            usageRow(title: row.day.formatted(date: .abbreviated, time: .omitted), usage: row.usage, max: report.maxDayTokens)
+                            usageRow(title: UIText.day(row.day), usage: row.usage, max: report.maxDayTokens)
                         }
                     }
-                    section("Por modelo") {
+                    section(UIText(.usageByModel)) {
                         ForEach(report.byModel) { row in
                             usageRow(title: modelName(row.providerID, row.modelID), usage: row.usage, max: report.maxModelTokens)
                         }
                     }
-                    section("Por sessão") {
+                    section(UIText(.usageBySession)) {
                         ForEach(report.bySession.prefix(25)) { row in
                             Button {
                                 model.sessions.selectedSessionID = row.sessionID
                                 model.connectors.navigate(to: .agents)
                             } label: {
-                                usageRow(title: row.title, subtitle: model.usageLabel(row.providerID, account: row.accountID), usage: row.usage,
+                                usageRow(title: UIText(row.title), subtitle: model.usageLabel(row.providerID, account: row.accountID), usage: row.usage,
                                          max: report.maxSessionTokens)
                                     .contentShape(Rectangle())
                             }
                             .clickableCursor()
                             .buttonStyle(.plain)
                             .focusRing(radius: 6)
-                            .accessibilityHint("Abrir a sessão")
+                            .accessibilityHint(UIText(.usageOpenSession))
                         }
                     }
-                    Text("Custo estimado pelo próprio agente (Claude Code e OpenCode informam; os demais não). Não é uma fatura: na assinatura, o consumo vale pela cota acima.")
+                    Text(UIText(.usageCostNote))
                         .type(Typo.caption).foregroundStyle(Palette.textSecondary)
                 }
             }
@@ -93,12 +93,12 @@ struct UsageView: View {
     @ViewBuilder private func agents(_ report: UsageReport) -> some View {
         if !model.usageAgents.isEmpty {
             VStack(alignment: .leading, spacing: Size.space3) {
-                section("Cota e consumo por agente") {
+                section(UIText(.usageByAgent)) {
                     ForEach(model.usageAgents) { descriptor in
                         agentUsage(descriptor, report: report)
                     }
                 }
-                Text("GitHub e Azure DevOps não consomem tokens: a IA do GitHub é o GitHub Copilot, e a do Google é o Antigravity.")
+                Text(UIText(.usageServicesNote))
                     .type(Typo.caption).foregroundStyle(Palette.textSecondary)
             }
         }
@@ -106,15 +106,15 @@ struct UsageView: View {
 
     private func filterPicker(_ options: [UsageFilterOption], current: UsageReport.Filter) -> some View {
         HStack(spacing: Size.space2) {
-            Text("Consumo neste app").type(Typo.bodyEmphasis)
+            Text(UIText(.usageInThisApp)).type(Typo.bodyEmphasis)
             Spacer()
-            Picker("Conta", selection: Binding(get: { current }, set: { filter = $0 })) {
+            Picker(UIText(.commonAccount), selection: Binding(get: { current }, set: { filter = $0 })) {
                 ForEach(options) { Text($0.label).tag($0.filter) }
             }
             .clickableCursor()
             .pickerStyle(.menu)
             .fixedSize()
-            .accessibilityHint("Filtra totais, dias, modelos e sessões")
+            .accessibilityHint(UIText(.usageFilterHint))
         }
     }
 
@@ -126,8 +126,8 @@ struct UsageView: View {
             if accounts.count > 1 { Text(name).type(Typo.bodyEmphasis) }
             ForEach(accounts, id: \.ref) { account in
                 if accounts.count > 1 && account.ref != accounts.first?.ref { Divider() }
-                accountUsage(account.ref, title: accounts.count > 1 ? account.name : name,
-                             label: accounts.count > 1 ? "\(name), conta \(account.name)" : name, report: report)
+                accountUsage(account.ref, title: accounts.count > 1 ? UIText(model.accounts.nameText(of: account.ref)) : .verbatim(name),
+                             label: accounts.count > 1 ? UIText { [account = model.accounts.nameText(of: account.ref)] text in .usageAccountOf(agent: name, account: text(account)) } : .verbatim(name), report: report)
             }
             if let old = model.unidentifiedUsageNote(descriptor.id, report: report) { note(old) }
         }
@@ -135,7 +135,7 @@ struct UsageView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func accountUsage(_ ref: AgentAccountRef, title: String, label: String, report: UsageReport) -> some View {
+    private func accountUsage(_ ref: AgentAccountRef, title: UIText, label: UIText, report: UsageReport) -> some View {
         let usage = model.sessions.usage(of: ref)
         let connection = model.usageConnectionNote(ref)
         return VStack(alignment: .leading, spacing: Size.space2) {
@@ -143,9 +143,9 @@ struct UsageView: View {
                 Text(title).type(Typo.bodyEmphasis)
                 Spacer()
                 if usage.isLoading {
-                    Text("Atualizando…").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+                    Text(UIText(.usageUpdating)).type(Typo.caption).foregroundStyle(Palette.textSecondary)
                 } else if let date = usage.windowsReadAt {
-                    Text("Lido \(date.formatted(.relative(presentation: .named)))").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+                    Text(UIText { text in .usageReadAt(date: text(.relative(date))) }).type(Typo.caption).foregroundStyle(Palette.textSecondary)
                 }
             }
             ForEach(usage.windows ?? []) { window in
@@ -154,32 +154,33 @@ struct UsageView: View {
             if let connection {
                 note(connection)
             } else {
-                if let notice = model.sessions.quotaNotice(ref) { note(notice) }
+                if let notice = model.sessions.quotaNotice(ref) { note(UIText(notice)) }
                 if let totals = model.accountTokensNote(ref) { note(totals) }
-                if let notice = model.sessions.tokensNotice(ref) { note(notice) }
+                if let notice = model.sessions.tokensNotice(ref) { note(UIText(notice)) }
             }
             note(model.localUsageNote(ref, report: report))
         }
     }
 
-    private func note(_ text: String) -> some View {
+    private func note(_ text: UIText) -> some View {
         Text(text).type(Typo.caption).foregroundStyle(Palette.textSecondary)
     }
 
-    private func quotaRow(_ window: UsageLimitWindow, agent: String) -> some View {
+    private func quotaRow(_ window: UsageLimitWindow, agent: UIText) -> some View {
         let percent = Int((window.usedFraction * 100).rounded())
-        let resets = window.resetsAt.map { "renova \($0.formatted(.relative(presentation: .named)))" }
+        let detail = window.detail.map { UIText($0) }
+        let resets = window.resetsAt.map { date in UIText { text in .usageRenews(when: text(.relative(date))) } }
         return HStack(spacing: Size.space3) {
             Text(window.label).type(Typo.metadata).foregroundStyle(Palette.textSecondary).frame(width: 130, alignment: .leading)
             ProgressView(value: window.usedFraction)
                 .tint(window.usedFraction > 0.85 ? Palette.warning : Palette.accent)
             Text("\(percent)%").type(Typo.metadata).monospacedDigit().frame(width: 44, alignment: .trailing)
-            Text([window.detail, resets].compactMap { $0 }.joined(separator: " · ")).type(Typo.caption).foregroundStyle(Palette.textSecondary)
+            Text(UIText.joined([detail, resets])).type(Typo.caption).foregroundStyle(Palette.textSecondary)
                 .frame(width: 210, alignment: .leading)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(agent), janela de \(window.label)")
-        .accessibilityValue(["\(percent) por cento usado", window.detail, resets].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel(UIText { [agent, label = window.label] text in .usageWindowOf(agent: text(agent), label: text(label)) })
+        .accessibilityValue(UIText.joined([UIText(.usagePercentUsed(percent: "\(percent)")), detail, resets], separator: ", "))
     }
 
     // MARK: Totais
@@ -187,15 +188,15 @@ struct UsageView: View {
     private func totals(_ report: UsageReport) -> some View {
         let t = report.total
         return HStack(spacing: Size.space3) {
-            tile("Tokens", TokenFormat.short(t.totalTokens))
-            tile("Entrada", TokenFormat.short(t.totalInputTokens))
-            tile("Saída", TokenFormat.short(t.outputTokens))
-            tile("Cache", t.cacheHitRate.map { "\(Int(($0 * 100).rounded()))%" } ?? "—", detail: "da entrada")
-            tile("Custo estimado", t.costUSD.map(TokenFormat.cost) ?? "—", detail: report.costIsPartial ? "parcial" : nil)
+            tile(UIText(.usageTokens), .tokens(t.totalTokens))
+            tile(UIText(.usageInput), .tokens(t.totalInputTokens))
+            tile(UIText(.usageOutput), .tokens(t.outputTokens))
+            tile(UIText(.usageCache), .verbatim(t.cacheHitRate.map { "\(Int(($0 * 100).rounded()))%" } ?? "—"), detail: UIText(.usageOfInput))
+            tile(UIText(.usageEstimatedCost), t.costUSD.map(UIText.cost) ?? .verbatim("—"), detail: report.costIsPartial ? UIText(.usagePartial) : nil)
         }
     }
 
-    private func tile(_ title: String, _ value: String, detail: String? = nil) -> some View {
+    private func tile(_ title: UIText, _ value: UIText, detail: UIText? = nil) -> some View {
         VStack(alignment: .leading, spacing: Size.space1) {
             Text(title).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
             Text(value).type(Typo.windowTitle).foregroundStyle(Palette.text).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
@@ -209,14 +210,14 @@ struct UsageView: View {
 
     // MARK: Linhas
 
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+    private func section<Content: View>(_ title: UIText, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: Size.space3) {
             SectionTitle(text: title)
             GroupedList { content() }
         }
     }
 
-    private func usageRow(title: String, subtitle: String? = nil, usage: TokenUsage, max: Int) -> some View {
+    private func usageRow(title: UIText, subtitle: UIText? = nil, usage: TokenUsage, max: Int) -> some View {
         HStack(spacing: Size.space3) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).type(Typo.body).foregroundStyle(Palette.text).lineLimit(1)
@@ -230,19 +231,22 @@ struct UsageView: View {
             }
             .frame(height: 16)
             .accessibilityHidden(true)
-            Text(TokenFormat.short(usage.totalTokens)).type(Typo.metadata).monospacedDigit().frame(width: 80, alignment: .trailing)
-            Text(usage.costUSD.map(TokenFormat.cost) ?? "").type(Typo.caption).foregroundStyle(Palette.textSecondary).monospacedDigit()
+            Text(UIText.tokens(usage.totalTokens)).type(Typo.metadata).monospacedDigit().frame(width: 80, alignment: .trailing)
+            Text(usage.costUSD.map(UIText.cost) ?? .verbatim("")).type(Typo.caption).foregroundStyle(Palette.textSecondary).monospacedDigit()
                 .frame(width: 80, alignment: .trailing)
         }
         .padding(.horizontal, Size.space3)
         .frame(minHeight: 40)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(subtitle.map { "\(title), \($0)" } ?? title)
-        .accessibilityValue("\(TokenFormat.short(usage.totalTokens)) tokens" + (usage.costUSD.map { ", \(TokenFormat.cost($0)) estimados" } ?? ""))
+        .accessibilityLabel(UIText.joined([title, subtitle], separator: ", "))
+        .accessibilityValue(UIText.joined([
+            UIText { text in .usageTokenCount(tokens: text(.tokens(usage.totalTokens))) },
+            usage.costUSD.map { cost in UIText { text in .usageCostEstimated(cost: text(.cost(cost))) } },
+        ], separator: ", "))
     }
 
-    private func modelName(_ provider: ConnectorID, _ id: String) -> String {
+    private func modelName(_ provider: ConnectorID, _ id: String) -> UIText {
         let name = model.sessions.catalog.first { $0.providerID == provider && $0.id == id }?.displayName ?? id
-        return "\(model.agentShortName(provider)) · \(name)"
+        return .joined([.verbatim("\(model.agentShortName(provider))"), KnownName.model(name)])
     }
 }

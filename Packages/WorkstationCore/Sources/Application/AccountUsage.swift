@@ -92,27 +92,27 @@ extension SessionsController {
     }
 
     /// Por que não há cota para mostrar, ou por que ela pode estar desatualizada; `nil` quando está em dia ou antes da primeira leitura.
-    public func quotaNotice(_ ref: AgentAccountRef) -> String? {
+    public func quotaNotice(_ ref: AgentAccountRef) -> AppText? {
         let usage = usage(of: ref)
         if let windows = usage.windows {
-            if usage.quotaFailed { return "Não foi possível atualizar a cota: o valor pode estar desatualizado." }
-            return windows.isEmpty ? "O agente não informou limites para esta conta." : nil
+            if usage.quotaFailed { return AppText("core.couldntUpdateTheQuotaTheValue", "Não foi possível atualizar a cota: o valor pode estar desatualizado.") }
+            return windows.isEmpty ? AppText("core.theAgentDidntReportLimitsFor", "O agente não informou limites para esta conta.") : nil
         }
-        guard runtimeCapabilities(ref).usageLimits else { return "Este agente não informa a cota." }
-        return usage.quotaFailed ? "Não foi possível ler a cota agora." : nil
+        guard runtimeCapabilities(ref).usageLimits else { return AppText("core.thisAgentDoesntReportItsQuota", "Este agente não informa a cota.") }
+        return usage.quotaFailed ? AppText("core.couldntReadTheQuotaRightNow", "Não foi possível ler a cota agora.") : nil
     }
 
-    public func tokensNotice(_ ref: AgentAccountRef) -> String? {
+    public func tokensNotice(_ ref: AgentAccountRef) -> AppText? {
         let usage = usage(of: ref)
         if usage.tokens != nil {
-            return usage.tokensFailed ? "Não foi possível atualizar o total de tokens: o valor pode estar desatualizado." : nil
+            return usage.tokensFailed ? AppText("core.couldntUpdateTheTokenTotalThe", "Não foi possível atualizar o total de tokens: o valor pode estar desatualizado.") : nil
         }
-        guard runtimeCapabilities(ref).accountTokens else { return "Este agente não informa o total de tokens da conta." }
+        guard runtimeCapabilities(ref).accountTokens else { return AppText("core.thisAgentDoesntReportTheAccounts", "Este agente não informa o total de tokens da conta.") }
         guard usage.tokensFailed else { return nil }
-        return runtimeCapabilities(ref).accountTokensAreLocal ? "Não foi possível ler o histórico local da CLI agora."
-            : "Não foi possível ler os tokens da conta agora."
+        return runtimeCapabilities(ref).accountTokensAreLocal ? AppText("core.couldntReadTheClisLocalHistory", "Não foi possível ler o histórico local da CLI agora.")
+            : AppText("core.couldntReadTheAccountsTokensRight", "Não foi possível ler os tokens da conta agora.")
     }
 
-    public func quotaNotice(_ provider: ConnectorID) -> String? { quotaNotice(AgentAccountRef(provider, .main)) }
-    public func tokensNotice(_ provider: ConnectorID) -> String? { tokensNotice(AgentAccountRef(provider, .main)) }
+    public func quotaNotice(_ provider: ConnectorID) -> AppText? { quotaNotice(AgentAccountRef(provider, .main)) }
+    public func tokensNotice(_ provider: ConnectorID) -> AppText? { tokensNotice(AgentAccountRef(provider, .main)) }
 }

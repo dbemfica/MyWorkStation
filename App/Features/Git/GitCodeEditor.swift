@@ -5,7 +5,7 @@ import AppKit
 struct GitCodeEditor: NSViewRepresentable {
     static let lineHeight: CGFloat = 20
     let text: String
-    let label: String
+    let label: UIText
     /// Linguagem das cores, como em `SyntaxHighlighter.language(forPath:)`.
     let language: String
     /// Rola por conta própria, para o arquivo inteiro; sem isso, cresce dentro da lista de trechos.
@@ -36,7 +36,7 @@ struct GitCodeEditor: NSViewRepresentable {
     func updateNSView(_ container: NSView, context: Context) {
         context.coordinator.onChange = onChange
         guard let view = context.coordinator.view else { return }
-        view.setAccessibilityLabel(label)
+        view.setAccessibilityLabel(label.resolved(in: context.environment.locale))
         context.coordinator.show(text, language: language)
     }
 

@@ -22,12 +22,12 @@ public enum RefinementCheck: Hashable, Sendable {
 /// Aprovação da especificação: relê o card, compara e só então implementa.
 extension SessionsController {
     /// Por que a conta atual não serve para este refinamento; `nil` quando serve.
-    public func refinementAccountIssue(_ id: SessionID) -> String? {
+    public func refinementAccountIssue(_ id: SessionID) -> AppText? {
         guard let refinement = projection(id)?.info.refinement else { return nil }
         let service = refinement.card.originName
-        guard canRead(refinement.card) else { return "O \(service) está desconectado. Reconecte a mesma conta para aprovar ou atualizar o card." }
+        guard canRead(refinement.card) else { return AppText("core.serviceIsDisconnectedReconnectTheSame", "O \(service) está desconectado. Reconecte a mesma conta para aprovar ou atualizar o card.", service) }
         guard refinementAccount(refinement.card.source) == refinement.account else {
-            return "A conta do \(service) mudou. Volte à conta que leu o card para aprovar ou atualizar."
+            return AppText("core.theServiceAccountChangedGoBack", "A conta do \(service) mudou. Volte à conta que leu o card para aprovar ou atualizar.", service)
         }
         return nil
     }
@@ -65,7 +65,7 @@ extension SessionsController {
         case .failure(let error):
             refinementChecks[id] = .failed(error)
         case .success(let card) where card.limits.commentsUnavailable && snapshot.commentCount != nil:
-            refinementChecks[id] = .failed(NormalizedError(code: "refinement-comments", message: "Os comentários do card não puderam ser lidos."))
+            refinementChecks[id] = .failed(NormalizedError(code: "refinement-comments", message: AppText("core.theCardsCommentsCouldntBeRead", "Os comentários do card não puderam ser lidos.")))
         case .success(let card):
             switch snapshot.change(to: RefinementCardSnapshot(card)) {
             case .none: implementRefinement(id)

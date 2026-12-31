@@ -11,6 +11,8 @@ python3 scripts/test-ci-workflows.py
 python3 scripts/test-release.py
 python3 design-system/gerar_tokens.py --check
 python3 scripts/test-credential-storage.py
+python3 scripts/test-check-translations.py
+python3 scripts/check-translations.py
 python3 scripts/test-model-picker-logos.py
 python3 scripts/test-model-picker-desktop-icons.py
 python3 scripts/test-model-picker-openai-mark.py

@@ -13,7 +13,7 @@ final class OpenWorkItem: Identifiable {
     private(set) var states: [String]
     private(set) var detail: WorkItemDetail?
     var state: String
-    fileprivate(set) var error: String?
+    fileprivate(set) var error: AppText?
     fileprivate(set) var isLoading = false
 
     var hasChange: Bool { state != item.state }
@@ -53,6 +53,6 @@ extension AppModel {
     func saveOpenWorkItem(on connector: ConnectorID) {
         guard let open = openWorkItem, open.hasChange else { return }
         openWorkItem = nil
-        requestChange(of: open.item, .setState(open.state), title: "Mudar #\(open.item.number) de \(open.item.state) para \(open.state)", on: connector)
+        requestChange(of: open.item, .setState(open.state), title: AppText("app.changeNumberFromStateToState2", "Mudar #\(open.item.number) de \(open.item.state) para \(open.state)", "\(open.item.number)", open.item.state, open.state), on: connector)
     }
 }

@@ -73,7 +73,7 @@ extension SimulatedServiceConnector: RepositoriesPort, WorkItemsPort, BoardPort,
         work.lock.withLock {
             work.issues.filter(\.isOpen).map {
                 InboxItem(id: "simulated:\($0.id)", source: descriptor.id, kind: .assignment, title: $0.title,
-                          detail: "Atribuição simulada · \($0.id)")
+                          detail: .verbatim("Atribuição simulada · \($0.id)"))
             }
         }
     }

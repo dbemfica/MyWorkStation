@@ -11,7 +11,7 @@ struct QuestionCard: View {
     var body: some View {
         let _ = BodyCounter.hit("QuestionCard")
         VStack(alignment: .leading, spacing: Size.space3) {
-            Label("O agente precisa da sua decisão", systemImage: "questionmark.bubble.fill")
+            Label(UIText(.conversationAgentNeedsDecision), systemImage: "questionmark.bubble.fill")
                 .type(Typo.bodyEmphasis).foregroundStyle(Palette.accent)
             if let message = request.message {
                 Text(message).type(Typo.body).foregroundStyle(Palette.text).textSelection(.enabled)
@@ -19,11 +19,11 @@ struct QuestionCard: View {
             ForEach(request.questions) { question($0) }
             HStack(spacing: Size.space2) {
                 if !request.answersOnTap {
-                    Button("Enviar resposta") { send(.answers(answers)) }
+                    Button(UIText(.conversationSendAnswer)) { send(.answers(answers)) }
                         .buttonStyle(WSButtonStyle(variant: .primary))
                         .disabled(!request.accepts(.answers(answers)))
                 }
-                Button("Dispensar pergunta") { send(.dismissed) }.buttonStyle(WSButtonStyle(variant: .secondary))
+                Button(UIText(.conversationDismissQuestion)) { send(.dismissed) }.buttonStyle(WSButtonStyle(variant: .secondary))
             }
         }
         .padding(Size.space4)
@@ -38,14 +38,14 @@ struct QuestionCard: View {
             if let header = question.header, !header.isEmpty {
                 Text(header).type(Typo.caption).foregroundStyle(Palette.textSecondary)
             }
-            Text(question.isRequired ? question.text : "\(question.text) (opcional)")
+            Text(question.isRequired ? .verbatim(question.text) : UIText(.conversationOptionalQuestion(question: question.text)))
                 .type(Typo.body).foregroundStyle(Palette.text).textSelection(.enabled)
             ForEach(question.options) { option($0, of: question) }
             // Com resposta em um clique, o texto livre vai pelo compositor.
             if question.textFormat != nil, !request.answersOnTap {
-                TextField(question.options.isEmpty ? "Sua resposta" : "Outra resposta", text: written(question))
+                TextField(question.options.isEmpty ? UIText(.conversationYourAnswer) : UIText(.conversationOtherAnswer), text: written(question))
                     .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel(question.options.isEmpty ? question.text : "Outra resposta: \(question.text)")
+                    .accessibilityLabel(question.options.isEmpty ? .verbatim(question.text) : UIText(.conversationOtherAnswerTo(text: question.text)))
                     .accessibilityIdentifier("question-text-\(question.id)")
             }
         }
@@ -61,7 +61,7 @@ struct QuestionCard: View {
                             : (isSelected ? "largecircle.fill.circle" : "circle"))
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(option.label).type(Typo.bodyEmphasis)
+                    Text(KnownName.option(option)).type(Typo.bodyEmphasis)
                     if let detail = option.detail, !detail.isEmpty {
                         Text(detail).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
                     }
@@ -72,7 +72,7 @@ struct QuestionCard: View {
             .padding(.vertical, Size.space2)
         }
         .buttonStyle(WSButtonStyle(variant: .secondary, isSelected: isSelected))
-        .accessibilityLabel(option.label)
+        .accessibilityLabel(KnownName.option(option))
         .accessibilityHint(option.detail ?? "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

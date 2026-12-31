@@ -6,7 +6,7 @@ struct FileSource: Sendable {
     enum Contents: Hashable, Sendable {
         case text(String)
         /// Motivo de o arquivo não abrir no visualizador.
-        case notice(String)
+        case notice(UIText)
     }
 
     /// Itens da pasta já ordenados: pastas primeiro, sem as ocultas.
@@ -30,10 +30,10 @@ struct FileSource: Sendable {
 
     @concurrent private static func contents(at path: String) async -> Contents {
         let url = URL(fileURLWithPath: path)
-        guard !url.hasDirectoryPath, let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return .notice("Pasta.") }
-        guard size <= sizeLimit else { return .notice("Arquivo grande demais para o visualizador (mais de 1 MB).") }
+        guard !url.hasDirectoryPath, let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return .notice(UIText(.panelFileFolder)) }
+        guard size <= sizeLimit else { return .notice(UIText(.panelFileTooLarge)) }
         guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else {
-            return .notice("Arquivo binário: abra num app próprio.")
+            return .notice(UIText(.panelFileBinary))
         }
         return .text(text)
     }
@@ -49,7 +49,7 @@ struct FileSource: Sendable {
 final class FileEditorModel {
     private(set) var path: String?
     private(set) var isLoaded = false
-    private(set) var notice: String?
+    private(set) var notice: UIText?
     var text = ""
     private var original = ""
     private var isSaving = false

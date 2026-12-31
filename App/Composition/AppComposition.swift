@@ -19,7 +19,8 @@ final class AppComposition {
     let appVersion: String
 
     init(preferences: Preferences, uiTesting: Bool = false, git simulatedGit: (any LocalGitPort)? = nil, simulatedAzure: Bool = false,
-         agents: [any WorkstationConnector] = []) {
+         agents: [any WorkstationConnector] = [],
+         loginNotice: @escaping @MainActor () -> String = { AppText.terminalLoginFinished.source }) {
         self.uiTesting = uiTesting
         let simulatedGitHub = uiTesting ? SimulatedGitHubCLI() : nil
         self.simulatedGitHub = simulatedGitHub
@@ -38,12 +39,12 @@ final class AppComposition {
         var connectors: [any WorkstationConnector] = uiTesting ? [teams] : [
             CodexConnector(openURL: { url in Task { @MainActor in NSWorkspace.shared.open(url) } }),
             // Mesma integração do T3 Code: a CLI `claude` instalada, em modo stream-json, com o login que ela já tem.
-            ClaudeCodeConnector(openTerminal: { command in Task { @MainActor in TerminalLauncher.open(command) } }),
-            GitHubCopilotConnector(openTerminal: { command in Task { @MainActor in TerminalLauncher.open(command) } }),
-            ACPAgentConnector(.antigravity, openTerminal: { command in Task { @MainActor in TerminalLauncher.open(command) } }),
-            ACPAgentConnector(.openCode, openTerminal: { command in Task { @MainActor in TerminalLauncher.open(command) } }),
+            ClaudeCodeConnector(openTerminal: { command in Task { @MainActor in TerminalLauncher.open(command, finished: loginNotice()) } }),
+            GitHubCopilotConnector(openTerminal: { command in Task { @MainActor in TerminalLauncher.open(command, finished: loginNotice()) } }),
+            ACPAgentConnector(.antigravity, openTerminal: { command in Task { @MainActor in TerminalLauncher.open(command, finished: loginNotice()) } }),
+            ACPAgentConnector(.openCode, openTerminal: { command in Task { @MainActor in TerminalLauncher.open(command, finished: loginNotice()) } }),
             AzureDevOpsConnector(secrets: KeychainSecretStore(service: "local.myworkstation.app.azure-devops")),
-            GitHubConnector(openTerminal: { command in Task { @MainActor in TerminalLauncher.open(command) } }),
+            GitHubConnector(openTerminal: { command in Task { @MainActor in TerminalLauncher.open(command, finished: loginNotice()) } }),
             teams,
         ]
         if uiTesting && simulatedAzure {

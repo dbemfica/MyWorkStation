@@ -111,11 +111,11 @@ public struct WorkBoard: Hashable, Sendable {
         return items.filter { "#\($0.number) \($0.title) \($0.assignee ?? "") \($0.labels.joined(separator: " "))".lowercased().contains(query) }
     }
 
-    public static func stateLabel(_ state: String) -> String {
+    public static func stateLabel(_ state: String) -> AppText {
         switch state {
-        case "open": "Aberta"
-        case "closed": "Fechada"
-        default: state
+        case "open": AppText("core.open", "Aberta")
+        case "closed": AppText("core.closed", "Fechada")
+        default: .verbatim(state)
         }
     }
 }

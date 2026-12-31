@@ -5,7 +5,7 @@ struct RefinementPublishingHost: ViewModifier {
     @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
-        content.sheet(item: Binding(get: { model.refinementPublisher }, set: { model.refinementPublisher = $0 })) {
+        content.interfaceSheet(item: Binding(get: { model.refinementPublisher }, set: { model.refinementPublisher = $0 })) {
             RefinementPublishingSheet(publisher: $0)
         }
     }
@@ -18,40 +18,40 @@ struct RefinementPublishingSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space3) {
-            Text("Atualizar card original").type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
+            Text(UIText(.refinementUpdateCard)).type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
             RefinementCardLink(card: publisher.card)
-            Text("Conta: \(publisher.account.flatMap { $0.isEmpty ? nil : $0 } ?? "não informada"). Só a descrição muda: um bloco no fim, trocado a cada atualização.")
+            Text(explanation)
                 .type(Typo.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             if publisher.source?.isPublic == true {
-                notice("O repositório é público: este texto ficará visível para qualquer pessoa.", symbol: "globe")
+                notice(UIText(.refinementPublicRepository), symbol: "globe")
                     .accessibilityIdentifier("refinement-public-warning")
             }
-            Text("Texto do bloco").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+            Text(UIText(.refinementBlockText)).type(Typo.caption).foregroundStyle(Palette.textSecondary)
             TextEditor(text: $publisher.content)
                 .font(.system(size: 13)).frame(minHeight: 140)
                 .disabled(publisher.isBusy)
-                .accessibilityLabel("Texto do bloco")
+                .accessibilityLabel(UIText(.refinementBlockText))
             if let source = publisher.source, let proposed = publisher.proposed {
-                TextDiffView(title: "Mudança na descrição", old: source.original, new: proposed)
+                TextDiffView(title: UIText(.refinementDescriptionChange), old: source.original, new: proposed)
             } else if publisher.isBusy {
                 HStack(spacing: Size.space2) {
                     ProgressView().controlSize(.small)
-                    Text("Lendo o card…").type(Typo.body)
+                    Text(UIText(.refinementReadingCard)).type(Typo.body)
                 }
             }
-            if let text = publisher.message ?? publisher.problem { notice(text, symbol: "exclamationmark.triangle") }
+            if let text = publisher.message ?? publisher.problem { notice(UIText(text), symbol: "exclamationmark.triangle") }
             HStack {
                 Spacer()
-                Button("Fechar") { model.refinementPublisher = nil }
+                Button(UIText(.commonClose)) { model.refinementPublisher = nil }
                     .buttonStyle(WSButtonStyle(variant: .secondary)).keyboardShortcut(.cancelAction).disabled(publisher.isBusy)
                 if publisher.isUncertain {
-                    Button("Verificar no card") { Task { await model.verifyRefinementPublishing() } }
+                    Button(UIText(.refinementVerifyOnCard)) { Task { await model.verifyRefinementPublishing() } }
                         .buttonStyle(WSButtonStyle(variant: .primary)).disabled(publisher.isBusy)
                 } else if publisher.source == nil {
-                    Button("Tentar novamente") { Task { await model.loadCard(for: publisher) } }
+                    Button(UIText(.conversationTryAgain)) { Task { await model.loadCard(for: publisher) } }
                         .buttonStyle(WSButtonStyle(variant: .primary)).disabled(publisher.isBusy)
                 } else {
-                    Button("Gravar no card") { Task { await model.confirmRefinementPublishing() } }
+                    Button(UIText(.refinementSaveToCard)) { Task { await model.confirmRefinementPublishing() } }
                         .buttonStyle(WSButtonStyle(variant: .primary)).disabled(!publisher.canConfirm)
                 }
             }
@@ -69,9 +69,15 @@ struct RefinementPublishingSheet: View {
         .accessibilityIdentifier("refinement-publishing")
     }
 
+    private var explanation: UIText {
+        UIText { [account = publisher.account.flatMap { $0.isEmpty ? nil : $0 }] text in
+            .refinementPublishingExplanation(account: account ?? text(UIText(.refinementAccountUnknown)))
+        }
+    }
+
     private struct PreviewKey: Equatable { let content: String; let original: String? }
 
-    private func notice(_ text: String, symbol: String) -> some View {
+    private func notice(_ text: UIText, symbol: String) -> some View {
         Label(text, systemImage: symbol).type(Typo.body).foregroundStyle(Palette.warning).fixedSize(horizontal: false, vertical: true)
     }
 }

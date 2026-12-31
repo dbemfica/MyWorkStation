@@ -5,11 +5,11 @@ struct ParallelConfirmation: Identifiable, Equatable {
     let id: SessionID
     let providers: [ConnectorID]
     let selections: [AgentSelection]
-    let message: String
+    let message: UIText
 }
 
 extension AppModel {
-    func parallelLabel(_ provider: ConnectorID, in id: SessionID) -> String {
+    func parallelLabel(_ provider: ConnectorID, in id: SessionID) -> UIText {
         agentLabel(AgentAccountRef(provider, sessions.preferredAccount(for: provider, in: id)))
     }
 
@@ -37,7 +37,7 @@ extension AppModel {
     func confirmParallel(_ request: ParallelConfirmation) {
         pendingParallel = nil
         guard parallelRequest(request.id, providers: request.providers) == request else {
-            showToast("Os destinos mudaram. Confira as contas e tente novamente.", tone: .warning)
+            showToast(UIText(.appTheDestinationsChangedCheckTheAccounts), tone: .warning)
             return
         }
         runParallel(request)
@@ -45,8 +45,8 @@ extension AppModel {
 
     private func parallelRequest(_ id: SessionID, providers: [ConnectorID]) -> ParallelConfirmation? {
         guard let session = sessions.info(id) else { return nil }
-        var available: [String] = []
-        var missing: [String] = []
+        var available: [UIText] = []
+        var missing: [UIText] = []
         var selections: [AgentSelection] = []
         for provider in providers {
             let ref = AgentAccountRef(provider, sessions.preferredAccount(for: provider, in: id))
@@ -62,18 +62,20 @@ extension AppModel {
                 AgentSelection(providerID: provider, accountID: ref.accountID, modelID: model.id, effort: model.defaultEffort))
         }
         guard !selections.isEmpty else {
-            showToast("Nenhuma conta disponível para o envio.", tone: .warning)
+            showToast(UIText(.appNoAccountIsAvailableForSending), tone: .warning)
             return nil
         }
-        var message = "Enviar para \(available.joined(separator: ", ")).\nFicam de fora: \(missing.joined(separator: ", "))."
+        var message = UIText { [available, missing] text in
+            .appParallelSend(available: text(.joined(available, separator: ", ")), missing: text(.joined(missing, separator: ", ")))
+        }
         if !selections.contains(where: { $0.account == session.selection.account }) {
-            message += "\nO envio sai em sessão ligada. Esta conversa e o rascunho ficam como estão."
+            message = .joined([message, UIText(.appParallelLinked)], separator: "\n")
         }
         return ParallelConfirmation(id: id, providers: providers, selections: selections, message: message)
     }
 
     private func runParallel(_ request: ParallelConfirmation) {
         let ids = sessions.startParallel(request.id, selections: request.selections)
-        showToast(ids.count == 1 ? "Uma execução iniciada." : "\(ids.count) execuções iniciadas em sessões ligadas.")
+        showToast(ids.count == 1 ? UIText(.appOneRunStarted) : UIText(.appIdsCountRunsStartedInLinkedSessions(idsCount: ids.count)))
     }
 }

@@ -38,45 +38,30 @@ public enum TimelineBlocks {
     }
 
     /// Resumo do grupo, por tipo, na ordem em que os tipos aparecem.
-    public static func summary(_ items: [ActivityItem]) -> String {
+    public static func summary(_ items: [ActivityItem]) -> AppText {
         var order: [ActivityItem.Kind] = []
         var counts: [ActivityItem.Kind: Int] = [:]
         for item in items {
             if counts[item.kind] == nil { order.append(item.kind) }
             counts[item.kind, default: 0] += 1
         }
-        return order.map { kind in
-            let n = counts[kind]!
-            return "\(n) \(n == 1 ? kind.singular : kind.plural)"
-        }.joined(separator: ", ")
+        return .joined(order.map { $0.count(counts[$0]!) }, separator: ", ")
     }
 }
 
 extension ActivityItem.Kind {
-    public var singular: String {
+    /// "1 comando", "2 comandos".
+    public func count(_ n: Int) -> AppText {
         switch self {
-        case .command: "comando"
-        case .fileChange: "arquivo"
-        case .search: "busca"
-        case .toolCall: "ferramenta"
-        case .mcpToolCall: "ferramenta MCP"
-        case .webSearch: "busca na web"
-        case .imageGeneration: "geração de imagem"
-        case .reasoning: "raciocínio"
-        case .plan: "plano"
-        }
-    }
-    public var plural: String {
-        switch self {
-        case .command: "comandos"
-        case .fileChange: "arquivos"
-        case .search: "buscas"
-        case .toolCall: "ferramentas"
-        case .mcpToolCall: "ferramentas MCP"
-        case .webSearch: "buscas na web"
-        case .imageGeneration: "gerações de imagem"
-        case .reasoning: "raciocínios"
-        case .plan: "planos"
+        case .command: AppText("activity.commandCount", n == 1 ? "1 comando" : "\(n) comandos", n)
+        case .fileChange: AppText("activity.fileChangeCount", n == 1 ? "1 arquivo" : "\(n) arquivos", n)
+        case .search: AppText("activity.searchCount", n == 1 ? "1 busca" : "\(n) buscas", n)
+        case .toolCall: AppText("activity.toolCallCount", n == 1 ? "1 ferramenta" : "\(n) ferramentas", n)
+        case .mcpToolCall: AppText("activity.mcpToolCallCount", n == 1 ? "1 ferramenta MCP" : "\(n) ferramentas MCP", n)
+        case .webSearch: AppText("activity.webSearchCount", n == 1 ? "1 busca na web" : "\(n) buscas na web", n)
+        case .imageGeneration: AppText("activity.imageGenerationCount", n == 1 ? "1 geração de imagem" : "\(n) gerações de imagem", n)
+        case .reasoning: AppText("activity.reasoningCount", n == 1 ? "1 raciocínio" : "\(n) raciocínios", n)
+        case .plan: AppText("activity.planCount", n == 1 ? "1 plano" : "\(n) planos", n)
         }
     }
 }
@@ -103,7 +88,7 @@ public struct UsageReport: Sendable {
     public struct SessionRow: Hashable, Sendable, Identifiable {
         public var id: String { "\(sessionID)/\(providerID.rawValue)/\(accountID?.rawValue ?? "-")" }
         public var sessionID: SessionID
-        public var title: String
+        public var title: AppText
         public var providerID: ConnectorID
         /// `nil` no consumo de antes de haver contas.
         public var accountID: AccountID?
@@ -124,7 +109,7 @@ public struct UsageReport: Sendable {
     /// O que o relatório lê de uma sessão.
     public struct Source: Hashable, Sendable {
         public var id: SessionID
-        public var title: String
+        public var title: AppText
         public var providerID: ConnectorID
         public var records: [UsageRecord]
     }
@@ -162,7 +147,7 @@ public struct UsageReport: Sendable {
     public var isEmpty: Bool { bySession.isEmpty }
 
     public init(sessions: [AgentSession], calendar: Calendar = .current, filter: Filter = .all) {
-        self.init(sources: sessions.map { Source(id: $0.id, title: $0.title, providerID: $0.selection.providerID, records: $0.usageRecords) },
+        self.init(sources: sessions.map { Source(id: $0.id, title: $0.titleText, providerID: $0.selection.providerID, records: $0.usageRecords) },
                   calendar: calendar, filter: filter)
     }
 
@@ -217,30 +202,36 @@ public struct UsageReport: Sendable {
     }
 }
 
-/// Formatação curta de tokens em português ("35,5 mil", "1,25 mi").
+/// Formatação curta de tokens: "35,5 mil" e "1,25 mi" em português, "35.5K" e "1.25M" em inglês. Sem localidade, português.
 public enum TokenFormat {
-    public static func short(_ value: Int) -> String {
+    private static let source = Locale(identifier: "pt_BR")
+
+    public static func short(_ value: Int, locale: Locale? = nil) -> String {
+        let locale = locale ?? source
+        let isPortuguese = locale.language.languageCode == "pt"
         func fmt(_ x: Double, _ maxDigits: Int) -> String {
             let f = NumberFormatter()
-            f.locale = Locale(identifier: "pt_BR")
+            f.locale = locale
             f.maximumFractionDigits = maxDigits
             f.minimumFractionDigits = 0
             return f.string(from: NSNumber(value: x)) ?? "\(x)"
         }
-        if value >= 1_000_000 { return "\(fmt(Double(value) / 1_000_000, 2)) mi" }
-        if value >= 1_000 { return "\(fmt(Double(value) / 1_000, 1)) mil" }
+        if value >= 1_000_000 { return "\(fmt(Double(value) / 1_000_000, 2))\(isPortuguese ? " mi" : "M")" }
+        if value >= 1_000 { return "\(fmt(Double(value) / 1_000, 1))\(isPortuguese ? " mil" : "K")" }
         return "\(value)"
     }
 
     /// "35,5 mil de 1 mi tokens (4%)", ou `nil` sem dados de contexto.
-    public static func context(_ usage: TokenUsage) -> String? {
+    public static func context(_ usage: TokenUsage) -> AppText? {
         guard let used = usage.contextTokens, let window = usage.contextWindow, let fraction = usage.contextFraction else { return nil }
-        return "\(short(used)) de \(short(window)) tokens (\(Int((fraction * 100).rounded()))%)"
+        let percent = Int((fraction * 100).rounded())
+        return AppText("usage.contextTokens", "\(short(used)) de \(short(window)) tokens (\(percent)%)",
+                       AppText.Argument.tokens(used), AppText.Argument.tokens(window), percent)
     }
 
-    public static func cost(_ usd: Double) -> String {
+    public static func cost(_ usd: Double, locale: Locale? = nil) -> String {
         let f = NumberFormatter()
-        f.locale = Locale(identifier: "pt_BR")
+        f.locale = locale ?? source
         f.numberStyle = .currency
         f.currencyCode = "USD"
         f.maximumFractionDigits = usd < 1 ? 4 : 2

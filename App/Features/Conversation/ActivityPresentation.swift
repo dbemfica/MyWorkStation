@@ -50,8 +50,8 @@ struct ActivityRowPresentation {
         }
     }
 
-    var exitLabel: String? {
-        item.exitCode.map { "Código de saída: \($0)" }
+    var exitLabel: UIText? {
+        item.exitCode.map { UIText(.activityExitCode(value: "\($0)")) }
     }
 }
 
@@ -63,24 +63,20 @@ enum SubagentGroupPresentation {
             : .init(symbol: "checkmark.circle.fill", tone: .good, isRunning: false)
     }
 
-    static func title(_ subagents: [ConversationTurn.Subagent]) -> String {
-        let count = subagents.count
-        let total = "\(count) \(count == 1 ? "subagente" : "subagentes")"
+    static func title(_ subagents: [ConversationTurn.Subagent]) -> UIText {
         func number(_ matches: (SessionStatus) -> Bool) -> Int { subagents.filter { matches($0.info.status) }.count }
+        let total = UIText(.activitySubagentTotal(count: subagents.count))
         let running = number(\.isActive), failed = number { $0 == .failed }, paused = number { $0 == .paused }
-        if running > 0 { return count == 1 ? "\(total) · em andamento" : "\(total) · \(running) em andamento" }
-        var parts = [total]
-        if failed > 0 { parts.append("\(failed) \(failed == 1 ? "falhou" : "falharam")") }
-        if paused > 0 { parts.append("\(paused) \(paused == 1 ? "interrompido" : "interrompidos")") }
-        return parts.joined(separator: " · ")
+        if running > 0 {
+            return .joined([total, subagents.count == 1 ? UIText(.activityStepInProgress) : UIText(.activityRunningCount(count: running))])
+        }
+        return .joined([total, failed > 0 ? UIText(.activityFailedCount(count: failed)) : nil,
+                        paused > 0 ? UIText(.activityInterruptedCount(count: paused)) : nil])
     }
 
     /// Quantidade de ações e duração. O que o provedor não informa fica de fora.
-    static func detail(_ subagent: ConversationTurn.Subagent, actions: Int) -> String {
-        var parts: [String] = []
-        if actions > 0 { parts.append("\(actions) \(actions == 1 ? "ação" : "ações")") }
-        if let duration = subagent.duration { parts.append(DurationFormat.text(duration)) }
-        return parts.joined(separator: " · ")
+    static func detail(_ subagent: ConversationTurn.Subagent, actions: Int) -> UIText {
+        .joined([actions > 0 ? UIText(.activityActionCount(count: actions)) : nil, subagent.duration.map(DurationFormat.text)])
     }
 }
 
@@ -137,5 +133,5 @@ enum TurnFilesPresentation {
         return turn.changesFilesInManySegments ? reported() : []
     }
 
-    static func count(_ number: Int) -> String { "\(number) \(number == 1 ? "arquivo" : "arquivos")" }
+    static func count(_ number: Int) -> UIText { UIText(.activityFileCount(count: number)) }
 }

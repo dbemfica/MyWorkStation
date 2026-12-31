@@ -22,35 +22,35 @@ public enum AppUpdateState: Hashable, Sendable {
 
     public var isBusy: Bool { action == nil }
 
-    public var title: String {
+    public var title: AppText {
         switch self {
-        case .idle: "Buscar atualizações"
-        case .checking: "Buscando atualizações…"
-        case .downloading(let version, _): "Baixando a versão \(version)"
-        case .preparing(let version): "Preparando a versão \(version)…"
-        case .ready(let version): "Versão \(version) pronta"
-        case .installing(let version): "Instalando a versão \(version)…"
-        case .upToDate: "Você já tem a versão mais recente"
-        case .failed: "Não foi possível atualizar"
+        case .idle: AppText("domain.checkForUpdates", "Buscar atualizações")
+        case .checking: AppText("domain.checkingForUpdates", "Buscando atualizações…")
+        case .downloading(let version, _): AppText("domain.downloadingVersionVersion", "Baixando a versão \(version)", version)
+        case .preparing(let version): AppText("domain.preparingVersionVersion", "Preparando a versão \(version)…", version)
+        case .ready(let version): AppText("domain.versionVersionIsReady", "Versão \(version) pronta", version)
+        case .installing(let version): AppText("domain.installingVersionVersion", "Instalando a versão \(version)…", version)
+        case .upToDate: AppText("domain.youAlreadyHaveTheLatestVersion", "Você já tem a versão mais recente")
+        case .failed: AppText("domain.couldntUpdate", "Não foi possível atualizar")
         }
     }
 
-    public var detail: String? {
+    public var detail: AppText? {
         switch self {
-        case .idle: "A nova versão é baixada e preparada automaticamente."
-        case .downloading(_, let percent): percent.map { "\($0)%" }
-        case .ready: "O app será fechado e aberto de novo."
-        case .failed(let error): [error.message, error.recovery].compactMap { $0 }.joined(separator: " ")
+        case .idle: AppText("domain.theNewVersionDownloadsAndGets", "A nova versão é baixada e preparada automaticamente.")
+        case .downloading(_, let percent): percent.map { .verbatim("\($0)%") }
+        case .ready: AppText("domain.theAppWillCloseAndOpen", "O app será fechado e aberto de novo.")
+        case .failed(let error): error.shownText
         case .checking, .preparing, .installing, .upToDate: nil
         }
     }
 
-    public var actionTitle: String? {
+    public var actionTitle: AppText? {
         switch self {
-        case .idle: "Buscar atualizações"
-        case .upToDate: "Buscar novamente"
-        case .failed: "Tentar novamente"
-        case .ready: "Reiniciar e atualizar"
+        case .idle: AppText("domain.checkForUpdates", "Buscar atualizações")
+        case .upToDate: AppText("domain.checkAgain", "Buscar novamente")
+        case .failed: AppText("domain.tryAgain", "Tentar novamente")
+        case .ready: AppText("domain.restartAndUpdate", "Reiniciar e atualizar")
         case .checking, .downloading, .preparing, .installing: nil
         }
     }

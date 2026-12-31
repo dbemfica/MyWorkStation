@@ -8,7 +8,7 @@ import Application
 @Observable
 final class DeviceMirror {
     private(set) var frame: NSImage?
-    var error: String?
+    var error: AppText?
     @ObservationIgnored private var deviceID: String?
 
     /// Passa a mostrar outro dispositivo e solta o quadro do anterior.

@@ -12,12 +12,12 @@ struct SessionFilterBar: View {
             HStack(spacing: Size.space1) {
                 Image(systemName: "magnifyingglass").font(.system(size: Size.iconSmall)).foregroundStyle(Palette.textSecondary)
                     .accessibilityHidden(true)
-                TextField("Buscar sessões", text: $model.sessionFilter.text)
+                TextField(UIText(.sessionSearchSessions), text: $model.sessionFilter.text)
                     .textFieldStyle(.plain)
                     .type(Typo.body)
                     .accessibilityIdentifier("sessions.search")
                 if !model.sessionFilter.text.isEmpty {
-                    IconButton(symbol: "xmark.circle.fill", label: "Limpar busca", size: 20) { model.sessionFilter.text = "" }
+                    IconButton(symbol: "xmark.circle.fill", label: UIText(.sessionClearSearch), size: 20) { model.sessionFilter.text = "" }
                 }
             }
             .padding(.horizontal, Size.space2)
@@ -25,15 +25,15 @@ struct SessionFilterBar: View {
             .background(RoundedRectangle(cornerRadius: 8).fill(Palette.hover))
 
             Menu {
-                Picker("Agente", selection: $model.sessionFilter.providerID) {
-                    Text("Todos os agentes").tag(ConnectorID?.none)
+                Picker(UIText(.sessionAgent), selection: $model.sessionFilter.providerID) {
+                    Text(UIText(.sessionAllAgents)).tag(ConnectorID?.none)
                     ForEach(model.agentDescriptors, id: \.id) { Text($0.displayName).tag(ConnectorID?.some($0.id)) }
                 }
-                Picker("Projeto", selection: $model.sessionFilter.project) {
-                    Text("Todos os projetos").tag(String?.none)
+                Picker(UIText(.sessionProject), selection: $model.sessionFilter.project) {
+                    Text(UIText(.sessionAllProjects)).tag(String?.none)
                     ForEach(projectNames, id: \.self) { Text($0).tag(String?.some($0)) }
                 }
-                Menu("Estado") {
+                Menu(UIText(.sessionStatus)) {
                     ForEach(SessionStatus.allCases, id: \.self) { status in
                         Toggle(status.label, isOn: Binding(
                             get: { model.sessionFilter.statuses.contains(status) },
@@ -43,11 +43,11 @@ struct SessionFilterBar: View {
                     }
                 }
                 Divider()
-                Toggle("Mostrar adiadas", isOn: $model.sessionFilter.showSnoozed)
-                Toggle("Mostrar arquivadas", isOn: $model.sessionFilter.showArchived)
+                Toggle(UIText(.sessionShowSnoozed), isOn: $model.sessionFilter.showSnoozed)
+                Toggle(UIText(.sessionShowArchived), isOn: $model.sessionFilter.showArchived)
                 if model.sessionFilter.isActive {
                     Divider()
-                    Button("Limpar filtros") { model.sessionFilter = SessionFilter() }
+                    Button(UIText(.sessionClearFilters)) { model.sessionFilter = SessionFilter() }
                 }
             } label: {
                 Image(systemName: model.sessionFilter.isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
@@ -56,8 +56,8 @@ struct SessionFilterBar: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .frame(width: 28, height: 28)
-            .help("Filtrar sessões")
-            .accessibilityLabel("Filtrar sessões")
+            .help(UIText(.sessionFilterSessions))
+            .accessibilityLabel(UIText(.sessionFilterSessions))
         }
     }
 
@@ -73,55 +73,55 @@ struct SessionOrganizationMenu: View {
 
     var body: some View {
         if session.archivedAt != nil {
-            Button("Restaurar da lista de arquivadas") { model.sessions.unarchive(session.id) }
+            Button(UIText(.sessionRestoreFromArchive)) { model.sessions.unarchive(session.id) }
         } else {
-            Button("Arquivar") { model.sessions.archive(session.id) }
+            Button(UIText(.sessionArchive)) { model.sessions.archive(session.id) }
         }
         if session.isSnoozed(at: Date()) {
-            Button("Cancelar adiamento") { model.sessions.unsnooze(session.id) }
+            Button(UIText(.sessionCancelSnooze)) { model.sessions.unsnooze(session.id) }
         } else {
-            Menu("Adiar") {
+            Menu(UIText(.sessionSnooze)) {
                 ForEach(model.snoozeOptions(), id: \.label) { option in
                     Button(option.label) {
                         model.sessions.snooze(session.id, until: option.date)
-                        model.showToast("Sessão adiada. Ela volta à lista \(option.date.formatted(date: .abbreviated, time: .shortened)).")
+                        model.showToast(UIText { [date = option.date] text in .sessionSnoozedToast(date: text(.date(date, .dateTime.day().month(.abbreviated).year().hour().minute()))) })
                     }
                 }
             }
         }
-        Button("Concluir") { model.sessions.markDone(session.id) }
-        Toggle(SessionCompletionRule.pullRequestMerged.label, isOn: Binding(
+        Button(UIText(.sessionMarkAsDone)) { model.sessions.markDone(session.id) }
+        Toggle(UIText(SessionCompletionRule.pullRequestMerged.label), isOn: Binding(
             get: { session.completionRule == .pullRequestMerged },
             set: { model.sessions.setCompletionRule(session.id, $0 ? .pullRequestMerged : nil) }))
 
         let agents = model.helperAgents(for: session)
         let hasDraft = model.sessions.projection(session.id)?.hasDraft == true
         Divider()
-        Menu("Executar rascunho em paralelo") {
-            Button("Em todos os agentes conectados") {
+        Menu(UIText(.sessionRunDraftInParallel)) {
+            Button(UIText(.sessionInAllConnectedAgents)) {
                 model.requestParallel(session.id)
             }
             .disabled(!model.canRunInAllAgents(session.id))
             ForEach(agents, id: \.selection) { agent in
                 let provider = agent.selection.providerID
-                Button("Também em \(model.parallelLabel(provider, in: session.id))") {
+                Button(UIText { [label = model.parallelLabel(provider, in: session.id)] text in .sessionAlsoIn(agent: text(label)) }) {
                     model.requestParallel(session.id, providers: [session.selection.providerID, provider])
                 }
             }
         }
         .disabled(!hasDraft)
-        Button("Executar rascunho em segundo plano") {
+        Button(UIText(.sessionRunDraftInTheBackground)) {
             if model.sessions.startInBackground(session.id) != nil {
-                model.showToast("Execução iniciada em segundo plano. Você recebe um aviso ao terminar.")
+                model.showToast(UIText(.sessionRunStartedInTheBackgroundYoull))
             }
         }
         .disabled(!hasDraft)
-        Menu("Delegar rascunho a") {
+        Menu(UIText(.sessionDelegateDraftTo)) {
             ForEach(agents.filter { $0.selection.providerID != session.selection.providerID }, id: \.selection) { agent in
                 Button(agent.name) {
                     if model.sessions.delegate(from: session.id, to: agent.selection, task: model.sessions.session(session.id)?.draft ?? "") != nil {
                         model.sessions.updateDraft(session.id, "")
-                        model.showToast("Tarefa delegada a \(agent.name). O resultado volta para esta sessão.")
+                        model.showToast(UIText { [name = agent.name] text in .sessionTaskDelegatedTo(agent: text(name)) })
                     }
                 }
             }
@@ -129,14 +129,14 @@ struct SessionOrganizationMenu: View {
         .disabled(!hasDraft)
         let siblings = model.sessions.parallelSiblings(of: session.id)
         if !siblings.isEmpty {
-            Menu("Execuções ligadas") {
+            Menu(UIText(.sessionLinkedRuns)) {
                 ForEach(siblings) { sibling in
-                    Button("\(sibling.title) · \(model.agentLabel(sibling.selection.account))") { model.openSession(sibling.id) }
+                    Button(UIText.joined([UIText(sibling.titleText), model.agentLabel(sibling.selection.account)])) { model.openSession(sibling.id) }
                 }
             }
         }
         if let delegation = session.delegation {
-            Button("Abrir sessão de origem (\(delegation.parentTitle))") { model.openSession(delegation.parentSessionID) }
+            Button(UIText(.sessionOpenSourceSessionParentTitle(parentTitle: delegation.parentTitle))) { model.openSession(delegation.parentSessionID) }
         }
     }
 }

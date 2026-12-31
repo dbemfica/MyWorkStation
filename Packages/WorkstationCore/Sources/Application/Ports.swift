@@ -262,10 +262,10 @@ extension AgentRuntimePort {
     public func closeSession(sessionID: SessionID) async {}
     public func promptSuggestion(sessionID: SessionID) async -> String? { nil }
     public func generateText(_ request: TextGenerationRequest) async throws -> String {
-        throw NormalizedError(code: "generation-unsupported", message: "Este agente não gera textos auxiliares.")
+        throw NormalizedError(code: "generation-unsupported", message: AppText("core.thisAgentDoesntGenerateAuxiliaryText", "Este agente não gera textos auxiliares."))
     }
     public func steer(runID: RunID, request: AgentTurnRequest) async throws {
-        throw NormalizedError(code: "steer-unsupported", message: "Este agente não aceita mensagens durante o turno.")
+        throw NormalizedError(code: "steer-unsupported", message: AppText("core.thisAgentDoesntAcceptMessagesDuring", "Este agente não aceita mensagens durante o turno."))
     }
 }
 
@@ -279,7 +279,7 @@ public enum PersistenceLoadResult: Equatable, Sendable {
     case empty
     case loaded(PersistedState)
     /// Dados inválidos ou de versão futura: cópia preservada em `backup`, estado inicial usado.
-    case recovered(warning: String, backup: URL)
+    case recovered(warning: AppText, backup: URL)
 }
 
 /// Como o app mostra e grava as ferramentas de um agente.

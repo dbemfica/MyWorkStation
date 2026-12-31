@@ -20,7 +20,7 @@ public final class FakeConnector: WorkstationConnector, @unchecked Sendable {
                 capabilities: [Capability: CapabilityStatus] = [:], initialState: ConnectionState = .disconnected,
                 prerequisite: ConnectionState? = nil) {
         self.descriptor = ConnectorDescriptor(id: ConnectorID(id), displayName: displayName, kind: kind,
-                                              summary: "Conector simulado para desenvolvimento e testes.",
+                                              summary: .verbatim("Conector simulado para desenvolvimento e testes."),
                                               navigation: navigation, declaredCapabilities: Array(capabilities.keys),
                                               isSimulated: true)
         self._state = initialState

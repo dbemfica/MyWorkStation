@@ -13,37 +13,37 @@ struct AppearanceSettingsSection: View {
     }
 
     var body: some View {
-        SettingsPage(title: "Aparência", subtitle: "Fonte do app e elementos da conversa.", padding: padding) {
+        SettingsPage(title: UIText(.settingsAppearance), subtitle: UIText(.settingsAppFontAndConversationElements), padding: padding) {
             VStack(alignment: .leading, spacing: Size.space2) {
-                SettingsGroup(title: "Fonte") {
-                    SettingsPicker(title: "Família da fonte", selection: binding(\.family)) {
+                SettingsGroup(title: UIText(.settingsFont)) {
+                    SettingsPicker(title: UIText(.settingsFontFamily), selection: binding(\.family)) {
                         ForEach(FontFamilyChoice.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
-                    SettingsPicker(title: "Tamanho do texto", selection: binding(\.sizeOffset)) {
+                    SettingsPicker(title: UIText(.settingsTextSize), selection: binding(\.sizeOffset)) {
                         ForEach(Array(FontPreferences.sizeOffsetRange), id: \.self) { offset in
                             // Relativo ao corpo do texto. Ex.: "14 pt (padrão)", "16 pt".
                             Text(FontPreferences.sizeTitle(offset: offset, base: Typo.body.size)).tag(offset)
                         }
                     }
-                    SettingsPicker(title: "Espaçamento entre linhas", selection: binding(\.lineSpacing)) {
+                    SettingsPicker(title: UIText(.settingsLineSpacing), selection: binding(\.lineSpacing)) {
                         ForEach(LineSpacingChoice.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
-                    Text("Prévia: Revise o texto antes de enviar. A conversa e o compositor usam estas configurações.")
+                    Text(UIText(.settingsPreviewReviewTheTextBeforeSending))
                         .type(Typo.body).foregroundStyle(Palette.text)
                         .fixedSize(horizontal: false, vertical: true)
                         .settingsRowPadding()
                 }
                 HStack(alignment: .firstTextBaseline, spacing: Size.space3) {
-                    SettingsNote(text: "Vale para o texto do app. Ícones e rótulos do sistema não mudam.")
+                    SettingsNote(text: UIText(.settingsAppliesToTheAppsTextIcons))
                     Spacer(minLength: 0)
-                    Button("Restaurar padrão") { model.updatePreferences { $0.font = FontPreferences() } }
+                    Button(UIText(.settingsRestoreDefault)) { model.updatePreferences { $0.font = FontPreferences() } }
                         .buttonStyle(WSButtonStyle(variant: .link))
                         .disabled(font == FontPreferences())
                 }
             }
-            SettingsGroup(title: "Compositor") {
-                SettingsToggle(title: "Mostrar medidor de contexto no compositor",
-                               detail: "Anel com os tokens ocupados na janela de contexto do modelo, quando o agente informa.",
+            SettingsGroup(title: UIText(.settingsComposer)) {
+                SettingsToggle(title: UIText(.settingsShowContextMeterInTheComposer),
+                               detail: UIText(.settingsARingWithTheTokensUsed),
                                isOn: Binding(get: { model.preferences.showContextMeter }, set: { v in model.updatePreferences { $0.showContextMeter = v } }))
             }
         }

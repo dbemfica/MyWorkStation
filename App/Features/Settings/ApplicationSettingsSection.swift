@@ -1,5 +1,6 @@
 import SwiftUI
 import Domain
+import Application
 
 /// Configurações → Aplicativo: versão instalada e atualização a pedido.
 struct ApplicationSettingsSection: View {
@@ -8,19 +9,40 @@ struct ApplicationSettingsSection: View {
     let padding: CGFloat
 
     var body: some View {
-        SettingsPage(title: "Aplicativo", subtitle: "Versão instalada e atualizações.", padding: padding) {
+        SettingsPage(title: UIText(.settingsApplication), subtitle: UIText(.settingsLanguageInstalledVersionAndUpdates), padding: padding) {
+            SettingsGroup { InterfaceLanguageRow() }
             SettingsGroup {
-                SettingsRow(title: "My Workstation") {
-                    Text("Versão \(model.composition.appVersion)").type(Typo.body).foregroundStyle(Palette.textSecondary)
+                SettingsRow(title: .verbatim("My Workstation")) {
+                    Text(UIText(.settingsVersionAppVersion(appVersion: model.composition.appVersion))).type(Typo.body).foregroundStyle(Palette.textSecondary)
                 }
-                SettingsRow(title: "Notas da versão") {
-                    Button("Ver no GitHub") { openURL(AppModel.releasesPage) }
+                SettingsRow(title: UIText(.settingsReleaseNotes)) {
+                    Button(UIText(.settingsViewOnGitHub)) { openURL(AppModel.releasesPage) }
                         .buttonStyle(WSButtonStyle(variant: .link))
                 }
             }
-            SettingsGroup(title: "Atualizações",
-                          note: "O app só busca atualizações quando você clica. Se você sair antes de reiniciar, a atualização pode ser instalada ao fechar.") {
+            SettingsGroup(title: UIText(.settingsUpdates),
+                          note: UIText(.settingsTheAppOnlyChecksForUpdates)) {
                 AppUpdateRow()
+            }
+        }
+    }
+}
+
+/// Escolha do idioma. Vale na hora; em Automático, a linha abaixo diz qual está em uso.
+private struct InterfaceLanguageRow: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let choice = model.preferences.interfaceLanguage
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsPicker(title: UIText(.settingsInterfaceLanguage), detail: UIText(.settingsInterfaceLanguageHelp),
+                           selection: Binding(get: { choice }, set: { model.setInterfaceLanguage($0) })) {
+                ForEach(InterfaceLanguage.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .accessibilityIdentifier("settings.interface-language")
+            if choice == .system {
+                SettingsNote(text: UIText { [name = model.language.effective.name] _ in .settingsLanguageInUse(language: name) })
+                    .settingsRowPadding()
             }
         }
     }
@@ -55,7 +77,7 @@ private struct AppUpdateRow: View {
 
     @ViewBuilder private func control(_ state: AppUpdateState) -> some View {
         if let action = state.action, let title = state.actionTitle {
-            Button(title) {
+            Button(UIText(title)) {
                 switch action {
                 case .check: model.updates.check()
                 case .install: model.updates.install()

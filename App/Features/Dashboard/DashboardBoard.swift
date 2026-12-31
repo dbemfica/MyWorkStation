@@ -10,9 +10,9 @@ struct DashboardBoard: View {
         VStack(alignment: .leading, spacing: Size.space3) {
             Text(DashboardLabels.planTitle).type(Typo.sectionTitle).foregroundStyle(Palette.textEmphasis).accessibilityAddTraits(.isHeader)
             HStack(alignment: .top, spacing: Size.space3) {
-                DashboardLane(title: "A fazer", color: Palette.textSecondary, items: summary.planned, today: summary.today, open: open)
-                DashboardLane(title: "Em andamento", color: Palette.accent, items: summary.active, isActive: true, today: summary.today, open: open)
-                DashboardLane(title: "Meus PRs abertos", color: Palette.approval, items: summary.authored, today: summary.today, open: open)
+                DashboardLane(title: UIText(.dashboardToDo), color: Palette.textSecondary, items: summary.planned, today: summary.today, open: open)
+                DashboardLane(title: UIText(.dashboardInProgress), color: Palette.accent, items: summary.active, isActive: true, today: summary.today, open: open)
+                DashboardLane(title: UIText(.dashboardMyOpenPullRequests), color: Palette.approval, items: summary.authored, today: summary.today, open: open)
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -22,7 +22,7 @@ struct DashboardBoard: View {
 private struct DashboardLane: View {
     static let limit = 8
 
-    let title: String
+    let title: UIText
     let color: Color
     let items: [DashboardItem]
     var isActive = false
@@ -40,7 +40,7 @@ private struct DashboardLane: View {
             }
             .padding(.bottom, Size.space1)
             if items.isEmpty {
-                Text("Nenhum item.").type(Typo.metadata).foregroundStyle(Palette.textSecondary).padding(.vertical, Size.space2)
+                Text(UIText(.dashboardNoItems)).type(Typo.metadata).foregroundStyle(Palette.textSecondary).padding(.vertical, Size.space2)
             }
             ForEach(showsAll ? items : Array(items.prefix(Self.limit))) { item in
                 DashboardCard(item: item, section: .plan, isActive: isActive, today: today, open: open)
@@ -60,11 +60,11 @@ struct DashboardGrid: View {
     private static let columns = 3
     private static let limit = 9
 
-    let title: String
+    let title: UIText
     let items: [DashboardItem]
     let section: DashboardSection
     let today: Date
-    let empty: String
+    let empty: UIText
     let open: (DashboardSheet) -> Void
     @State private var showsAll = false
 
@@ -95,12 +95,12 @@ struct DashboardGrid: View {
 private struct DashboardShowAll: View {
     let count: Int
     let limit: Int
-    let section: String
+    let section: UIText
     @Binding var showsAll: Bool
 
     var body: some View {
         if count > limit {
-            Button(showsAll ? "Mostrar menos" : "Mostrar todos (\(count))") { showsAll.toggle() }
+            Button(showsAll ? UIText(.dashboardShowLess) : UIText(.dashboardShowAll(count: "\(count)"))) { showsAll.toggle() }
                 .buttonStyle(WSButtonStyle(variant: .link))
                 .accessibilityHint(section)
         }
@@ -140,8 +140,8 @@ private struct DashboardCard: View {
         .buttonStyle(PressFeedbackStyle())
         .focusRing(radius: Size.radiusSurface)
         .accessibilityLabel(item.title)
-        .accessibilityValue(([DashboardLabels.metadata(item)] + chips.map(\.text) + (item.tags.isEmpty ? [] : [WorkItemTags.spoken(item.tags)])).joined(separator: ", "))
-        .accessibilityHint("Mostra os detalhes")
+        .accessibilityValue(UIText.joined([DashboardLabels.metadata(item)] + chips.map(\.label) + [WorkItemTags.spoken(item.tags)], separator: ", "))
+        .accessibilityHint(UIText(.dashboardShowsDetails))
     }
 }
 
@@ -158,7 +158,7 @@ struct DashboardChips: View {
 
     private var content: some View {
         ForEach(chips, id: \.self) { chip in
-            Text(chip.text).type(Typo.metadata).foregroundStyle(chip.tone.foreground)
+            Text(chip.label).type(Typo.metadata).foregroundStyle(chip.tone.foreground)
                 .padding(.horizontal, 6).padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: Size.radiusInlineCode).fill(chip.tone.surface))
                 .fixedSize()

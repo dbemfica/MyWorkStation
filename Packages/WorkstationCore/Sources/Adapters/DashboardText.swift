@@ -1,4 +1,5 @@
 import Foundation
+import Domain
 
 /// Textos do Dashboard, curtos para caber no cache.
 enum DashboardText {
@@ -9,7 +10,7 @@ enum DashboardText {
         return text.count > limit ? text.prefix(limit).trimmingCharacters(in: .whitespacesAndNewlines) + "…" : text
     }
 
-    static func firstLine(_ text: String?) -> String {
-        text?.split(whereSeparator: \.isNewline).first.map(String.init) ?? "Sem mensagem"
+    static func firstLine(_ text: String?) -> AppText {
+        text?.split(whereSeparator: \.isNewline).first.map { .verbatim(String($0)) } ?? AppText("dashboard.commitWithoutMessage", "Sem mensagem")
     }
 }

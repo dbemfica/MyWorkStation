@@ -5,12 +5,12 @@ import Application
 // Tradução das preferências de fonte (domínio puro em `Application`) para SwiftUI e AppKit.
 
 extension FontFamilyChoice {
-    var title: String {
+    var title: UIText {
         switch self {
-        case .system: "Padrão do sistema"
-        case .rounded: "Arredondada"
-        case .serif: "Serifada"
-        case .monospaced: "Monoespaçada"
+        case .system: UIText(.commonSystemDefault)
+        case .rounded: UIText(.commonRounded)
+        case .serif: UIText(.commonSerif)
+        case .monospaced: UIText(.commonMonospaced)
         }
     }
 
@@ -34,11 +34,11 @@ extension FontFamilyChoice {
 }
 
 extension LineSpacingChoice {
-    var title: String {
+    var title: UIText {
         switch self {
-        case .standard: "Padrão"
-        case .relaxed: "Arejado"
-        case .spacious: "Espaçado"
+        case .standard: UIText(.commonDefault)
+        case .relaxed: UIText(.commonRelaxed)
+        case .spacious: UIText(.commonSpacious)
         }
     }
 }

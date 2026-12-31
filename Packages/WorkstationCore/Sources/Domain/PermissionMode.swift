@@ -11,21 +11,21 @@ public enum PermissionMode: String, Sendable, Codable, CaseIterable, Hashable {
     /// Nenhuma aprovação, sem sandbox. Use só em pastas descartáveis.
     case fullAccess
 
-    public var label: String {
+    public var label: AppText {
         switch self {
-        case .supervised: "Supervisionado"
-        case .acceptEdits: "Aceitar edições"
-        case .auto: "Automático"
-        case .fullAccess: "Acesso total"
+        case .supervised: AppText("domain.supervised", "Supervisionado")
+        case .acceptEdits: AppText("domain.acceptEdits", "Aceitar edições")
+        case .auto: AppText("domain.automatic", "Automático")
+        case .fullAccess: AppText("domain.fullAccess", "Acesso total")
         }
     }
 
-    public var detail: String {
+    public var detail: AppText {
         switch self {
-        case .supervised: "Pede aprovação para comandos e alterações de arquivos."
-        case .acceptEdits: "Aplica alterações de arquivos sem pedir; comandos pedem aprovação."
-        case .auto: "O agente decide o que é seguro e pede aprovação no restante."
-        case .fullAccess: "Sem aprovações e sem sandbox. Use só em pastas descartáveis."
+        case .supervised: AppText("domain.asksForApprovalForCommandsAnd", "Pede aprovação para comandos e alterações de arquivos.")
+        case .acceptEdits: AppText("domain.appliesFileChangesWithoutAskingCommands", "Aplica alterações de arquivos sem pedir; comandos pedem aprovação.")
+        case .auto: AppText("domain.theAgentDecidesWhatIsSafe", "O agente decide o que é seguro e pede aprovação no restante.")
+        case .fullAccess: AppText("domain.noApprovalsAndNoSandboxUse", "Sem aprovações e sem sandbox. Use só em pastas descartáveis.")
         }
     }
 
@@ -44,7 +44,7 @@ public enum SendWhileRunning: String, Sendable, Codable, CaseIterable, Hashable 
     case steer
 
     public var opposite: SendWhileRunning { self == .queue ? .steer : .queue }
-    public var label: String { self == .queue ? "Colocar na fila" : "Orientar o turno em andamento" }
+    public var label: AppText { self == .queue ? AppText("domain.addToQueue", "Colocar na fila") : AppText("domain.steerTheCurrentTurn", "Orientar o turno em andamento") }
 }
 
 /// Mensagem que espera o fim do turno para ser enviada.

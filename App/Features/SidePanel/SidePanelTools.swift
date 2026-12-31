@@ -20,26 +20,26 @@ struct TerminalPanelView: View {
             HStack(spacing: Size.space2) {
                 Text(directory).type(Typo.caption).foregroundStyle(Palette.textSecondary).lineLimit(1).truncationMode(.head)
                 Spacer()
-                IconButton(symbol: "stop.circle", label: "Interromper comando (Ctrl+C)", size: 24) {
+                IconButton(symbol: "stop.circle", label: UIText(.panelStopCommand), size: 24) {
                     Task { await model.terminals.send(session.id, "\u{03}") }
                 }
-                IconButton(symbol: "trash", label: "Limpar terminal", size: 24) { model.terminals.clear(session.id) }
-                IconButton(symbol: "arrow.clockwise", label: "Reiniciar terminal", size: 24) {
+                IconButton(symbol: "trash", label: UIText(.panelClearTerminal), size: 24) { model.terminals.clear(session.id) }
+                IconButton(symbol: "arrow.clockwise", label: UIText(.panelRestartTerminal), size: 24) {
                     Task { await model.terminals.restart(session.id, directory: directory) }
                 }
             }
             .padding(.horizontal, Size.space3).padding(.vertical, Size.space1)
             if let error = model.terminals.error(session.id) {
-                InlineNotice(tone: .error, title: error, detail: nil) { EmptyView() }.padding(Size.space2)
+                InlineNotice(tone: .error, title: UIText(error), detail: nil) { EmptyView() }.padding(Size.space2)
             }
             OutputTextView(text: model.terminals.text(session.id), droppedLines: model.terminals.droppedLines(session.id),
-                           style: OutputTextStyle(size: 12), label: "Saída do terminal", identifier: "terminal-output",
+                           style: OutputTextStyle(size: 12), label: UIText(.panelTerminalOutput), identifier: "terminal-output",
                            inset: Size.space3, followsEnd: true)
             .background(Palette.canvas)
             HStack(spacing: Size.space2) {
                 Text(model.terminals.isRunning(session.id) ? "$" : "×").font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(Palette.textSecondary).accessibilityHidden(true)
-                TextField("Comando", text: $input)
+                TextField(UIText(.activityKindCommand), text: $input)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 12, design: .monospaced))
                     .focused($focused)
@@ -50,7 +50,7 @@ struct TerminalPanelView: View {
                         focused = true
                     }
                     .disabled(!model.terminals.isRunning(session.id))
-                    .accessibilityLabel("Comando do terminal")
+                    .accessibilityLabel(UIText(.panelTerminalCommand))
                     .accessibilityIdentifier("terminal-input")
             }
             .padding(Size.space3)
@@ -86,12 +86,12 @@ struct FileBrowserView: View {
                     HStack {
                         Text((selected as NSString).lastPathComponent).type(Typo.bodyEmphasis).lineLimit(1)
                         Spacer()
-                        Button("Ao contexto") {
+                        Button(UIText(.panelAddToContext)) {
                             model.sessions.addContext(sessionID, ContextItem(kind: .file, source: nil, title: (selected as NSString).lastPathComponent,
                                                                              externalID: selected, scope: (selected as NSString).deletingLastPathComponent))
                         }
                         .clickableCursor()
-                        Button("Salvar") { save() }.clickableCursor().disabled(!editor.canSave)
+                        Button(UIText(.panelSave)) { save() }.clickableCursor().disabled(!editor.canSave)
                             .keyboardShortcut("s", modifiers: [.command, .option])
                     }
                     .buttonStyle(WSButtonStyle(variant: .secondary))
@@ -102,10 +102,10 @@ struct FileBrowserView: View {
                             .font(.system(size: 12, design: .monospaced))
                             .scrollContentBackground(.hidden)
                             .background(Palette.canvas)
-                            .accessibilityLabel("Conteúdo de \((selected as NSString).lastPathComponent)")
+                            .accessibilityLabel(UIText(.panelContentsOf(lastPathComponent: (selected as NSString).lastPathComponent)))
                     }
                 } else {
-                    EmptyState(message: "Escolha um arquivo para ver ou editar.")
+                    EmptyState(message: UIText(.panelChooseFile))
                 }
             }
             .padding(Size.space3)
@@ -119,9 +119,9 @@ struct FileBrowserView: View {
         Task {
             do {
                 try await editor.save()
-                model.showToast("Arquivo salvo.")
+                model.showToast(UIText(.panelFileSaved))
             } catch {
-                model.showToast("Não foi possível salvar: \(error.localizedDescription)")
+                model.showToast(UIText(.panelFileNotSaved(localizedDescription: CredentialRedaction.redact(error.localizedDescription))))
             }
         }
     }
@@ -235,32 +235,32 @@ struct BrowserPanelView: View {
         let web = model.browsers.webView(for: sessionID) { element in picked = element }
         VStack(spacing: 0) {
             HStack(spacing: Size.space2) {
-                IconButton(symbol: "chevron.left", label: "Voltar", size: 24) { web.goBack() }
-                IconButton(symbol: "arrow.clockwise", label: "Recarregar", size: 24) { web.reload() }
-                TextField("Endereço", text: $address)
+                IconButton(symbol: "chevron.left", label: UIText(.panelBack), size: 24) { web.goBack() }
+                IconButton(symbol: "arrow.clockwise", label: UIText(.panelReload), size: 24) { web.reload() }
+                TextField(UIText(.panelAddress), text: $address)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { load(web) }
                     .accessibilityIdentifier("browser-address")
-                IconButton(symbol: "cursorarrow.rays", label: "Escolher elemento da página", size: 24) {
+                IconButton(symbol: "cursorarrow.rays", label: UIText(.panelPickElement), size: 24) {
                     web.evaluateJavaScript(BrowserStore.pickerScript)
                 }
-                IconButton(symbol: "camera", label: "Enviar captura da página ao compositor", size: 24) { snapshot(web) }
+                IconButton(symbol: "camera", label: UIText(.panelSendPageCapture), size: 24) { snapshot(web) }
             }
             .padding(Size.space2)
             WebViewHost(view: web)
         }
         .onAppear { if web.url == nil { load(web) } else { address = web.url?.absoluteString ?? address } }
-        .sheet(item: $picked) { element in
+        .interfaceSheet(item: $picked) { element in
             VStack(alignment: .leading, spacing: Size.space3) {
-                Text("Anotar elemento").type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
+                Text(UIText(.panelAnnotateElement)).type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
                 Text(element.selector).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
                 if !element.text.isEmpty { Text(element.text).type(Typo.caption).foregroundStyle(Palette.textSecondary).lineLimit(4) }
-                TextField("O que o agente deve fazer com este elemento?", text: $note, axis: .vertical)
+                TextField(UIText(.panelElementNote), text: $note, axis: .vertical)
                     .textFieldStyle(.roundedBorder).lineLimit(3...6)
                 HStack {
                     Spacer()
-                    Button("Cancelar") { picked = nil }.clickableCursor().keyboardShortcut(.cancelAction)
-                    Button("Enviar ao compositor") {
+                    Button(UIText(.commonCancel)) { picked = nil }.clickableCursor().keyboardShortcut(.cancelAction)
+                    Button(UIText(.panelSendToComposer)) {
                         let scope = "URL: \(element.url)\nSeletor: \(element.selector)\nTexto: \(element.text)\nHTML: \(element.html)"
                         model.attachToComposer(note: "Elemento: \(element.selector)", scope: scope, comment: note, url: element.url, to: sessionID)
                         note = ""
@@ -276,16 +276,17 @@ struct BrowserPanelView: View {
     private func load(_ web: WKWebView) {
         var text = address.trimmingCharacters(in: .whitespaces)
         if !text.contains("://") { text = "http://" + text }
-        guard let url = URL(string: text) else { model.showToast("Endereço inválido."); return }
+        guard let url = URL(string: text) else { model.showToast(UIText(.panelInvalidAddress)); return }
         address = text
         web.load(URLRequest(url: url))
     }
 
     private func snapshot(_ web: WKWebView) {
         web.takeSnapshot(with: nil) { image, _ in
-            guard let image, let tiff = image.tiffRepresentation else { model.showToast("Não foi possível capturar a página."); return }
-            if let error = model.capture.attachImage(tiff, name: "Página \(web.title ?? "")", to: sessionID) { model.showToast(error) }
-            else { model.showToast("Captura da página anexada.") }
+            guard let image, let tiff = image.tiffRepresentation else { model.showToast(UIText(.panelPageNotCaptured)); return }
+            let title = web.title ?? ""
+            if let error = model.capture.attachImage(tiff, name: AppText("content.pageTitle", "Página \(title)", title), to: sessionID) { model.showToast(error) }
+            else { model.showToast(UIText(.panelPageCaptureAttached)) }
         }
     }
 }
@@ -306,31 +307,31 @@ struct DevicePanelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space3) {
             HStack {
-                Picker("Dispositivo", selection: $selected) {
+                Picker(UIText(.panelDevice), selection: $selected) {
                     ForEach(devices) { d in
-                        Text("\(d.name)\(d.isRunning ? "" : " (desligado)")").tag(Optional(d.id))
+                        Text(d.isRunning ? .verbatim(d.name) : UIText(.panelDeviceOff(name: d.name))).tag(Optional(d.id))
                     }
                 }
                 .clickableCursor()
                 .accessibilityIdentifier("device-picker")
-                IconButton(symbol: "arrow.clockwise", label: "Atualizar dispositivos", size: 24) { Task { await reload() } }
+                IconButton(symbol: "arrow.clockwise", label: UIText(.panelRefreshDevices), size: 24) { Task { await reload() } }
             }
-            Toggle("Espelhar tela", isOn: $mirroring).clickableCursor()
+            Toggle(UIText(.panelMirrorScreen), isOn: $mirroring).clickableCursor()
             if let error = mirror.error { Text(error).type(Typo.caption).foregroundStyle(Palette.textSecondary) }
             if let frame = mirror.frame {
                 Image(nsImage: frame).resizable().scaledToFit()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .accessibilityLabel("Tela de \(device?.name ?? "dispositivo")")
+                    .accessibilityLabel(UIText(device.map { .panelDeviceScreen(name: $0.name) } ?? .panelDeviceScreenUnnamed))
             } else if devices.isEmpty {
-                EmptyState(message: "Nenhum simulador ou emulador encontrado.",
-                           detail: "Ligue um iOS Simulator (Xcode) ou um Android Emulator (adb).")
+                EmptyState(message: UIText(.panelNoDevices),
+                           detail: UIText(.panelNoDevicesHint))
             }
             Spacer(minLength: 0)
-            Button("Enviar tela ao compositor") {
+            Button(UIText(.panelSendScreen)) {
                 guard let device else { return }
                 Task {
                     if let message = await model.capture.attachDevice(device, to: sessionID) { model.showToast(message) }
-                    else { model.showToast("Tela de \(device.name) anexada.") }
+                    else { model.showToast(UIText(.panelScreenAttached(name: device.name))) }
                 }
             }
             .buttonStyle(WSButtonStyle(variant: .primary))
@@ -365,13 +366,13 @@ struct WindowPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
     let sessionID: SessionID
     @State private var windows: [CapturableWindow] = []
-    @State private var error: String?
+    @State private var error: AppText?
     @State private var loading = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space3) {
-            Text("Capturar janela").type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
-            Text("Na primeira captura o macOS pede permissão de gravação de tela. O texto da janela usa a permissão de acessibilidade, se concedida.")
+            Text(UIText(.panelCaptureWindow)).type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
+            Text(UIText(.panelCaptureWindowHint))
                 .type(Typo.caption).foregroundStyle(Palette.textSecondary)
             if let error { Text(error).type(Typo.body).foregroundStyle(Palette.textSecondary) }
             if loading { ProgressView().controlSize(.small) }
@@ -390,12 +391,12 @@ struct WindowPickerSheet: View {
                         .clickableCursor()
                         .buttonStyle(.plain)
                         .background(RoundedRectangle(cornerRadius: 8).fill(Palette.surface))
-                        .accessibilityLabel("Capturar \(window.displayName)")
+                        .accessibilityLabel(UIText(.panelCaptureNamed(displayName: window.displayName)))
                     }
                 }
             }
             .frame(minHeight: 220)
-            HStack { Spacer(); Button("Fechar") { dismiss() }.clickableCursor().keyboardShortcut(.cancelAction) }
+            HStack { Spacer(); Button(UIText(.commonClose)) { dismiss() }.clickableCursor().keyboardShortcut(.cancelAction) }
         }
         .padding(Size.space6)
         .frame(width: 480, height: 420)
@@ -410,7 +411,7 @@ struct WindowPickerSheet: View {
             if let message = await model.capture.attachWindow(window, to: sessionID) {
                 error = message
             } else {
-                model.showToast("Janela \(window.displayName) anexada.")
+                model.showToast(UIText(.panelWindowAttached(displayName: window.displayName)))
                 dismiss()
             }
         }

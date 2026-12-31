@@ -15,35 +15,36 @@ struct ToolsSettingsSection: View {
     }
 
     var body: some View {
-        SettingsPage(title: "Ferramentas", subtitle: "Servidores MCP e skills de cada agente.", padding: padding) {
-            Button("Atualizar", systemImage: "arrow.clockwise") { Task { await model.refreshTools() } }
+        SettingsPage(title: UIText(.settingsTools), subtitle: UIText(.settingsMcpServersAndSkillsOfEach), padding: padding) {
+            Button(UIText(.settingsRefresh), systemImage: "arrow.clockwise") { Task { await model.refreshTools() } }
                 .buttonStyle(WSButtonStyle())
-                .help("Ler de novo skills e servidores MCP das CLIs")
+                .help(UIText(.settingsReadSkillsAndMcpServersFrom))
         } content: {
             if let error = model.tools.lastError {
-                InlineNotice(tone: .error, title: error.message, detail: error.recovery) {
-                    IconButton(symbol: "xmark", label: "Dispensar aviso", size: 28) { model.tools.clearError() }
+                InlineNotice(tone: .error, title: UIText(error.shownMessage), detail: error.shownRecovery.map { UIText($0) }) {
+                    IconButton(symbol: "xmark", label: UIText(.settingsDismissNotice), size: 28) { model.tools.clearError() }
                 }
             }
-            if agents.isEmpty { EmptyState(message: "Nenhum agente com servidores MCP ou skills.") }
+            if agents.isEmpty { EmptyState(message: UIText(.settingsNoAgentsWithMcpServersOr)) }
             ForEach(agents.flatMap { model.accounts.accounts(of: $0.id) }.map(\.ref), id: \.self) { agentGroups($0) }
         }
         .task { await model.refreshTools() }
-        .sheet(item: Binding(get: { creatingFor.map(AccountBox.init) }, set: { creatingFor = $0?.id })) { box in
+        .interfaceSheet(item: Binding(get: { creatingFor.map(AccountBox.init) }, set: { creatingFor = $0?.id })) { box in
             NewSkillSheet(account: box.id, agentName: model.agentLabel(box.id))
         }
-        .confirmationDialog("Remover o skill \(skillToRemove?.skill.name ?? "")?",
+        .confirmationDialog(UIText(.settingsRemoveTheNameSkill(name: skillToRemove?.skill.name ?? "")),
                             isPresented: Binding(get: { skillToRemove != nil }, set: { if !$0 { skillToRemove = nil } }),
                             titleVisibility: .visible) {
-            Button("Remover", role: .destructive) {
+            Button(UIText(.settingsRemove), role: .destructive) {
                 guard let target = skillToRemove else { return }
                 Task { await model.tools.remove(target.skill, account: target.account) }
                 skillToRemove = nil
             }
-            Button("Cancelar", role: .cancel) { skillToRemove = nil }
+            Button(UIText(.commonCancel), role: .cancel) { skillToRemove = nil }
         } message: {
-            Text("A pasta \(URL(fileURLWithPath: skillToRemove?.skill.path ?? "").deletingLastPathComponent().path) será apagada. As sessões abertas continuam com o skill até serem reiniciadas."
-                + (skillToRemove.map { model.tools.isShared($0.skill) } == true ? " Outros agentes usam esta mesma pasta e também perdem o skill." : ""))
+            let path = URL(fileURLWithPath: skillToRemove?.skill.path ?? "").deletingLastPathComponent().path
+            let isShared = skillToRemove.map { model.tools.isShared($0.skill) } == true
+            Text(isShared ? UIText(.settingsRemoveSharedSkillMessage(path: path)) : UIText(.settingsRemoveSkillMessage(path: path)))
         }
     }
 
@@ -53,20 +54,20 @@ struct ToolsSettingsSection: View {
         let name = model.agentLabel(account)
         return VStack(alignment: .leading, spacing: Size.space3) {
             SectionTitle(text: name)
-            SettingsGroup(title: "Servidores MCP",
-                          note: "Para adicionar ou editar servidores MCP, use `\(model.tools.support(account)?.mcpCommand ?? "")` no terminal; depois reinicie a sessão do agente.") {
-                if servers.isEmpty { SettingsNote(text: "Nenhum servidor MCP configurado.").settingsRowPadding() }
+            SettingsGroup(title: UIText(.settingsMcpServers),
+                          note: UIText(.settingsToAddOrEditMcpServers(mcpCommand: model.tools.support(account)?.mcpCommand ?? ""))) {
+                if servers.isEmpty { SettingsNote(text: UIText(.settingsNoMcpServersConfigured)).settingsRowPadding() }
                 ForEach(servers) { serverRow($0) }
             }
             HStack {
-                Text("Skills").type(Typo.bodyEmphasis).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
+                Text(UIText(.settingsSkills)).type(Typo.bodyEmphasis).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Novo skill", systemImage: "plus") { creatingFor = account }
+                Button(UIText(.settingsNewSkill), systemImage: "plus") { creatingFor = account }
                     .buttonStyle(WSButtonStyle())
-                    .accessibilityHint("Cria um skill do \(name)")
+                    .accessibilityHint(UIText { [name] text in .settingsCreatesASkillFor(name: text(name)) })
             }
             SettingsGroup {
-                if skills.isEmpty { SettingsNote(text: "Nenhum skill encontrado nas pastas do agente.").settingsRowPadding() }
+                if skills.isEmpty { SettingsNote(text: UIText(.settingsNoSkillsFoundInTheAgents)).settingsRowPadding() }
                 ForEach(skills) { skillRow($0, of: account) }
             }
         }
@@ -76,11 +77,11 @@ struct ToolsSettingsSection: View {
         VStack(alignment: .leading, spacing: Size.space1) {
             HStack(spacing: Size.space2) {
                 Text(server.name).type(Typo.body).foregroundStyle(Palette.text)
-                Pill(text: server.scope, symbol: "folder", tone: .neutral)
+                Pill(text: KnownName.scope(server.scope), symbol: "folder", tone: .neutral)
             }
             Text(server.transport).type(Typo.caption).foregroundStyle(Palette.textSecondary).lineLimit(1).truncationMode(.middle)
             if !server.secretKeys.isEmpty {
-                SettingsNote(text: "Valores secretos não exibidos: \(server.secretKeys.joined(separator: ", "))")
+                SettingsNote(text: UIText(.settingsSecretValuesNotShownJoined(joined: server.secretKeys.joined(separator: ", "))))
             }
         }
         .settingsRowPadding()
@@ -91,18 +92,18 @@ struct ToolsSettingsSection: View {
         HStack(spacing: Size.space3) {
             VStack(alignment: .leading, spacing: Size.space1) {
                 Text(skill.name).type(Typo.body).foregroundStyle(Palette.text)
-                Text([skill.description, skill.source].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text(UIText.joined([skill.description.isEmpty ? nil : .verbatim(skill.description), skill.source.isEmpty ? nil : skill.sourceText]))
                     .type(Typo.caption).foregroundStyle(Palette.textSecondary).lineLimit(2)
             }
             Spacer(minLength: 0)
-            Toggle("Mostrar nos menus", isOn: Binding(get: { !model.tools.hiddenSkills.contains(skill.name) },
+            Toggle(UIText(.settingsShowInMenus), isOn: Binding(get: { !model.tools.hiddenSkills.contains(skill.name) },
                                                      set: { _ in model.tools.toggleHidden(skill.name) }))
                 .clickableCursor()
                 .toggleStyle(.switch)
                 .labelsHidden()
-                .help("Mostrar \(skill.name) nos menus $ e :")
-                .accessibilityLabel("Mostrar \(skill.name) nos menus")
-            IconButton(symbol: "trash", label: "Remover \(skill.name)", size: Size.controlMinHeight) { skillToRemove = (skill, account) }
+                .help(UIText(.settingsShowNameInTheAndMenus(name: skill.name)))
+                .accessibilityLabel(UIText(.settingsShowNameInTheMenus(name: skill.name)))
+            IconButton(symbol: "trash", label: UIText(.settingsRemoveName(name: skill.name)), size: Size.controlMinHeight) { skillToRemove = (skill, account) }
         }
         .settingsRowPadding()
     }
@@ -117,45 +118,47 @@ struct NewSkillSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let account: AgentAccountRef
-    let agentName: String
+    let agentName: UIText
     @State private var name = ""
     @State private var detail = ""
     @State private var instructions = ""
     @State private var confirming = false
 
+    @Environment(\.locale) private var locale
+
     private var folder: String {
         let base = model.tools.support(account)?.skillsFolder ?? ""
-        return (base.hasPrefix("/") ? "" : "~/") + base + "/" + (name.isEmpty ? "<nome>" : name)
+        return (base.hasPrefix("/") ? "" : "~/") + base + "/" + (name.isEmpty ? UIText(.settingsSkillNamePlaceholder).resolved(in: locale) : name)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space3) {
-            Text("Novo skill do \(agentName)").type(Typo.sectionTitle)
-            TextField("Nome (ex.: revisar-pr)", text: $name).textFieldStyle(.roundedBorder)
-            TextField("Descrição: quando o agente deve usar", text: $detail).textFieldStyle(.roundedBorder)
-            Text("Instruções").type(Typo.label).foregroundStyle(Palette.textSecondary)
+            Text(UIText { [agentName] text in .settingsNewSkillFor(name: text(agentName)) }).type(Typo.sectionTitle)
+            TextField(UIText(.settingsNameEGReviewPr), text: $name).textFieldStyle(.roundedBorder)
+            TextField(UIText(.settingsDescriptionWhenTheAgentShouldUse), text: $detail).textFieldStyle(.roundedBorder)
+            Text(UIText(.settingsInstructions)).type(Typo.label).foregroundStyle(Palette.textSecondary)
             TextEditor(text: $instructions).frame(minHeight: 140).font(.body)
-                .accessibilityLabel("Instruções do skill")
-            Text("Será criado em \(folder)/SKILL.md.").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+                .accessibilityLabel(UIText(.settingsSkillInstructions))
+            Text(UIText(.settingsItWillBeCreatedAtFolder(folder: folder))).type(Typo.caption).foregroundStyle(Palette.textSecondary)
             HStack {
                 Spacer()
-                Button("Cancelar") { dismiss() }.buttonStyle(WSButtonStyle(variant: .secondary))
-                Button("Criar skill") { confirming = true }
+                Button(UIText(.commonCancel)) { dismiss() }.buttonStyle(WSButtonStyle(variant: .secondary))
+                Button(UIText(.settingsCreateSkill)) { confirming = true }
                     .buttonStyle(WSButtonStyle(variant: .primary))
                     .disabled(!SkillInfo.isValidName(name) || name.contains(":") || instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(Size.space6)
         .frame(width: 480)
-        .confirmationDialog("Gravar \(folder)/SKILL.md?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Gravar") {
+        .confirmationDialog(UIText(.settingsSaveFolderSkillMd(folder: folder)), isPresented: $confirming, titleVisibility: .visible) {
+            Button(UIText(.settingsSave)) {
                 Task {
                     if await model.tools.install(account: account, name: name, description: detail, body: instructions) { dismiss() }
                 }
             }
-            Button("Cancelar", role: .cancel) {}
+            Button(UIText(.commonCancel), role: .cancel) {}
         } message: {
-            Text("O arquivo fica na pasta de skills do \(agentName) e vale para todas as sessões depois de reiniciadas.")
+            Text(UIText { [agentName] text in .settingsSkillFileNote(name: text(agentName)) })
         }
     }
 }

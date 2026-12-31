@@ -5,7 +5,7 @@ import Application
 struct UsageFilterOption: Hashable, Identifiable {
     var id: UsageReport.Filter { filter }
     var filter: UsageReport.Filter
-    var label: String
+    var label: UIText
 }
 
 /// Cota e consumo por conta na tela Uso.
@@ -34,16 +34,17 @@ extension AppModel {
     private func hasAccountHistory(_ provider: ConnectorID) -> Bool { accounts.book.accountsWithHistory(of: provider).count > 1 }
 
     /// Nome da conta, inclusive removida; `nil` para o agente que sempre teve uma só.
-    func usageAccountName(_ ref: AgentAccountRef) -> String? {
+    func usageAccountName(_ ref: AgentAccountRef) -> UIText? {
         guard hasAccountHistory(ref.providerID) else { return nil }
-        return accounts.name(of: ref) + (accounts.isRemoved(ref) ? " (removida)" : "")
+        let name = UIText(accounts.nameText(of: ref))
+        return accounts.isRemoved(ref) ? UIText { text in .appAccountNameRemoved(name: text(name)) } : name
     }
 
     /// Agente e conta de um consumo; conta `nil` é o que foi gravado antes de haver contas.
-    func usageLabel(_ provider: ConnectorID, account: AccountID?) -> String {
-        guard hasAccountHistory(provider) else { return agentShortName(provider) }
-        let name = account.flatMap { usageAccountName(AgentAccountRef(provider, $0)) } ?? "Sem conta identificada"
-        return "\(agentShortName(provider)) · \(name)"
+    func usageLabel(_ provider: ConnectorID, account: AccountID?) -> UIText {
+        guard hasAccountHistory(provider) else { return .verbatim(agentShortName(provider)) }
+        let name = account.flatMap { usageAccountName(AgentAccountRef(provider, $0)) } ?? UIText(.appNoIdentifiedAccount)
+        return .joined([.verbatim(agentShortName(provider)), name])
     }
 
     /// Opções do filtro; vazio quando todo agente tem uma conta só.
@@ -51,37 +52,42 @@ extension AppModel {
         guard agentDescriptors.contains(where: { hasAccountHistory($0.id) }) else { return [] }
         let refs = agentDescriptors.flatMap { accounts.book.accountsWithHistory(of: $0.id) }.map(\.ref)
             .filter { report.hasUsage(of: $0) || (!accounts.isRemoved($0) && isUsageConnected($0)) }
-        return [UsageFilterOption(filter: .all, label: "Todas as contas")]
+        return [UsageFilterOption(filter: .all, label: UIText(.appAllAccounts))]
             + refs.map { UsageFilterOption(filter: .account($0), label: usageLabel($0.providerID, account: $0.accountID)) }
-            + (report.hasUnidentified ? [UsageFilterOption(filter: .unidentified, label: "Sem conta identificada")] : [])
+            + (report.hasUnidentified ? [UsageFilterOption(filter: .unidentified, label: UIText(.appNoIdentifiedAccount))] : [])
     }
 
     // MARK: Linhas da conta
 
     /// Por que a conta não é consultada.
-    func usageConnectionNote(_ ref: AgentAccountRef) -> String? {
-        if case .identityChanged = accounts.block(ref) { return "O login desta conta mudou. Confirme em Configurações para ver a cota." }
-        return isUsageConnected(ref) ? nil : "Conta sem conexão. Reconecte em Configurações para ver a cota."
+    func usageConnectionNote(_ ref: AgentAccountRef) -> UIText? {
+        if case .identityChanged = accounts.block(ref) { return UIText(.appThisAccountsSignInChangedConfirm) }
+        return isUsageConnected(ref) ? nil : UIText(.appAccountNotConnectedReconnectItIn)
     }
 
-    func accountTokensNote(_ ref: AgentAccountRef) -> String? {
+    func accountTokensNote(_ ref: AgentAccountRef) -> UIText? {
         guard let totals = sessions.usage(of: ref).tokens else { return nil }
-        let source = sessions.runtimeCapabilities(ref).accountTokensAreLocal ? "No histórico local da CLI" : "Na conta"
-        return "\(source): " + totals.map { "\($0.label.lowercased()) \(TokenFormat.short($0.tokens))" }.joined(separator: " · ") + " tokens"
+        let source = sessions.runtimeCapabilities(ref).accountTokensAreLocal ? UIText(.appInTheClisLocalHistory) : UIText(.appInTheAccount)
+        let parts = totals.map { total in
+            UIText.formatted { UIText(total.label).resolved(in: $0).lowercased(with: $0) + " " + TokenFormat.short(total.tokens, locale: $0) }
+        }
+        return UIText { text in .appAccountTokens(source: text(source), totals: text(.joined(parts))) }
     }
 
     /// Consumo das conversas deste app, separado do total que a conta informa.
-    func localUsageNote(_ ref: AgentAccountRef, report: UsageReport) -> String {
-        guard sessions.runtimeCapabilities(ref).tokenUsage else { return "Os tokens usados neste app ainda não são contados para este agente." }
-        guard hasAccountHistory(ref.providerID) else { return "Neste app: \(TokenFormat.short(report.usage(of: ref.providerID).totalTokens)) tokens" }
-        guard report.hasUsage(of: ref) else { return "Neste app: sem atividade" }
-        return "Neste app: \(TokenFormat.short(report.usage(of: ref.providerID, account: ref.accountID).totalTokens)) tokens"
+    func localUsageNote(_ ref: AgentAccountRef, report: UsageReport) -> UIText {
+        guard sessions.runtimeCapabilities(ref).tokenUsage else { return UIText(.appTokensUsedInThisAppArent) }
+        guard hasAccountHistory(ref.providerID) else { return Self.inThisApp(report.usage(of: ref.providerID).totalTokens) }
+        guard report.hasUsage(of: ref) else { return UIText(.appInThisAppNoActivity) }
+        return Self.inThisApp(report.usage(of: ref.providerID, account: ref.accountID).totalTokens)
     }
 
+    private static func inThisApp(_ tokens: Int) -> UIText { UIText { text in .appInThisApp(tokens: text(.tokens(tokens))) } }
+
     /// Consumo antigo do agente, de antes de haver contas.
-    func unidentifiedUsageNote(_ provider: ConnectorID, report: UsageReport) -> String? {
+    func unidentifiedUsageNote(_ provider: ConnectorID, report: UsageReport) -> UIText? {
         let tokens = report.usage(of: provider, account: nil).totalTokens
         guard hasAccountHistory(provider), tokens > 0 else { return nil }
-        return "Sem conta identificada: \(TokenFormat.short(tokens)) tokens de antes da separação por conta"
+        return UIText { text in .appUnidentifiedTokens(tokens: text(.tokens(tokens))) }
     }
 }

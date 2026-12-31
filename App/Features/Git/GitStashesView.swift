@@ -10,15 +10,15 @@ struct GitStashesView: View {
     @State private var message = ""
     @State private var includeUntracked = false
     @State private var patch: String?
-    @State private var error: String?
+    @State private var error: AppText?
     @State private var pendingDrop: GitStash?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space3) {
             HStack {
-                TextField("Mensagem do stash", text: $message)
-                Toggle("Incluir arquivos novos", isOn: $includeUntracked).clickableCursor()
-                Button("Guardar alterações") { run(.save(message, includeUntracked: includeUntracked)) }
+                TextField(UIText(.gitStashMessage), text: $message)
+                Toggle(UIText(.gitIncludeNewFiles), isOn: $includeUntracked).clickableCursor()
+                Button(UIText(.gitStashChanges)) { run(.save(message, includeUntracked: includeUntracked)) }
                     .clickableCursor()
                     .disabled(model.git.busy.contains(root))
             }
@@ -33,7 +33,7 @@ struct GitStashesView: View {
                 .frame(minWidth: 230)
                 ScrollView([.horizontal, .vertical]) {
                     if let patch {
-                        Text(patch.utf8.count > 512_000 ? "Diferença grande demais para exibir aqui." : patch)
+                        Text(patch.utf8.count > 512_000 ? UIText(.gitDiffTooLarge) : .verbatim(patch))
                             .font(.system(.body, design: .monospaced))
                             .textSelection(.enabled)
                     }
@@ -42,21 +42,21 @@ struct GitStashesView: View {
             }
             if let item = items.first(where: { $0.id == selected }) {
                 HStack {
-                    Button("Aplicar") { run(.apply(item, remove: false)) }.clickableCursor()
-                    Button("Aplicar e remover") { run(.apply(item, remove: true)) }.clickableCursor()
-                    Button("Excluir…", role: .destructive) { pendingDrop = item }.clickableCursor()
+                    Button(UIText(.gitApply)) { run(.apply(item, remove: false)) }.clickableCursor()
+                    Button(UIText(.gitApplyAndRemove)) { run(.apply(item, remove: true)) }.clickableCursor()
+                    Button(UIText(.gitDeleteMenu), role: .destructive) { pendingDrop = item }.clickableCursor()
                 }
                 .disabled(model.git.busy.contains(root))
             }
             if let error = error ?? model.git.error { Text(error).foregroundStyle(.secondary) }
-            Button("Fechar") { dismiss() }.clickableCursor().keyboardShortcut(.cancelAction)
+            Button(UIText(.commonClose)) { dismiss() }.clickableCursor().keyboardShortcut(.cancelAction)
         }
         .padding(Size.space3)
         .frame(minWidth: 650, minHeight: 420)
-        .confirmationDialog("Excluir este stash?", isPresented: Binding(
+        .confirmationDialog(UIText(.gitDeleteStashTitle), isPresented: Binding(
             get: { pendingDrop != nil }, set: { if !$0 { pendingDrop = nil } }
         ), presenting: pendingDrop) { stash in
-            Button("Excluir", role: .destructive) { run(.drop(stash)) }
+            Button(UIText(.gitDelete), role: .destructive) { run(.drop(stash)) }
         } message: { stash in
             Text(stash.message)
         }
@@ -68,7 +68,7 @@ struct GitStashesView: View {
                 let result = try await model.git.stashDiff(item, at: root)
                 if !Task.isCancelled { patch = result }
             } catch {
-                if !Task.isCancelled { self.error = error.localizedDescription }
+                if !Task.isCancelled { self.error = WorkspaceErrorText.describe(error) }
             }
         }
     }
@@ -79,6 +79,6 @@ struct GitStashesView: View {
 
     private func reload() async {
         do { items = try await model.git.stashes(at: root) }
-        catch { self.error = error.localizedDescription }
+        catch { self.error = WorkspaceErrorText.describe(error) }
     }
 }

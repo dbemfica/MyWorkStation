@@ -25,7 +25,7 @@ public struct KeychainSecretStore: SecretStore {
         var result: CFTypeRef?
         let status = SecItemCopyMatching(q as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = result as? Data else { throw Self.error(status, "ler") }
+        guard status == errSecSuccess, let data = result as? Data else { throw Self.error(AppText("keychain.readFailed", "Não foi possível ler a credencial no Keychain (código \(status)).", "\(status)")) }
         return String(data: data, encoding: .utf8)
     }
 
@@ -38,16 +38,16 @@ public struct KeychainSecretStore: SecretStore {
             q[kSecAttrLabel] = "My Workstation (\(account))"
             status = SecItemAdd(q as CFDictionary, nil)
         }
-        guard status == errSecSuccess else { throw Self.error(status, "salvar") }
+        guard status == errSecSuccess else { throw Self.error(AppText("keychain.saveFailed", "Não foi possível salvar a credencial no Keychain (código \(status)).", "\(status)")) }
     }
 
     public func delete(account: String) throws {
         let status = SecItemDelete(query(account) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw Self.error(status, "apagar") }
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw Self.error(AppText("keychain.deleteFailed", "Não foi possível apagar a credencial no Keychain (código \(status)).", "\(status)")) }
     }
 
-    private static func error(_ status: OSStatus, _ verb: String) -> WorkError {
-        .failed(NormalizedError(code: "keychain", message: "Não foi possível \(verb) a credencial no Keychain (código \(status)).",
-                                recovery: "Autorize o acesso do My Workstation e tente de novo."))
+    private static func error(_ message: AppText) -> WorkError {
+        .failed(NormalizedError(code: "keychain", message: message,
+                                recovery: AppText("adapters.allowMyWorkstationAccessAndTry", "Autorize o acesso do My Workstation e tente de novo.")))
     }
 }

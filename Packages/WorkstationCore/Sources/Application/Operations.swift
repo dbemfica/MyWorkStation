@@ -5,20 +5,23 @@ import Domain
 /// Pedido de operação externa: o que será feito, onde e com qual conta.
 public struct OperationRequest: Sendable {
     public var kind: String
-    public var title: String
+    public var title: AppText
     public var target: String
+    /// O destino no idioma da interface, quando o app escreve parte dele. `target` continua identificando a operação.
+    public var targetText: AppText?
     public var account: String?
-    public var detail: String?
+    public var detail: AppText?
     public var isDestructive: Bool
     public var reconcile: (@MainActor @Sendable () async -> Bool)?
     public var perform: @MainActor @Sendable () async -> ExternalOperation.Outcome
 
-    public init(kind: String, title: String, target: String, account: String? = nil, detail: String? = nil,
+    public init(kind: String, title: AppText, target: String, targetText: AppText? = nil, account: String? = nil, detail: AppText? = nil,
                 isDestructive: Bool = false, reconcile: (@MainActor @Sendable () async -> Bool)? = nil,
                 perform: @escaping @MainActor @Sendable () async -> ExternalOperation.Outcome) {
         self.kind = kind
         self.title = title
         self.target = target
+        self.targetText = targetText
         self.account = account
         self.detail = detail
         self.isDestructive = isDestructive
@@ -35,7 +38,7 @@ public struct OperationRequest: Sendable {
 @Observable
 public final class OperationsController {
     public private(set) var awaitingConfirmation: OperationRequest?
-    public private(set) var lastMessage: String?
+    public private(set) var lastMessage: AppText?
     private var operations: [String: ExternalOperation] = [:]
     private var requests: [String: OperationRequest] = [:]
 
@@ -72,9 +75,9 @@ public final class OperationsController {
         op.finish(outcome)
         operations[request.key] = op
         switch outcome {
-        case .confirmed: lastMessage = "\(request.title): concluído."
+        case .confirmed: lastMessage = AppText("core.titleCompleted", "\(request.title): concluído.", request.title)
         case .recoverableFailure(let message): lastMessage = message
-        case .unknown: lastMessage = "\(request.title): resultado não confirmado. Verifique antes de tentar de novo."
+        case .unknown: lastMessage = AppText("core.titleResultNotConfirmedCheckBefore", "\(request.title): resultado não confirmado. Verifique antes de tentar de novo.", request.title)
         }
     }
 

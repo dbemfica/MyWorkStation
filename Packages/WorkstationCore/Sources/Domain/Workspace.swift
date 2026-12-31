@@ -15,6 +15,8 @@ public struct Attachment: Hashable, Sendable, Codable, Identifiable {
     public var byteCount: Int
     /// Conteúdo do texto colado.
     public var text: String?
+    /// Nome dado pelo app. `name` guarda o texto fonte; sem este campo, o nome veio de fora.
+    public private(set) var appName: AppText?
 
     public init(id: UUID = UUID(), kind: Kind, name: String, path: String?, mediaType: String?, byteCount: Int, text: String?) {
         self.id = id
@@ -26,6 +28,14 @@ public struct Attachment: Hashable, Sendable, Codable, Identifiable {
         self.text = text
     }
 
+    /// O mesmo anexo com o nome dado pelo app.
+    public func named(_ name: AppText) -> Attachment {
+        var copy = self
+        copy.name = name.source
+        copy.appName = name.ownText
+        return copy
+    }
+
     public static func image(path: String, name: String, mediaType: String, byteCount: Int) -> Attachment {
         Attachment(kind: .image, name: name, path: path, mediaType: mediaType, byteCount: byteCount, text: nil)
     }
@@ -33,8 +43,8 @@ public struct Attachment: Hashable, Sendable, Codable, Identifiable {
     public static func pastedText(_ text: String) -> Attachment {
         let first = text.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? ""
         let short = first.count > 40 ? String(first.prefix(40)) + "…" : first
-        return Attachment(kind: .text, name: "Texto colado: \(short)", path: nil, mediaType: "text/plain",
-                          byteCount: text.utf8.count, text: text)
+        return Attachment(kind: .text, name: "", path: nil, mediaType: "text/plain", byteCount: text.utf8.count, text: text)
+            .named(AppText("content.pastedText", "Texto colado: \(short)", short))
     }
 }
 
@@ -43,13 +53,13 @@ public enum AttachmentRejection: Hashable, Sendable {
     /// O agente da sessão não recebe imagens.
     case imagesUnsupported
 
-    public var message: String {
+    public var message: AppText {
         switch self {
-        case .tooMany: "Cada mensagem aceita até \(AttachmentPolicy.maxPerMessage) anexos."
-        case .imageTooLarge: "A imagem passa de \(AttachmentPolicy.maxImageBytes / 1_048_576) MB."
-        case .unsupportedImage: "Formato de imagem não aceito. Use PNG, JPEG, GIF ou WebP."
-        case .textTooLarge: "O texto colado passa de \(AttachmentPolicy.maxTextBytes / 1024) KB."
-        case .imagesUnsupported: "Este agente não recebe imagens. Troque de agente ou envie só o texto."
+        case .tooMany: AppText("domain.eachMessageAcceptsUpToMaxPerMessage", "Cada mensagem aceita até \(AttachmentPolicy.maxPerMessage) anexos.", AttachmentPolicy.maxPerMessage)
+        case .imageTooLarge: AppText("domain.theImageIsLargerThan048", "A imagem passa de \(AttachmentPolicy.maxImageBytes / 1_048_576) MB.", AttachmentPolicy.maxImageBytes / 1_048_576)
+        case .unsupportedImage: AppText("domain.unsupportedImageFormatUsePngJpeg", "Formato de imagem não aceito. Use PNG, JPEG, GIF ou WebP.")
+        case .textTooLarge: AppText("domain.thePastedTextIsLargerThan", "O texto colado passa de \(AttachmentPolicy.maxTextBytes / 1024) KB.", AttachmentPolicy.maxTextBytes / 1024)
+        case .imagesUnsupported: AppText("domain.thisAgentDoesntAcceptImagesSwitch", "Este agente não recebe imagens. Troque de agente ou envie só o texto.")
         }
     }
 }

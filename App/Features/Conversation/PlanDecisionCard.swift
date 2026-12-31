@@ -13,19 +13,19 @@ struct PlanDecisionCard: View {
         let modes = model.sessions.supportedPermissionModes(session.selection.account)
         let permission = modes.contains(session.permissionMode) ? session.permissionMode : .supervised
         VStack(alignment: .leading, spacing: Size.space3) {
-            Label("Plano pronto", systemImage: "list.bullet.clipboard.fill")
+            Label(UIText(.conversationPlanReady), systemImage: "list.bullet.clipboard.fill")
                 .type(Typo.bodyEmphasis).foregroundStyle(Palette.input)
-            Text("Implementar sai do planejamento e deixa o agente alterar o projeto com a permissão \(permission.label).")
+            Text(UIText { [label = permission.label] text in .conversationImplementExplanation(label: text(label)) })
                 .type(Typo.body).foregroundStyle(Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Size.space2) {
-                Button("Implementar") { _ = model.sessions.implementPlan(session.id) }
+                Button(UIText(.conversationImplement)) { _ = model.sessions.implementPlan(session.id) }
                     .buttonStyle(WSButtonStyle(variant: .primary))
                     // O plano chega um instante antes de o turno se encerrar, e até lá o pedido seria recusado.
                     .disabled(projection.isRunning || !model.sessions.acceptsTurns(session.selection.account))
-                Button("Continuar planejando") { model.continuePlanning(session.id) }
+                Button(UIText(.conversationKeepPlanning)) { model.continuePlanning(session.id) }
                     .buttonStyle(WSButtonStyle(variant: .secondary))
-                    .help("Escreva no compositor o que mudar no plano")
+                    .help(UIText(.conversationKeepPlanningHint))
             }
         }
         .padding(Size.space4)

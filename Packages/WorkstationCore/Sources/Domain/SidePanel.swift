@@ -27,17 +27,17 @@ public enum SidePanelTab: Hashable, Sendable, Codable, Identifiable {
         }
     }
 
-    public var title: String {
+    public var title: AppText {
         switch self {
-        case .diff: "Diff"
-        case .files: "Arquivos"
-        case .terminal: "Terminal"
-        case .browser: "Navegador"
-        case .pullRequest: "PR"
-        case .linkedItems: "Itens vinculados"
-        case .device: "Dispositivo"
-        case .refinement: "Refinamento"
-        case .session: "Chat lateral"
+        case .diff: AppText("domain.diff", "Diff")
+        case .files: AppText("domain.files", "Arquivos")
+        case .terminal: AppText("domain.terminal", "Terminal")
+        case .browser: AppText("domain.browser", "Navegador")
+        case .pullRequest: AppText("panel.pullRequest", "PR")
+        case .linkedItems: AppText("domain.linkedItems", "Itens vinculados")
+        case .device: AppText("domain.device", "Dispositivo")
+        case .refinement: AppText("domain.refinement", "Refinamento")
+        case .session: AppText("domain.sideChat", "Chat lateral")
         }
     }
 

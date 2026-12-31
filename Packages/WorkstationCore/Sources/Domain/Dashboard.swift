@@ -102,6 +102,14 @@ public struct DashboardCommit: Identifiable, Hashable, Sendable, Codable {
     public var title: String
     public var date: Date
     public var url: URL?
+    /// Título dado pelo app a um commit sem mensagem. `title` guarda o texto fonte.
+    public private(set) var appTitle: AppText?
+
+    public init(id: String, source: ConnectorID, service: String, project: String, title: AppText, date: Date, url: URL? = nil) {
+        self.init(id: id, source: source, service: service, project: project, title: title.source, date: date, url: url)
+        appTitle = title.ownText
+    }
+
     public init(id: String, source: ConnectorID, service: String, project: String, title: String, date: Date, url: URL? = nil) {
         self.id = id
         self.source = source

@@ -15,12 +15,12 @@ public protocol AgentAccountsPort: Sendable {
     /// Pasta do perfil padrão da CLI, recusada como conta nova.
     var defaultAccountFolder: String? { get }
     /// O que uma conta deste agente tem de diferente, para a tela avisar.
-    var accountNotice: String? { get }
+    var accountNotice: AppText? { get }
 }
 
 extension AgentAccountsPort {
     public func prepareAccountFolder(_ folder: String) throws {}
-    public var accountNotice: String? { nil }
+    public var accountNotice: AppText? { nil }
 }
 
 /// Operações de disco do cadastro de contas (simuladas nos testes).
@@ -55,14 +55,14 @@ public enum AgentAccountBlock: Hashable, Sendable {
     public var error: NormalizedError {
         switch self {
         case .removed:
-            NormalizedError(code: "account-removed", message: "A conta desta conversa foi removida.",
-                            recovery: "Vincule a conta de novo ou abra uma conversa nova com outra conta.")
+            NormalizedError(code: "account-removed", message: AppText("core.thisConversationsAccountWasRemoved", "A conta desta conversa foi removida."),
+                            recovery: AppText("core.linkTheAccountAgainOrOpen", "Vincule a conta de novo ou abra uma conversa nova com outra conta."))
         case .needsConnection:
-            NormalizedError(code: "account-disconnected", message: "A conta desta conversa não está conectada.",
-                            recovery: "Reconecte a conta ou abra uma conversa nova com outra conta.")
+            NormalizedError(code: "account-disconnected", message: AppText("core.thisConversationsAccountIsntConnected", "A conta desta conversa não está conectada."),
+                            recovery: AppText("core.reconnectTheAccountOrOpenA", "Reconecte a conta ou abra uma conversa nova com outra conta."))
         case .identityChanged:
-            NormalizedError(code: "account-identity-changed", message: "O login desta conta mudou fora do app.",
-                            recovery: "Confirme a nova identidade antes do próximo turno.")
+            NormalizedError(code: "account-identity-changed", message: AppText("core.thisAccountsLoginChangedOutsideThe", "O login desta conta mudou fora do app."),
+                            recovery: AppText("core.confirmTheNewIdentityBeforeThe", "Confirme a nova identidade antes do próximo turno."))
         }
     }
 }
@@ -74,6 +74,8 @@ public protocol AgentAccountsSource: AnyObject {
     func runtime(for ref: AgentAccountRef) -> (any AgentRuntimePort)?
     func block(_ ref: AgentAccountRef) -> AgentAccountBlock?
     func name(of ref: AgentAccountRef) -> String
+    /// O mesmo nome para mostrar: o de fábrica acompanha o idioma.
+    func nameText(of ref: AgentAccountRef) -> AppText
     func hasSeveral(_ provider: ConnectorID) -> Bool
     func hasAccountHistory(_ provider: ConnectorID) -> Bool
     func defaultAccount(of provider: ConnectorID) -> AccountID
@@ -84,6 +86,10 @@ public protocol AgentAccountsSource: AnyObject {
     func verifyLogin(_ ref: AgentAccountRef) async -> NormalizedError?
     /// O mesmo erro sem a pasta e a identidade da conta.
     func redacting(_ error: NormalizedError, for ref: AgentAccountRef) -> NormalizedError
+}
+
+extension AgentAccountsSource {
+    public func nameText(of ref: AgentAccountRef) -> AppText { .verbatim(name(of: ref)) }
 }
 
 /// Cadastro, conexão e identidade das contas de cada agente. O perfil padrão continua no `ConnectorsController`;
@@ -126,6 +132,7 @@ public final class AgentAccountsController: AgentAccountsSource {
     public func hasSeveral(_ provider: ConnectorID) -> Bool { book.hasSeveral(provider) }
     public func defaultAccount(of provider: ConnectorID) -> AccountID { book.defaultAccount(of: provider) }
     public func name(of ref: AgentAccountRef) -> String { book.name(of: ref) }
+    public func nameText(of ref: AgentAccountRef) -> AppText { book.nameText(of: ref) }
     public func isRemoved(_ ref: AgentAccountRef) -> Bool { book.isRemoved(ref) }
 
     /// O agente aceita outra conta, mesmo antes de a principal conectar.
@@ -133,14 +140,11 @@ public final class AgentAccountsController: AgentAccountsSource {
         port(provider) != nil && connectors.registry.connector(provider)?.port((any AgentRuntimePort).self)?.runtimeCapabilities.multipleAccounts == true
     }
 
-    public func accountNotice(_ provider: ConnectorID) -> String? { port(provider)?.accountNotice }
+    public func accountNotice(_ provider: ConnectorID) -> AppText? { port(provider)?.accountNotice }
 
     public func redacting(_ error: NormalizedError, for ref: AgentAccountRef) -> NormalizedError {
         guard let account = book.account(ref) else { return error }
-        var clean = error
-        clean.message = account.redacting(error.message)
-        clean.recovery = error.recovery.map(account.redacting)
-        return clean
+        return error.mapping(account.redacting)
     }
 
     public func state(_ ref: AgentAccountRef) -> ConnectionState {
@@ -356,8 +360,8 @@ public final class AgentAccountsController: AgentAccountsSource {
     }
 
     private static let unverifiedLogin = NormalizedError(
-        code: "account-login-unverified", message: "Não foi possível conferir o login desta conta. Nada foi enviado.",
-        recovery: "Envie de novo ou teste a conexão em Configurações → Conectores.")
+        code: "account-login-unverified", message: AppText("core.couldntVerifyThisAccountsLoginNothing", "Não foi possível conferir o login desta conta. Nada foi enviado."),
+        recovery: AppText("core.sendAgainOrTestTheConnection", "Envie de novo ou teste a conexão em Configurações → Conectores."))
 
     /// Estado do perfil padrão, mantido pelo `ConnectorsController`.
     public func noteMainState(_ provider: ConnectorID, _ state: ConnectionState) {

@@ -17,8 +17,8 @@ struct ComposerMenuItem: Identifiable, Hashable {
         case showClosed
     }
     var id: String
-    var title: String
-    var detail: String
+    var title: UIText
+    var detail: UIText
     var action: Action
 }
 
@@ -32,31 +32,31 @@ enum ComposerMenuItems {
         switch trigger.kind {
         case .command:
             return model.sessions.commandSuggestions(session.id, query: trigger.query).prefix(12).map { c in
-                ComposerMenuItem(id: "c-\(c.name)", title: "/\(c.name)", detail: c.detail,
+                ComposerMenuItem(id: "c-\(c.name)", title: .verbatim("/\(c.name)"), detail: UIText(c.detail),
                                  action: c.source == .app && immediate.contains(c.name) ? .run("/\(c.name)") : .insert("/\(c.name) "))
             }
         case .file:
             return model.projectFiles.results(for: session.id).map { entry in
-                ComposerMenuItem(id: "f-\(entry.path)", title: entry.isDirectory ? entry.name + "/" : entry.name, detail: entry.folder,
+                ComposerMenuItem(id: "f-\(entry.path)", title: .verbatim(entry.isDirectory ? entry.name + "/" : entry.name), detail: .verbatim(entry.folder),
                                  action: .insert(FileMention.text(entry.path)))
             }
         case .reference:
             guard let menu = model.referenceMenu(for: session.id, query: trigger.query) else { return [] }
             let found = menu.items.map { item in
-                ComposerMenuItem(id: "r-\(item.id)", title: "#\(item.number) \(item.title)", detail: item.detail(showsSource: menu.hasAzure),
+                ComposerMenuItem(id: "r-\(item.id)", title: .verbatim("#\(item.number) \(item.title)"), detail: item.detail(showsSource: menu.hasAzure),
                                  action: .insertReference(item, text: ReferenceMention.text(item, isSessionRepository: menu.gitHub?.isSessionRepository == true)))
             }
             guard menu.canShowClosed else { return found }
-            return found + [ComposerMenuItem(id: "r-more", title: "Ver mais", detail: "Incluir fechadas", action: .showClosed)]
+            return found + [ComposerMenuItem(id: "r-more", title: UIText(.composerSeeMore), detail: UIText(.composerIncludeClosedOnes), action: .showClosed)]
         case .skillMention, .skillInsert:
             let style = model.sessions.runtimeCapabilities(account).skillMention ?? .dollar
             return model.tools.suggestions(account: account, query: trigger.query, providerSkills: session.runtimeInfo?.skills ?? [])
                 .prefix(12).map { skill in
-                    let detail = [skill.description, skill.source].filter { !$0.isEmpty }.joined(separator: " · ")
+                    let detail = UIText.joined([.verbatim(skill.description), skill.sourceText])
                     if trigger.kind == .skillInsert {
-                        return ComposerMenuItem(id: "i-\(skill.id)", title: ":\(skill.name)", detail: detail, action: .insertSkill(skill))
+                        return ComposerMenuItem(id: "i-\(skill.id)", title: .verbatim(":\(skill.name)"), detail: detail, action: .insertSkill(skill))
                     }
-                    return ComposerMenuItem(id: "m-\(skill.id)", title: "$\(skill.name)", detail: detail,
+                    return ComposerMenuItem(id: "m-\(skill.id)", title: .verbatim("$\(skill.name)"), detail: detail,
                                             action: .insert(SkillInsertion.mention(skill.name, style: style, atStart: trigger.location == 0)))
                 }
         }
@@ -65,37 +65,37 @@ enum ComposerMenuItems {
 
 private extension RepositoryReference {
     /// Tipo e estado, como em "Issue · aberta", e a origem quando a lista não é só do GitHub.
-    func detail(showsSource: Bool) -> String {
+    func detail(showsSource: Bool) -> UIText {
         guard showsSource else { return summary }
-        return [summary, source == Self.gitHub ? "GitHub" : "\(repository) · Azure DevOps"].joined(separator: " · ")
+        return .joined([summary, .verbatim(source == Self.gitHub ? "GitHub" : "\(repository) · Azure DevOps")])
     }
 
-    private var summary: String {
+    private var summary: UIText {
         switch (kind, state) {
-        case (.issue, .open), (.issue, .draft): "Issue · aberta"
-        case (.issue, .closed), (.issue, .merged): "Issue · fechada"
-        case (.pullRequest, .open): "PR · aberto"
-        case (.pullRequest, .draft): "PR · rascunho"
-        case (.pullRequest, .closed): "PR · fechado"
-        case (.pullRequest, .merged): "PR · mesclado"
-        case (.workItem, _): [typeName ?? "Card", stateName].compactMap { $0 }.joined(separator: " · ")
+        case (.issue, .open), (.issue, .draft): UIText(.composerIssueOpen)
+        case (.issue, .closed), (.issue, .merged): UIText(.composerIssueClosed)
+        case (.pullRequest, .open): UIText(.composerPrOpen)
+        case (.pullRequest, .draft): UIText(.composerPrDraft)
+        case (.pullRequest, .closed): UIText(.composerPrClosed)
+        case (.pullRequest, .merged): UIText(.composerPrMerged)
+        case (.workItem, _): .joined([typeName.map { .verbatim($0) } ?? UIText(.composerCard), stateName.map { .verbatim($0) }])
         }
     }
 }
 
 extension CombinedReferenceMenu {
-    var title: String {
-        guard hasAzure else { return "Citar do GitHub" + (gitHub.map { " · \($0.repository)" } ?? "") }
-        return gitHub == nil ? "Citar do Azure DevOps" : "Citar do GitHub e do Azure DevOps"
+    var title: UIText {
+        guard hasAzure else { return .joined([UIText(.composerMentionFromGitHub), gitHub.map { .verbatim($0.repository) }]) }
+        return gitHub == nil ? UIText(.composerMentionFromAzureDevOps) : UIText(.composerMentionFromGitHubAndAzureDevOps)
     }
 
     /// Linha abaixo dos resultados; `nil` quando não há o que avisar.
-    var statusText: String? {
+    var statusText: UIText? {
         switch status {
-        case .loading: "Buscando…"
-        case .empty: canShowClosed ? "Nada aberto encontrado." : "Nada encontrado."
-        case .disconnected: "Conecte o GitHub em Configurações."
-        case .failed(let message): message
+        case .loading: UIText(.composerSearching)
+        case .empty: canShowClosed ? UIText(.composerNothingOpenFound) : UIText(.composerNothingFound)
+        case .disconnected: UIText(.composerConnectGitHubInSettings)
+        case .failed(let message): UIText(message)
         case nil: nil
         }
     }
@@ -103,11 +103,11 @@ extension CombinedReferenceMenu {
 
 /// Lista flutuante acima do compositor. O teclado continua no editor: ↑/↓ movem, Enter/Tab escolhem, Esc fecha.
 struct ComposerMenuView: View {
-    let title: String
+    let title: UIText
     let items: [ComposerMenuItem]
     let selected: Int
     /// Andamento ou problema da busca, mostrado abaixo dos itens.
-    var status: String? = nil
+    var status: UIText? = nil
     let onChoose: (ComposerMenuItem) -> Void
 
     var body: some View {
@@ -157,7 +157,7 @@ struct ComposerMenuView: View {
                         .clickableCursor()
                         .buttonStyle(.plain)
                         .id(item.id)
-                        .accessibilityLabel(item.detail.isEmpty ? item.title : "\(item.title), \(item.detail)")
+                        .accessibilityLabel(.joined([item.title, item.detail], separator: ", "))
                         .accessibilityAddTraits(index == selected ? .isSelected : [])
                         .accessibilityIdentifier("composer-menu-item")
                     }

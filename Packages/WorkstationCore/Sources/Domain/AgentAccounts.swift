@@ -26,6 +26,8 @@ public struct AgentAccountRef: Hashable, Sendable, Codable {
 /// Registro local de uma conta. Nome, identidade e pasta ficam só no estado do app: não aparecem ao descrever o valor.
 public struct AgentAccount: Hashable, Sendable, Codable, Identifiable {
     public static let mainName = "Principal"
+    /// Como o nome de fábrica aparece em inglês.
+    static let mainNameInEnglish = "Main"
 
     public let id: AccountID
     public let providerID: ConnectorID
@@ -72,13 +74,13 @@ public struct AgentAccountBook: Hashable, Sendable, Codable {
     public enum Failure: Error, Hashable, Sendable {
         case emptyName, repeatedName, invalidFolder, folderInUse, unknownAccount
 
-        public var message: String {
+        public var message: AppText {
             switch self {
-            case .emptyName: "Dê um nome à conta."
-            case .repeatedName: "Este agente já tem uma conta com esse nome."
-            case .invalidFolder: "Informe o caminho completo da pasta."
-            case .folderInUse: "Outra conta já usa essa pasta."
-            case .unknownAccount: "Essa conta não existe mais."
+            case .emptyName: AppText("domain.giveTheAccountAName", "Dê um nome à conta.")
+            case .repeatedName: AppText("domain.thisAgentAlreadyHasAnAccount", "Este agente já tem uma conta com esse nome.")
+            case .invalidFolder: AppText("domain.enterTheFullFolderPath", "Informe o caminho completo da pasta.")
+            case .folderInUse: AppText("domain.anotherAccountAlreadyUsesThatFolder", "Outra conta já usa essa pasta.")
+            case .unknownAccount: AppText("domain.thatAccountNoLongerExists", "Essa conta não existe mais.")
             }
         }
     }
@@ -106,6 +108,17 @@ public struct AgentAccountBook: Hashable, Sendable, Codable {
     }
 
     public func name(of ref: AgentAccountRef) -> String { account(ref)?.name ?? "Conta removida" }
+
+    /// Nome para mostrar: só o de fábrica da conta principal é texto do app. Se outra conta, mesmo removida, já se chama
+    /// como ele aparece em inglês, a principal ganha um complemento; o nome que a pessoa digitou não muda.
+    public func nameText(of ref: AgentAccountRef) -> AppText {
+        guard let account = account(ref) else { return AppText("account.removedName", "Conta removida") }
+        guard ref.isMain, account.name == AgentAccount.mainName else { return .verbatim(account.name) }
+        let english = ModelSearch.normalize(AgentAccount.mainNameInEnglish)
+        let collides = accountsWithHistory(of: ref.providerID).contains { $0.id != .main && ModelSearch.normalize($0.name) == english }
+        return collides ? AppText("account.mainNameDistinct", "Principal") : AppText("account.mainName", "Principal")
+    }
+
     public func isRemoved(_ ref: AgentAccountRef) -> Bool { account(ref)?.isRemoved ?? true }
 
     public func defaultAccount(of provider: ConnectorID) -> AccountID {

@@ -2,14 +2,14 @@ import Domain
 
 public struct RailItem: Hashable, Sendable, Identifiable {
     public let id: String
-    public let title: String
+    public let title: AppText
     public let symbol: String
     public let destination: Destination
     public let connectorID: ConnectorID?
     public let isOffline: Bool
     public let brandMark: String?
 
-    public init(id: String, title: String, symbol: String, destination: Destination,
+    public init(id: String, title: AppText, symbol: String, destination: Destination,
                 connectorID: ConnectorID? = nil, isOffline: Bool = false, brandMark: String? = nil) {
         self.id = id
         self.title = title
@@ -25,14 +25,14 @@ public struct RailItem: Hashable, Sendable, Identifiable {
 /// é conhecido aqui: incluir um conector exige apenas registro e descritor.
 public enum RailComposer {
     public static let nativeLeading: [RailItem] = [
-        RailItem(id: "native.dashboard", title: "Dashboard", symbol: "square.grid.2x2.fill", destination: .dashboard),
-        RailItem(id: "native.agents", title: "Agentes", symbol: "sparkles", destination: .agents),
-        RailItem(id: "native.inbox", title: "Entrada", symbol: "tray", destination: .inbox),
-        RailItem(id: "native.git", title: "Git", symbol: "arrow.triangle.branch", destination: .git),
+        RailItem(id: "native.dashboard", title: AppText("core.dashboard", "Dashboard"), symbol: "square.grid.2x2.fill", destination: .dashboard),
+        RailItem(id: "native.agents", title: AppText("core.agents", "Agentes"), symbol: "sparkles", destination: .agents),
+        RailItem(id: "native.inbox", title: AppText("core.inbox", "Entrada"), symbol: "tray", destination: .inbox),
+        RailItem(id: "native.git", title: AppText("core.git", "Git"), symbol: "arrow.triangle.branch", destination: .git),
     ]
     public static let nativeTrailing: [RailItem] = [
-        RailItem(id: "native.usage", title: "Uso", symbol: "chart.bar", destination: .usage),
-        RailItem(id: "native.settings", title: "Configurações", symbol: "gearshape", destination: .settings),
+        RailItem(id: "native.usage", title: AppText("core.usage", "Uso"), symbol: "chart.bar", destination: .usage),
+        RailItem(id: "native.settings", title: AppText("core.settings", "Configurações"), symbol: "gearshape", destination: .settings),
     ]
 
     public static func compose(entries: [RailItem]) -> [RailItem] {

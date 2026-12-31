@@ -42,7 +42,7 @@ struct ACPActivityTracker {
         }()
         if thoughtID == nil {
             thoughtID = id
-            events.append(.activityStarted(ActivityItem(id: id, runID: runID, kind: .reasoning, title: "Raciocínio")))
+            events.append(.activityStarted(ActivityItem(id: id, runID: runID, kind: .reasoning, title: AppText("adapters.reasoning", "Raciocínio"))))
         }
         return events + [.activityUpdated(ActivityUpdate(id: id, outputDelta: text))]
     }
@@ -121,7 +121,7 @@ struct ACPActivityTracker {
 
     private func item(_ id: String, _ tool: JSONValue) -> ActivityItem {
         let input = tool["rawInput"]
-        let title = tool["title"]?.string ?? "ferramenta"
+        let title = tool["title"]?.string.map { AppText.verbatim($0) } ?? .tool
         let diffs = (tool["content"]?.array ?? []).filter { $0["type"]?.string == "diff" }
         var paths: [String] = []
         for path in (diffs + (tool["locations"]?.array ?? [])).compactMap({ $0["path"]?.string }) {
@@ -136,13 +136,14 @@ struct ACPActivityTracker {
         default: .running
         }
 
-        func make(_ kind: ActivityItem.Kind, _ title: String, _ input: String?, output: String? = nil) -> ActivityItem {
-            ActivityItem(id: id, runID: runID, kind: kind, title: title, input: input, output: output ?? Self.output(tool) ?? "",
-                         exitCode: exitCode, state: state)
+        func make(_ kind: ActivityItem.Kind, _ title: AppText, _ input: String?, output: String? = nil) -> ActivityItem {
+            var item = ActivityItem(id: id, runID: runID, kind: kind, title: title, input: input)
+            (item.output, item.exitCode, item.state) = (output ?? Self.output(tool) ?? "", exitCode, state)
+            return item
         }
         switch tool["kind"]?.string {
         case "execute":
-            return make(.command, input?["command"]?.string ?? input?["CommandLine"]?.string ?? title,
+            return make(.command, (input?["command"]?.string ?? input?["CommandLine"]?.string).map { .verbatim($0) } ?? title,
                         input?["cwd"]?.string ?? input?["Cwd"]?.string)
         case "edit", "delete", "move":
             let deleted = tool["kind"]?.string == "delete"
@@ -155,9 +156,9 @@ struct ACPActivityTracker {
             return make(.fileChange, paths.isEmpty ? title : CodexMapping.fileTitle(paths), paths.isEmpty ? nil : paths.joined(separator: "\n"),
                         output: state == .running ? "" : patch.isEmpty ? nil : patch)
         case "read":
-            return make(.toolCall, paths.first.map { "Ler \(CodexMapping.fileTitle([$0]))" } ?? title, paths.first)
+            return make(.toolCall, paths.first.map { CodexMapping.fileTitle([$0]) }.map { AppText("activity.read", "Ler \($0)", $0) } ?? title, paths.first)
         case "search":
-            return make(.search, ["pattern", "query", "Query", "Pattern"].lazy.compactMap { input?[$0]?.string }.first ?? title, paths.first)
+            return make(.search, ["pattern", "query", "Query", "Pattern"].lazy.compactMap { input?[$0]?.string }.first.map { .verbatim($0) } ?? title, paths.first)
         case "fetch":
             return make(.webSearch, title, nil)
         default:

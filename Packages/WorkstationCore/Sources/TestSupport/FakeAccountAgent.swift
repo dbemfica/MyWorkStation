@@ -8,7 +8,7 @@ public final class FakeAccountAgent: WorkstationConnector, AgentRuntimePort, Age
     public let folder: String?
     public let runtime: FakeAgentRuntime
     public let defaultAccountFolder: String? = "/simulado/perfil-padrao"
-    public let accountNotice: String?
+    public let accountNotice: AppText?
     private let lock = NSLock()
     private var _state: ConnectionState
     private var _identity: String?
@@ -22,8 +22,8 @@ public final class FakeAccountAgent: WorkstationConnector, AgentRuntimePort, Age
     private var _loginGate: (@Sendable () async -> Void)?
 
     public init(id: String = "agente", displayName: String = "Agente", folder: String? = nil, identity: String? = nil,
-                state: ConnectionState? = nil, accountNotice: String? = nil) {
-        descriptor = ConnectorDescriptor(id: ConnectorID(id), displayName: displayName, kind: .agent, summary: "Agente sintético.",
+                state: ConnectionState? = nil, accountNotice: AppText? = nil) {
+        descriptor = ConnectorDescriptor(id: ConnectorID(id), displayName: displayName, kind: .agent, summary: .verbatim("Agente sintético."),
                                          navigation: .none, declaredCapabilities: [.agentRuntime])
         self.folder = folder
         self.accountNotice = accountNotice

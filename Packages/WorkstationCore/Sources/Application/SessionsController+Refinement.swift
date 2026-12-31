@@ -8,14 +8,14 @@ public struct RefinementOffer: Hashable, Sendable {
         case running, paused, agentDisconnected, noPlanning, noFolder
         case cardDisconnected(String)
 
-        public var message: String {
+        public var message: AppText {
             switch self {
-            case .running: "Aguarde o turno em andamento terminar."
-            case .paused: "Retome a sessão para refinar."
-            case .agentDisconnected: "Conecte o agente da sessão para refinar."
-            case .noPlanning: "Este agente não oferece o modo de planejamento."
-            case .noFolder: "Escolha uma pasta para a sessão antes de refinar."
-            case .cardDisconnected(let service): "Reconecte o \(service) para ler o card."
+            case .running: AppText("core.waitForTheCurrentTurnTo", "Aguarde o turno em andamento terminar.")
+            case .paused: AppText("core.resumeTheSessionToRefine", "Retome a sessão para refinar.")
+            case .agentDisconnected: AppText("core.connectTheSessionsAgentToRefine", "Conecte o agente da sessão para refinar.")
+            case .noPlanning: AppText("core.thisAgentDoesntOfferPlanningMode", "Este agente não oferece o modo de planejamento.")
+            case .noFolder: AppText("core.chooseAFolderForTheSession", "Escolha uma pasta para a sessão antes de refinar.")
+            case .cardDisconnected(let service): AppText("core.reconnectServiceToReadTheCard", "Reconecte o \(service) para ler o card.", service)
             }
         }
     }
@@ -85,7 +85,7 @@ extension SessionsController {
     private func received(_ card: RefinementCard, session id: SessionID, refinement: RequirementRefinement) {
         guard let current = session(id)?.refinement, current.id == refinement.id, current.phase == .loading else { return }
         guard refinementAccount(refinement.card.source) == refinement.account else {
-            failRefinement(id, refinement.id, NormalizedError(code: "refinement-account", message: "A conta do \(refinement.card.originName) mudou durante a leitura."))
+            failRefinement(id, refinement.id, NormalizedError(code: "refinement-account", message: AppText("core.theOriginNameAccountChangedWhileReading", "A conta do \(refinement.card.originName) mudou durante a leitura.", refinement.card.originName)))
             return
         }
         mutate(id) { s in
@@ -109,7 +109,7 @@ extension SessionsController {
         let attachments = s.draftAttachments
         guard startTurn(id, text: text, context: s.context, attachments: attachments, refining: card) else {
             failRefinement(id, refinement.id, session(id)?.lastError
-                ?? NormalizedError(code: "refinement-start", message: "Não foi possível iniciar o refinamento."))
+                ?? NormalizedError(code: "refinement-start", message: AppText("core.couldntStartTheRefinement", "Não foi possível iniciar o refinamento.")))
             return
         }
         mutate(id) { s in
@@ -160,7 +160,7 @@ extension SessionsController {
             return startTurn(id, text: "Entregue a especificação completa.", context: [])
         case .reviewing:
             guard let issues = refinement.latestRevision?.issues, !issues.isEmpty else { return false }
-            return startTurn(id, text: "Corrija a especificação:\n" + issues.map { "- " + $0.message }.joined(separator: "\n"), context: [])
+            return startTurn(id, text: "Corrija a especificação:\n" + issues.map { "- " + $0.message.source }.joined(separator: "\n"), context: [])
         default: return false
         }
     }
@@ -180,7 +180,7 @@ extension SessionsController {
             s.refinement?.move(to: .cancelled)
             s.refinement?.error = nil
             s.refinement?.approval = nil
-            if s.refinement?.hasStarted == true { s.messages.append(Message(role: .system, text: "Refinamento cancelado.")) }
+            if s.refinement?.hasStarted == true { s.messages.append(Message(notice: AppText("core.refinementCanceled", "Refinamento cancelado."))) }
         }
         if running { Task { await cancel(id) } }
     }
@@ -213,8 +213,8 @@ extension SessionsController {
     @concurrent private nonisolated static func changedFiles(_ patch: String) async -> [String] { PatchFile.split(patch).map(\.path) }
 
     private static func disconnected(_ card: RefinementCardReference) -> NormalizedError {
-        NormalizedError(code: "refinement-disconnected", message: "O \(card.originName) está desconectado.",
-                        recovery: "Reconecte a conta em Configurações e tente de novo.")
+        NormalizedError(code: "refinement-disconnected", message: AppText("core.originNameIsDisconnected", "O \(card.originName) está desconectado.", card.originName),
+                        recovery: AppText("core.reconnectTheAccountInSettingsAnd", "Reconecte a conta em Configurações e tente de novo."))
     }
 
     static func normalized(_ error: any Error) -> NormalizedError {
@@ -222,8 +222,8 @@ extension SessionsController {
         switch error as? WorkError {
         case .failed(let error): return error
         case .notPermitted(let message): return NormalizedError(code: "refinement-permission", message: message)
-        case .conflict: return NormalizedError(code: "refinement-conflict", message: "O card mudou no serviço.")
-        case nil: return NormalizedError(code: "refinement-read", message: "Não foi possível ler o card.")
+        case .conflict: return NormalizedError(code: "refinement-conflict", message: AppText("core.theCardChangedInTheService", "O card mudou no serviço."))
+        case nil: return NormalizedError(code: "refinement-read", message: AppText("core.couldntReadTheCard", "Não foi possível ler o card."))
         }
     }
 }

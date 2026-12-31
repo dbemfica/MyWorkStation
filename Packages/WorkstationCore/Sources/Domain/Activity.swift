@@ -33,6 +33,9 @@ public struct ActivityItem: Hashable, Sendable, Codable, Identifiable {
     /// Opcional, em vez de um `Kind` novo, para versões antigas do app continuarem lendo o estado salvo.
     public var startedByUser: Bool?
 
+    /// Título escrito pelo app, quando o agente não deu um. `title` guarda o texto fonte.
+    public private(set) var titleText: AppText?
+
     public var isUserCommand: Bool { startedByUser == true }
 
     public init(id: String, runID: RunID? = nil, kind: Kind, title: String, input: String? = nil, output: String = "",
@@ -51,6 +54,12 @@ public struct ActivityItem: Hashable, Sendable, Codable, Identifiable {
         self.completedAt = completedAt
         self.afterMessageID = afterMessageID
         appendOutput(output)
+    }
+
+    /// Ação com título do próprio app.
+    public init(id: String, runID: RunID? = nil, kind: Kind, title: AppText, input: String? = nil) {
+        self.init(id: id, runID: runID, kind: kind, title: title.source, input: input)
+        if !title.key.isEmpty { titleText = title }
     }
 
     /// Acrescenta saída respeitando o limite; o excedente é descartado e marcado como truncado.
@@ -297,11 +306,11 @@ public struct RuntimeSessionInfo: Hashable, Sendable, Codable {
 
 /// Total de tokens da conta num período, informado pelo próprio provedor.
 public struct AccountTokenTotal: Hashable, Sendable, Identifiable {
-    public var label: String
+    public var label: AppText
     public var tokens: Int
-    public var id: String { label }
+    public var id: String { label.source }
 
-    public init(label: String, tokens: Int) {
+    public init(label: AppText, tokens: Int) {
         self.label = label
         self.tokens = tokens
     }
@@ -310,14 +319,14 @@ public struct AccountTokenTotal: Hashable, Sendable, Identifiable {
 /// Janela de limite de uso da assinatura (ex.: 5 horas, 7 dias).
 public struct UsageLimitWindow: Hashable, Sendable, Codable, Identifiable {
     public var id: String
-    public var label: String
+    public var label: AppText
     /// Fração usada (0…1).
     public var usedFraction: Double
     public var resetsAt: Date?
     /// Contagem informada pelo provedor, como "79 de 1500".
-    public var detail: String?
+    public var detail: AppText?
 
-    public init(id: String, label: String, usedFraction: Double, resetsAt: Date?, detail: String? = nil) {
+    public init(id: String, label: AppText, usedFraction: Double, resetsAt: Date?, detail: AppText? = nil) {
         self.detail = detail
         self.id = id
         self.label = label
@@ -330,8 +339,8 @@ public struct UsageLimitWindow: Hashable, Sendable, Codable, Identifiable {
 public struct ProviderNotice: Hashable, Sendable, Codable {
     public enum Level: String, Sendable, Codable { case info, warning }
     public var level: Level
-    public var text: String
-    public init(level: Level, text: String) {
+    public var text: AppText
+    public init(level: Level, text: AppText) {
         self.level = level
         self.text = text
     }

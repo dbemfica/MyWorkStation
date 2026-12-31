@@ -7,6 +7,8 @@ public enum TextDiff {
         public enum Kind: Hashable, Sendable { case same, added, removed, hidden }
         public var kind: Kind
         public var text: String
+        /// Quantas linhas iguais um item `hidden` resume.
+        public var hiddenCount: Int?
     }
 
     /// `context` limita as linhas iguais mostradas em volta de cada mudança; `nil` mostra todas.
@@ -44,7 +46,7 @@ public enum TextDiff {
         var result: [Line] = []
         var hidden = 0
         func close(_ result: inout [Line]) {
-            if hidden > 0 { result.append(Line(kind: .hidden, text: hidden == 1 ? "1 linha igual" : "\(hidden) linhas iguais")) }
+            if hidden > 0 { result.append(Line(kind: .hidden, text: hidden == 1 ? "1 linha igual" : "\(hidden) linhas iguais", hiddenCount: hidden)) }
             hidden = 0
         }
         for index in lines.indices {

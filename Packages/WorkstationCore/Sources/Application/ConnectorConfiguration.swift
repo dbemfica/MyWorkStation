@@ -5,13 +5,13 @@ import Domain
 public struct ConnectorConfigurationField: Hashable, Sendable, Identifiable {
     public enum Kind: Hashable, Sendable { case executablePath, text, choice([String]), secret }
     public let key: String
-    public let label: String
-    public let help: String
-    public let placeholder: String
+    public let label: AppText
+    public let help: AppText
+    public let placeholder: AppText
     public let kind: Kind
     public var id: String { key }
 
-    public init(key: String, label: String, help: String, placeholder: String = "", kind: Kind = .text) {
+    public init(key: String, label: AppText, help: AppText, placeholder: AppText = .verbatim(""), kind: Kind = .text) {
         self.key = key
         self.label = label
         self.help = help

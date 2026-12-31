@@ -6,25 +6,29 @@ public struct SessionNotice: Hashable, Sendable {
     public enum Kind: String, Hashable, Sendable { case completed, failed, awaitingApproval, awaitingAnswer, snoozeEnded }
     public var sessionID: SessionID
     public var kind: Kind
-    public var title: String
-    public var body: String
+    public var titleText: AppText
+    public var bodyText: AppText
+    public var title: String { titleText.source }
+    public var body: String { bodyText.source }
 
-    public init(sessionID: SessionID, kind: Kind, title: String, body: String) {
+    public init(sessionID: SessionID, kind: Kind, title: AppText, body: AppText) {
         self.sessionID = sessionID
         self.kind = kind
-        self.title = title
-        self.body = body
+        titleText = title
+        bodyText = body
     }
 
     static func approval(_ approval: ApprovalRequest, session: AgentSession) -> SessionNotice {
-        let who = session.subagentName(for: approval.subagentID).map { " (subagente \($0))" } ?? ""
+        let summary = approval.shownSummary
+        let body = session.subagentName(for: approval.subagentID)
+            .map { AppText("notice.approvalFromSubagent", "\(summary) (subagente \($0))", summary, $0) } ?? summary
         return SessionNotice(sessionID: session.id, kind: .awaitingApproval,
-                             title: "Aprovação pedida: \(session.title)", body: approval.summary + who)
+                             title: AppText("core.approvalRequestedTitle", "Aprovação pedida: \(session.title)", session.titleText), body: body)
     }
 
     static func question(_ request: QuestionRequest, session: AgentSession) -> SessionNotice {
-        SessionNotice(sessionID: session.id, kind: .awaitingAnswer, title: "Pergunta do agente: \(session.title)",
-                      body: request.questions.first?.text ?? request.message ?? "")
+        SessionNotice(sessionID: session.id, kind: .awaitingAnswer, title: AppText("core.questionFromTheAgentTitle", "Pergunta do agente: \(session.title)", session.titleText),
+                      body: .verbatim(request.questions.first?.text ?? request.message ?? ""))
     }
 }
 
@@ -72,7 +76,7 @@ extension SessionsController {
     /// Uso agregado das sessões, refeito só quando muda o consumo, um título, um agente, a lista ou o calendário.
     public func usageReport(calendar: Calendar = .current, filter: UsageReport.Filter = .all) -> UsageReport {
         let sources = sessionIDs.compactMap { projection($0) }.map { projection in
-            UsageReport.Source(id: projection.id, title: projection.info.title, providerID: projection.info.selection.providerID,
+            UsageReport.Source(id: projection.id, title: projection.info.titleText, providerID: projection.info.selection.providerID,
                                records: projection.usageRecords)
         }
         let single = Set(sources.flatMap { $0.records.map(\.providerID) }).filter {
@@ -112,8 +116,8 @@ extension SessionsController {
         let due = sessions.filter { s in s.snoozedUntil.map { $0 <= current } ?? false }
         for s in due {
             mutate(s.id) { $0.snoozedUntil = nil }
-            onNotice?(SessionNotice(sessionID: s.id, kind: .snoozeEnded, title: "De volta: \(s.title)",
-                                    body: "O adiamento terminou."))
+            onNotice?(SessionNotice(sessionID: s.id, kind: .snoozeEnded, title: AppText("core.backTitle", "De volta: \(s.title)", s.titleText),
+                                    body: AppText("core.theSnoozeEnded", "O adiamento terminou.")))
         }
         return due.map(\.id)
     }
@@ -135,7 +139,7 @@ extension SessionsController {
     func applyCompletionRule(_ id: SessionID) {
         guard let s = session(id), s.archivedAt == nil, s.satisfiesCompletionRule else { return }
         markDone(id)
-        appendSystemMessage(id, "Sessão concluída: \(s.completionRule?.label.lowercased() ?? "regra cumprida").")
+        appendSystemMessage(id, AppText("notice.sessionDoneByRule", "Sessão concluída: concluir quando o pr for mesclado."))
     }
 
     // MARK: Execuções paralelas
@@ -217,7 +221,7 @@ extension SessionsController {
         mutate(child) { s in
             s.workingDirectory = parent.workingDirectory
             s.delegation = SessionDelegation(parentSessionID: parentID, parentTitle: parent.title)
-            s.title = AgentSession.suggestedTitle(for: text)
+            s.suggestTitle(for: text)
             s.draft = "Tarefa delegada pela sessão “\(parent.title)”:\n\n\(text)"
         }
         _ = setSelection(child, selection)
@@ -225,14 +229,15 @@ extension SessionsController {
         selectedSessionID = previousSelection
         guard ok else { deleteSession(child); return nil }
         let agent = model(for: selection)?.displayName ?? selection.providerID.rawValue
-        appendSystemMessage(parentID, "Tarefa delegada a \(agent)\(accountSuffix(selection.account)): \(AgentSession.suggestedTitle(for: text))")
+        let account = accountSuffix(selection.account), title = AgentSession.suggestedTitle(for: text)
+        appendSystemMessage(parentID, AppText("notice.taskDelegated", "Tarefa delegada a \(agent)\(account): \(title)", agent, account, title))
         return child
     }
 
     func reportDelegationResult(_ id: SessionID) {
         guard let s = session(id), let delegation = s.delegation, session(delegation.parentSessionID) != nil else { return }
-        let answer = s.messages.last { $0.role == .agent }?.text ?? "Sem resposta."
+        let answer = s.messages.last { $0.role == .agent }.map { AppText.verbatim($0.text) } ?? AppText("core.noResponse", "Sem resposta.")
         let agent = model(for: s.selection)?.displayName ?? s.selection.providerID.rawValue
-        appendSystemMessage(delegation.parentSessionID, "Resultado da tarefa delegada a \(agent) (“\(s.title)”):\n\n\(answer)")
+        appendSystemMessage(delegation.parentSessionID, AppText("core.resultOfTheTaskDelegatedTo", "Resultado da tarefa delegada a \(agent) (“\(s.title)”):\n\n\(answer)", agent, s.titleText, answer))
     }
 }

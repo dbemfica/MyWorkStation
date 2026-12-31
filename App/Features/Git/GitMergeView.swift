@@ -29,12 +29,12 @@ struct GitMergeView: View {
     }
 
     private var loading: some View {
-        ProgressView("Carregando versões").controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        ProgressView(UIText(.gitLoadingVersions)).controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder private func content(_ session: GitMergeSession) -> some View {
         if let failure = session.failure {
-            InlineNotice(tone: .error, title: failure, detail: "Resolva o arquivo fora do app e use “Preparar” ou volte aqui.").padding(Size.space3)
+            InlineNotice(tone: .error, title: UIText(failure), detail: UIText(.gitResolveOutside)).padding(Size.space3)
             Spacer(minLength: 0)
         } else if session.isDeleted, let conflict = session.conflict {
             GitDeletedConflict(root: root, change: change, conflict: conflict, names: names)
@@ -64,16 +64,16 @@ struct GitMergeView: View {
             }
             Spacer(minLength: Size.space2)
             if let session, !session.isDeleted {
-                Button("Reiniciar") { Task { await git.reloadMerge(change, at: root) } }
+                Button(UIText(.gitRestart)) { Task { await git.reloadMerge(change, at: root) } }
                     .clickableCursor()
                     .buttonStyle(GitSmallButtonStyle())
-                    .help("Lê o arquivo de novo e recomeça as decisões")
+                    .help(UIText(.gitRestartHelp))
                 if session.document != nil {
-                    Button("Aplicar merge") { Task { await git.applyMerge(change, at: root) } }
+                    Button(UIText(.gitApplyMerge)) { Task { await git.applyMerge(change, at: root) } }
                         .clickableCursor()
                         .buttonStyle(GitSmallButtonStyle(color: Palette.accent))
                         .disabled(session.result == nil)
-                        .help(session.result == nil ? "Decida todos os trechos antes de aplicar" : "Grava o resultado e prepara o arquivo")
+                        .help(session.result == nil ? UIText(.gitDecideAll) : UIText(.gitApplyMergeHelp))
                 }
             }
         }
@@ -89,7 +89,7 @@ struct GitMergeView: View {
                 Spacer(minLength: Size.space3)
                 changesMenu(session)
                 ForEach(GitMergeSide.allCases, id: \.self) { side in
-                    Button("Aceitar \(names.inline(side))") { session.merge?.accept(side) }.clickableCursor().buttonStyle(GitSmallButtonStyle())
+                    Button(UIText { [inline = names.inline(side)] text in .gitAcceptSide(inline: text(inline)) }) { session.merge?.accept(side) }.clickableCursor().buttonStyle(GitSmallButtonStyle())
                 }
             }
             VStack(alignment: .leading, spacing: Size.space2) {
@@ -98,7 +98,7 @@ struct GitMergeView: View {
                     changesMenu(session)
                     Menu {
                         ForEach(GitMergeSide.allCases, id: \.self) { side in Button(names.title(side)) { session.merge?.accept(side) } }
-                    } label: { menuLabel("Aceitar tudo") }
+                    } label: { menuLabel(UIText(.gitAcceptAll)) }
                     .clickableCursor()
                     .menuStyle(.button).buttonStyle(GitSmallButtonStyle())
                     Spacer(minLength: 0)
@@ -115,27 +115,27 @@ struct GitMergeView: View {
     private func summary(_ session: GitMergeSession) -> some View {
         let total = session.merge?.conflictCount ?? 0, resolved = session.merge?.resolvedConflicts ?? 0, pending = session.merge?.pendingChanges ?? 0
         let isComplete = session.merge?.isComplete == true
-        let conflicts = "\(resolved) de \(total) \(total == 1 ? "conflito resolvido" : "conflitos resolvidos")"
-        let changes = pending == 0 ? "" : pending == 1 ? " · 1 mudança sem conflito" : " · \(pending) mudanças sem conflito"
-        return Label(conflicts + changes, systemImage: isComplete ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+        let conflicts = UIText(total == 1 ? .gitConflictResolved(resolved: "\(resolved)") : .gitConflictsResolved(resolved: "\(resolved)", total: "\(total)"))
+        let changes = pending == 0 ? nil : UIText(.gitPendingMutations(count: pending))
+        return Label(UIText.joined([conflicts, changes]), systemImage: isComplete ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
             .type(Typo.metadata).foregroundStyle(isComplete ? Palette.success : Palette.error)
             .lineLimit(1).fixedSize()
     }
 
     private func changesMenu(_ session: GitMergeSession) -> some View {
         Menu {
-            Button("Todas") { session.merge?.applyChanges() }
+            Button(UIText(.gitApplyAllChanges)) { session.merge?.applyChanges() }
             ForEach(GitMergeSide.allCases, id: \.self) { side in
-                Button("Só de: \(names.title(side))") { session.merge?.applyChanges(from: side) }
+                Button(UIText { [title = names.title(side)] text in .gitOnlyFrom(title: text(title)) }) { session.merge?.applyChanges(from: side) }
             }
-        } label: { menuLabel("Aplicar sem conflito") }
+        } label: { menuLabel(UIText(.gitApplyNoConflict)) }
         .clickableCursor()
         .menuStyle(.button).buttonStyle(GitSmallButtonStyle())
         .disabled(session.merge?.pendingChanges == 0)
-        .help("Aplica as mudanças que só um lado fez")
+        .help(UIText(.gitApplyNoConflictHelp))
     }
 
-    private func menuLabel(_ title: String) -> some View {
+    private func menuLabel(_ title: UIText) -> some View {
         HStack(spacing: Size.space1) {
             Text(title)
             Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
@@ -152,7 +152,7 @@ struct GitMergeView: View {
     private var sidePicker: some View {
         HStack(spacing: Size.space1) {
             ForEach(GitMergeSide.allCases, id: \.self) { side in
-                GitToolButton(symbol: side == .current ? "person" : "arrow.down.to.line", title: names.title(side), help: "Mostrar \(names.inline(side))",
+                GitToolButton(symbol: side == .current ? "person" : "arrow.down.to.line", title: names.title(side), help: UIText { [inline = names.inline(side)] text in .gitShowSide(inline: text(inline)) },
                               isOn: shownSide == side, showsTitle: true) { shownSide = side }
             }
         }
@@ -161,10 +161,10 @@ struct GitMergeView: View {
     private func editedNotice(_ session: GitMergeSession) -> some View {
         let hasMarkers = session.result == nil
         return VStack(alignment: .leading, spacing: Size.space2) {
-            InlineNotice(tone: .warning, title: "Este arquivo já foi editado fora do app",
-                         detail: hasMarkers ? "O resultado mostra o texto atual, que ainda tem marcadores de conflito. Remova-os para aplicar."
-                             : "O resultado mostra o texto atual do arquivo.") {
-                Button("Usar versões do Git") { session.startFromGit() }.clickableCursor().buttonStyle(GitSmallButtonStyle())
+            InlineNotice(tone: .warning, title: UIText(.gitEditedOutside),
+                         detail: hasMarkers ? UIText(.gitResultHasMarkers)
+                             : UIText(.gitResultCurrentText)) {
+                Button(UIText(.gitUseGitVersions)) { session.startFromGit() }.clickableCursor().buttonStyle(GitSmallButtonStyle())
             }
             if !fitsBoth { sidePicker }
         }
@@ -173,7 +173,7 @@ struct GitMergeView: View {
 
     private var legend: some View {
         HStack(spacing: Size.space3) {
-            ForEach([("Adição", Palette.success), ("Alteração", Palette.info), ("Conflito", Palette.error)], id: \.0) { name, color in
+            ForEach([(UIText(.gitAddition), Palette.success), (UIText(.gitChange), Palette.info), (UIText(.gitConflict), Palette.error)], id: \.0) { name, color in
                 HStack(spacing: Size.space1) {
                     RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 8, height: 8)
                     Text(name)
@@ -181,7 +181,7 @@ struct GitMergeView: View {
                 .fixedSize()
             }
             Spacer(minLength: 0)
-            if width >= 760 { Text("Aplicar os dois lados combina os trechos. O resultado também pode ser editado.").lineLimit(1) }
+            if width >= 760 { Text(UIText(.gitApplyBothHint)).lineLimit(1) }
         }
         .type(Typo.caption)
         .foregroundStyle(Palette.textSecondary)
@@ -206,15 +206,15 @@ private struct GitDeletedConflict: View {
     var body: some View {
         let kept = kept
         VStack(alignment: .leading, spacing: 0) {
-            InlineNotice(tone: .warning, title: title, detail: kept == nil ? "Remova o arquivo para concluir." : "Escolha se ele continua no projeto.") {
+            InlineNotice(tone: .warning, title: title, detail: kept == nil ? UIText(.gitRemoveToFinish) : UIText(.gitChooseIfKept)) {
                 HStack(spacing: Size.space2) {
-                    Button("Remover arquivo…") {
+                    Button(UIText(.gitRemoveFileMenu)) {
                         model.git.screen.confirmation = GitConfirmation(root: root, kind: .removeConflict(change, original: conflict.working))
                     }
                     .clickableCursor()
                     .buttonStyle(GitSmallButtonStyle(color: Palette.error))
                     if let kept {
-                        Button("Manter arquivo") { Task { await model.git.finishConflict(change, original: conflict.working, result: kept, at: root) } }
+                        Button(UIText(.gitKeepFile)) { Task { await model.git.finishConflict(change, original: conflict.working, result: kept, at: root) } }
                             .clickableCursor()
                             .buttonStyle(GitSmallButtonStyle(color: Palette.accent))
                     }
@@ -229,7 +229,7 @@ private struct GitDeletedConflict: View {
                         .textSelection(.enabled).padding(Size.space3)
                 }
                 .defaultScrollAnchor(.topLeading)
-                .accessibilityLabel("Conteúdo do arquivo")
+                .accessibilityLabel(UIText(.gitFileContent))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -241,11 +241,11 @@ private struct GitDeletedConflict: View {
         }
     }
 
-    private var title: String {
+    private var title: UIText {
         switch (conflict.current, conflict.incoming) {
-        case (nil, nil): "O arquivo foi excluído nos dois lados"
-        case (nil, _): "Excluído em “\(names.title(.current))” e mantido em “\(names.title(.incoming))”"
-        default: "Excluído em “\(names.title(.incoming))” e mantido em “\(names.title(.current))”"
+        case (nil, nil): UIText(.gitDeletedBothSides)
+        case (nil, _): UIText { [title = names.title(.current), title2 = names.title(.incoming)] text in .gitDeletedOneSide(title: text(title), title2: text(title2)) }
+        default: UIText { [title = names.title(.incoming), title2 = names.title(.current)] text in .gitDeletedOneSide(title: text(title), title2: text(title2)) }
         }
     }
 }

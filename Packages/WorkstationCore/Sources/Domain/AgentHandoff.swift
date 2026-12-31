@@ -493,10 +493,10 @@ public enum HandoffText {
     }
 
     /// "2 mensagens anteriores omitidas, 1 cortada", ou `nil` quando tudo foi inteiro.
-    public static func omissions(omitted: Int, trimmed: Int) -> String? {
-        var parts: [String] = []
-        if omitted > 0 { parts.append(omitted == 1 ? "1 mensagem anterior omitida" : "\(omitted) mensagens anteriores omitidas") }
-        if trimmed > 0 { parts.append(trimmed == 1 ? "1 item cortado" : "\(trimmed) itens cortados") }
-        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    public static func omissions(omitted: Int, trimmed: Int) -> AppText? {
+        var parts: [AppText] = []
+        if omitted > 0 { parts.append(AppText("handoff.omittedMessages", omitted == 1 ? "1 mensagem anterior omitida" : "\(omitted) mensagens anteriores omitidas", omitted)) }
+        if trimmed > 0 { parts.append(AppText("handoff.trimmedItems", trimmed == 1 ? "1 item cortado" : "\(trimmed) itens cortados", trimmed)) }
+        return parts.isEmpty ? nil : .joined(parts, separator: ", ")
     }
 }

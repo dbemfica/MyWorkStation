@@ -23,7 +23,7 @@ public enum AgentCLI: Sendable {
     static func failure(_ detail: String?) -> NormalizedError {
         let message = detail?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return NormalizedError(code: "agent-cli-failed",
-                               message: message.isEmpty ? "A execução da CLI falhou." : DiagnosticRedactor.redact(String(message.prefix(1_000))))
+                               message: message.isEmpty ? AppText("adapters.theCliRunFailed", "A execução da CLI falhou.") : .verbatim(DiagnosticRedactor.redact(String(message.prefix(1_000)))))
     }
 }
 
@@ -60,9 +60,9 @@ public actor HeadlessAgentConnector: WorkstationConnector, ConnectorConfigurable
     }
 
     public nonisolated var configurationFields: [ConnectorConfigurationField] {
-        [ConnectorConfigurationField(key: "executablePath", label: "Caminho do executável \(provider.executable)",
-                                     help: "Opcional. Indique o caminho se a CLI não for encontrada automaticamente.",
-                                     placeholder: "/opt/homebrew/bin/\(provider.executable)", kind: .executablePath)]
+        [ConnectorConfigurationField(key: "executablePath", label: AppText("adapters.pathToTheExecutableExecutable", "Caminho do executável \(provider.executable)", provider.executable),
+                                     help: AppText("adapters.optionalEnterThePathIfThe", "Opcional. Indique o caminho se a CLI não for encontrada automaticamente."),
+                                     placeholder: .verbatim("/opt/homebrew/bin/\(provider.executable)"), kind: .executablePath)]
     }
 
     public func apply(configuration: [String: String]) async {
@@ -120,7 +120,7 @@ public actor HeadlessAgentConnector: WorkstationConnector, ConnectorConfigurable
     public func accountTokens() async -> [AccountTokenTotal]? {
         guard provider == .openCode, let path = await locate() else { return nil }
         var totals: [AccountTokenTotal] = []
-        for (label, range) in [("Últimos 30 dias", ["--days", "30"]), ("Total", ["--all"])] {
+        for (label, range) in [(AppText("adapters.last30Days", "Últimos 30 dias"), ["--days", "30"]), (AppText("adapters.total", "Total"), ["--all"])] {
             guard let result = try? await runner.run(path, ["stats", "--json"] + range + (profile.isEmpty ? [] : ["--standalone"]), workingDirectory: nil, timeout: 30),
                   result.exitCode == 0, let tokens = OpenCodeCLI.totalTokens(result.stdout) else { return nil }
             totals.append(AccountTokenTotal(label: label, tokens: tokens))

@@ -21,7 +21,7 @@ extension AppModel {
     func openBeside(_ other: SessionID) {
         guard let current = sessions.selectedSessionID else { return }
         if current == other {
-            showToast("Essa já é a sessão aberta.")
+            showToast(UIText(.panelAlreadyOpenSession))
             return
         }
         panels.openSession(other, beside: current)
@@ -66,9 +66,9 @@ struct SidePanelView: View {
         }
         .frame(width: width)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Painel lateral")
+        .accessibilityLabel(UIText(.panelName))
         .accessibilityIdentifier("side-panel")
-        .sheet(isPresented: $choosingWindow) { WindowPickerSheet(sessionID: session.id) }
+        .interfaceSheet(isPresented: $choosingWindow) { WindowPickerSheet(sessionID: session.id) }
     }
 
     private var tabBar: some View {
@@ -80,20 +80,20 @@ struct SidePanelView: View {
             }
             Menu {
                 ForEach(model.panelTools(for: session.id)) { tab in
-                    Button(tab.title, systemImage: tab.symbol) { model.panels.open(tab, in: session.id) }
+                    Button(UIText(tab.title), systemImage: tab.symbol) { model.panels.open(tab, in: session.id) }
                 }
                 Divider()
-                Button("Capturar janela do Mac…", systemImage: "macwindow") { choosingWindow = true }
+                Button(UIText(.panelCaptureMacWindow), systemImage: "macwindow") { choosingWindow = true }
             } label: {
                 Image(systemName: "plus").font(.system(size: 12, weight: .semibold))
                     .frame(width: 28, height: 28)
             }
             .clickableCursor()
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .help("Adicionar ferramenta ao painel")
-            .accessibilityLabel("Adicionar ao painel")
+            .help(UIText(.panelAddTool))
+            .accessibilityLabel(UIText(.panelAdd))
             .accessibilityIdentifier("side-panel-add")
-            IconButton(symbol: "sidebar.right", label: "Recolher painel lateral", size: 28) { model.panels.toggleCollapsed(in: session.id) }
+            IconButton(symbol: "sidebar.right", label: UIText(.panelCollapse), size: 28) { model.panels.toggleCollapsed(in: session.id) }
         }
         .padding(.horizontal, Size.space2)
         .frame(height: 36)
@@ -108,23 +108,23 @@ struct SidePanelView: View {
             }
             .clickableCursor()
             .buttonStyle(.plain)
-            .accessibilityLabel("Aba \(title)")
+            .accessibilityLabel(UIText { [title = title] text in .panelTab(title: text(title)) })
             .accessibilityAddTraits(selected ? .isSelected : [])
             Button { model.panels.close(tab, in: session.id) } label: {
                 Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
             }
             .clickableCursor()
             .buttonStyle(.plain)
-            .accessibilityLabel("Fechar aba \(title)")
+            .accessibilityLabel(UIText { [title = title] text in .panelCloseTab(title: text(title)) })
         }
         .padding(.horizontal, Size.space2).padding(.vertical, 5)
         .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Palette.selection : Color.clear))
         .foregroundStyle(selected ? Palette.text : Palette.textSecondary)
     }
 
-    private func tabTitle(_ tab: SidePanelTab) -> String {
-        if case .session(let id) = tab, let other = model.sessions.info(id) { return other.title }
-        return tab.title
+    private func tabTitle(_ tab: SidePanelTab) -> UIText {
+        if case .session(let id) = tab, let other = model.sessions.info(id) { return UIText(other.titleText) }
+        return UIText(tab.title)
     }
 
     @ViewBuilder
@@ -159,8 +159,8 @@ struct SidePanelView: View {
                 model.panels.setWidth(state.width - value.translation.width, in: session.id)
             }))
             .accessibilityElement()
-            .accessibilityLabel("Largura do painel lateral")
-            .accessibilityValue("\(Int(width)) pontos")
+            .accessibilityLabel(UIText(.panelWidth))
+            .accessibilityValue(UIText(.commonPoints(count: Int(width))))
             .accessibilityAdjustableAction { direction in
                 model.panels.setWidth(state.width + (direction == .increment ? 24 : -24), in: session.id)
             }
@@ -169,7 +169,7 @@ struct SidePanelView: View {
 
 struct NoFolderNotice: View {
     var body: some View {
-        EmptyState(message: "A sessão não tem pasta de projeto.", detail: "Escolha a pasta em Opções da sessão.")
+        EmptyState(message: UIText(.panelNoFolder), detail: UIText(.panelNoFolderHint))
             .padding(Size.space4)
     }
 }
@@ -186,18 +186,18 @@ struct PullRequestPanelView: View {
                 let pr = linked.pullRequest
                 Text("#\(pr.number) \(pr.title)").type(Typo.bodyEmphasis).textSelection(.enabled)
                 LinkedPullRequestPill(session: session)
-                Text("Atualizado \(linked.updatedAt.formatted(date: .omitted, time: .shortened)) · \(model.displayName(linked.connector))")
+                Text(UIText { [updatedAt = UIText.time(linked.updatedAt), displayName = model.displayName(linked.connector)] text in .panelUpdatedAt(updatedAt: text(updatedAt), displayName: displayName) })
                     .type(Typo.caption).foregroundStyle(Palette.textSecondary)
                 HStack {
-                    Button("Atualizar") { Task { await model.workspace.refreshLinkedPullRequest(session.id) } }.clickableCursor()
-                    if let url = pr.url { Button("Abrir no navegador") { NSWorkspace.shared.open(url) }.clickableCursor() }
+                    Button(UIText(.panelRefresh)) { Task { await model.workspace.refreshLinkedPullRequest(session.id) } }.clickableCursor()
+                    if let url = pr.url { Button(UIText(.panelOpenInBrowser)) { NSWorkspace.shared.open(url) }.clickableCursor() }
                 }
                 .buttonStyle(WSButtonStyle(variant: .secondary))
             } else {
-                EmptyState(message: "Nenhum pull request ligado à sessão.",
-                           detail: "Abra um PR a partir das mudanças da sessão; ele aparece aqui com estado e checks.")
+                EmptyState(message: UIText(.panelNoPullRequest),
+                           detail: UIText(.panelNoPullRequestHint))
                 if session.workingDirectory != nil {
-                    Button("Abrir pull request…") { model.workspaceSheet = .pullRequest(session.id) }
+                    Button(UIText(.conversationOpenPullRequestMenu)) { model.workspaceSheet = .pullRequest(session.id) }
                         .buttonStyle(WSButtonStyle(variant: .primary))
                 }
             }
@@ -215,19 +215,19 @@ struct LinkedItemsPanelView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Size.space2) {
                 if session.context.isEmpty {
-                    EmptyState(message: "Nenhum item vinculado.",
-                               detail: "Work items, issues, PRs, arquivos e anotações adicionados ao contexto aparecem aqui.")
+                    EmptyState(message: UIText(.panelNoLinkedItems),
+                               detail: UIText(.panelNoLinkedItemsHint))
                 }
                 ForEach(session.context) { item in
                     HStack(alignment: .top, spacing: Size.space2) {
                         Image(systemName: symbol(item.kind)).foregroundStyle(Palette.textSecondary).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(item.title).type(Typo.body).lineLimit(2)
+                            Text(item.titleText).type(Typo.body).lineLimit(2)
                             if let scope = item.scope, item.kind != .note { Text(scope).type(Typo.caption).foregroundStyle(Palette.textSecondary).lineLimit(1) }
                             if let comment = item.comment { Text(comment).type(Typo.caption).foregroundStyle(Palette.textSecondary).lineLimit(3) }
                         }
                         Spacer()
-                        IconButton(symbol: "xmark", label: "Remover \(item.title) do contexto", size: 24) {
+                        IconButton(symbol: "xmark", label: UIText { [title = item.titleText] text in .conversationRemoveFromContext(title: text(title)) }, size: 24) {
                             model.sessions.removeContext(session.id, item.id)
                         }
                     }
@@ -270,28 +270,28 @@ struct SessionSideView: View {
             VStack(alignment: .leading, spacing: Size.space2) {
                 HStack {
                     StatusGlyph(symbol: session.status.symbol, tone: session.status.tone)
-                    Text(session.title).type(Typo.bodyEmphasis).lineLimit(1)
+                    Text(session.titleText).type(Typo.bodyEmphasis).lineLimit(1)
                     Spacer()
                     if compact {
-                        IconButton(symbol: "macwindow.badge.plus", label: "Abrir em nova janela", size: 26) { openWindow(id: "session", value: sessionID) }
+                        IconButton(symbol: "macwindow.badge.plus", label: UIText(.panelOpenInNewWindow), size: 26) { openWindow(id: "session", value: sessionID) }
                     }
-                    IconButton(symbol: "arrow.up.left.square", label: "Ir para a sessão", size: 26) {
+                    IconButton(symbol: "arrow.up.left.square", label: UIText(.panelGoToSession), size: 26) {
                         model.sessions.selectedSessionID = sessionID
                         model.connectors.navigate(to: .agents)
                     }
                 }
                 ThreadView(projection: projection).frame(maxWidth: .infinity, maxHeight: .infinity)
                 HStack {
-                    TextField("Mensagem para \(session.title)", text: $text)
+                    TextField(UIText { [title = UIText(session.titleText)] text in .panelMessageTo(title: text(title)) }, text: $text)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(send)
                         .accessibilityIdentifier("side-session-input")
-                    Button("Enviar", action: send).clickableCursor().disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button(UIText(.panelSend), action: send).clickableCursor().disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
             .padding(compact ? Size.space3 : Size.space6)
         } else {
-            EmptyState(message: "A sessão não existe mais.").padding(Size.space4)
+            EmptyState(message: UIText(.panelSessionGone)).padding(Size.space4)
         }
     }
 
@@ -299,7 +299,7 @@ struct SessionSideView: View {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty else { return }
         model.sessions.updateDraft(sessionID, message)
-        if model.sessions.submit(sessionID) { text = "" } else { model.showToast("A sessão não pode receber mensagens agora.") }
+        if model.sessions.submit(sessionID) { text = "" } else { model.showToast(UIText(.panelSessionCannotReceive)) }
     }
 }
 
@@ -314,6 +314,7 @@ struct SessionWindowView: View {
             .background(Palette.canvas)
             .foregroundStyle(Palette.text)
             .environment(\.fontPreferences, model.preferences.font)
-            .navigationTitle(model.sessions.info(sessionID)?.title ?? "Sessão")
+            .navigationTitle(model.sessions.info(sessionID).map { UIText($0.titleText) } ?? UIText(.conversationSession))
+            .interfaceLanguage()
     }
 }

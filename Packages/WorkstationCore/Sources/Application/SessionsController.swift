@@ -41,9 +41,9 @@ public final class SessionsController {
     /// Catálogo de modelos realmente disponíveis, por provedor conectado.
     public var catalog: [ModelDescriptor] = []
     /// Provedores cujo catálogo falhou ou que não estão conectados, com explicação.
-    public var providerNotes: [ConnectorID: String] = [:]
+    public var providerNotes: [ConnectorID: AppText] = [:]
     /// Contas cuja lista de modelos não pôde ser lida.
-    private var accountNotes: [AgentAccountRef: String] = [:]
+    private var accountNotes: [AgentAccountRef: AppText] = [:]
 
     public func publish(_ result: AgentCatalog.Result) {
         catalog = result.models
@@ -52,7 +52,7 @@ public final class SessionsController {
     }
 
     /// Por que a lista de modelos de uma conta está vazia. O motivo do agente é o do perfil padrão, e não vale para as outras contas.
-    public func catalogNote(_ ref: AgentAccountRef) -> String? {
+    public func catalogNote(_ ref: AgentAccountRef) -> AppText? {
         accountNotes[ref] ?? (ref.isMain ? providerNotes[ref.providerID] : nil)
     }
     public private(set) var favorites: [String] = []
@@ -61,7 +61,9 @@ public final class SessionsController {
     var accountUsage: [AgentAccountRef: AccountUsage] = [:]
     /// Número da leitura mais nova de cada conta: resposta de uma anterior é descartada.
     @ObservationIgnored var usageReadings: [AgentAccountRef: Int] = [:]
-    public var defaultProject = "Sem projeto"
+    public var defaultProject = SessionsController.noProject
+    /// Nome salvo nas sessões sem projeto.
+    public nonisolated static let noProject = "Sem projeto"
     /// Modo de permissão das sessões novas (Configurações).
     public var defaultPermissionMode: PermissionMode = .supervised
     /// O que Enviar faz com o agente trabalhando; ⌘ + Enter faz o oposto.
@@ -297,7 +299,7 @@ public final class SessionsController {
         sessions[index].promptSuggestion = nil
         guard sessions[index].messages.contains(where: { $0.role != .system }) else { return }
         sessions[index].pendingHandoff = true
-        sessions[index].messages.append(Message(role: .system, text: "A pasta do projeto mudou para \(directory). O próximo turno leva um resumo do histórico para uma conversa nova do agente."))
+        sessions[index].messages.append(Message(notice: AppText("core.theProjectFolderChangedToDirectory", "A pasta do projeto mudou para \(directory). O próximo turno leva um resumo do histórico para uma conversa nova do agente.", directory)))
     }
 
     // MARK: Anexos e pasta
@@ -329,8 +331,8 @@ public final class SessionsController {
         mutate(id) { $0.linkedIssue = linked }
     }
 
-    public func appendSystemMessage(_ id: SessionID, _ text: String) {
-        mutate(id) { $0.messages.append(Message(role: .system, text: text)) }
+    public func appendSystemMessage(_ id: SessionID, _ text: AppText) {
+        mutate(id) { $0.messages.append(Message(notice: text)) }
     }
 
     // MARK: Edição
@@ -348,8 +350,9 @@ public final class SessionsController {
 
     private func insertSession(project: String, workingDirectory: String?, projectID: ProjectID?) -> SessionID {
         let selection = defaultSelection()
-        var session = AgentSession(title: "Nova sessão", project: project,
+        var session = AgentSession(title: AgentSession.defaultTitle, project: project,
                                    workingDirectory: workingDirectory, selection: selection, projectID: projectID)
+        session.setTitle(session.title, origin: .provisional)
         session.permissionMode = defaultPermissionMode
         sessions.insert(session, at: 0)
         syncList(refreshing: [])
@@ -396,7 +399,12 @@ public final class SessionsController {
     }
 
     public func rename(_ id: SessionID, title: String) {
-        mutate(id) { $0.title = title.isEmpty ? "Nova sessão" : title }
+        mutate(id) { title.isEmpty ? $0.setTitle(AgentSession.defaultTitle, origin: .provisional) : $0.setTitle(title, origin: .explicit) }
+    }
+
+    /// Título gerado por um agente.
+    func applyGeneratedTitle(_ id: SessionID, _ title: String) {
+        mutate(id) { $0.setTitle(title, origin: .generated) }
     }
 
     public func setProject(_ id: SessionID, project: String, workingDirectory: String?) {
@@ -519,7 +527,7 @@ public final class SessionsController {
                 s.pendingHandoff = HandoffPlanner.hasNews(s, for: account)
             } else {
                 s.pendingHandoff = true
-                s.messages.append(Message(role: .system, text: "Conversa rebobinada: o agente não volta a um ponto anterior, então o próximo turno leva um resumo do histórico acima."))
+                s.messages.append(Message(notice: AppText("core.conversationRewoundTheAgentCantGo", "Conversa rebobinada: o agente não volta a um ponto anterior, então o próximo turno leva um resumo do histórico acima.")))
             }
         }
         historyCursor[id] = nil
@@ -561,7 +569,7 @@ public final class SessionsController {
         guard let s = session(id) else { return false }
         let text = s.draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !s.context.isEmpty else { return false }
-        stash.add(StashedDraft(text: s.draft, context: s.context, sessionTitle: s.title))
+        stash.add(StashedDraft(text: s.draft, context: s.context, sessionTitle: s.title, sessionTitleOrigin: s.titleOrigin))
         mutate(id) { s in
             s.draft = ""
             s.context = []
@@ -721,7 +729,7 @@ public final class SessionsController {
             s.draft = text
             return
         }
-        stash.add(StashedDraft(text: text, context: [], sessionTitle: s.title))
+        stash.add(StashedDraft(text: text, context: [], sessionTitle: s.title, sessionTitleOrigin: s.titleOrigin))
         onStashChange?()
     }
 
@@ -863,7 +871,7 @@ public final class SessionsController {
         let ref = s.providerSessionRef
         Task { await runtime.restartSession(sessionID: id, providerSessionRef: ref) }
         mutate(id) {
-            $0.messages.append(Message(role: .system, text: "Sessão do agente reiniciada: o próximo turno carrega skills, plugins e servidores MCP novos."))
+            $0.messages.append(Message(notice: AppText("core.agentSessionRestartedTheNextTurn", "Sessão do agente reiniciada: o próximo turno carrega skills, plugins e servidores MCP novos.")))
         }
         return true
     }
@@ -879,10 +887,10 @@ public final class SessionsController {
         }
         guard let s = session(id) else { return .rejected }
         let caps = runtimeCapabilities((selection ?? s.selection).account)
-        func note(_ text: String) -> DispatchOutcome {
+        func note(_ text: AppText) -> DispatchOutcome {
             mutate(id) {
                 $0.draft = ""
-                $0.messages.append(Message(role: .system, text: text))
+                $0.messages.append(Message(notice: text))
             }
             return .local
         }
@@ -908,39 +916,39 @@ public final class SessionsController {
                 s.refinement = nil
                 s.goal = nil
                 s.pendingQuestions = []
-                s.messages.append(Message(role: .system, text: "Nova sessão", marker: .newProviderSession))
+                s.messages.append(Message(notice: AppText("notice.newProviderSession", "Nova sessão"), marker: .newProviderSession))
             }
             return .local
         case .context:
-            if let usage = s.contextUsage, let text = TokenFormat.context(usage) { return note("Contexto: \(text).") }
-            return note("O agente ainda não informou o uso de contexto nesta sessão.")
+            if let usage = s.contextUsage, let text = TokenFormat.context(usage) { return note(AppText("core.contextText", "Contexto: \(text).", text)) }
+            return note(AppText("core.theAgentHasntReportedContextUsage", "O agente ainda não informou o uso de contexto nesta sessão."))
         case .fork:
             return fork(id, providerFork: caps.fork)
         case .restart:
             mutate(id) { $0.draft = "" }
             return restartAgentSession(id) ? .local : .rejected
         case .compact:
-            guard caps.compact else { return note("Este agente não oferece compactação de contexto.") }
+            guard caps.compact else { return note(AppText("core.thisAgentDoesntOfferContextCompaction", "Este agente não oferece compactação de contexto.")) }
             return turn(.compact)
         case .plan(let plan):
             return runPlan(id, plan, typed: text, context: context, attachments: attachments, selection: selection)
         case .goal(let goal):
             switch goal {
             case .show:
-                if let g = s.goal { return note("Objetivo (\(g.status.label.lowercased())): \(g.objective)") }
-                return note("Nenhum objetivo definido. Use /goal seguido do critério para o agente continuar até cumpri-lo.")
+                if let g = s.goal { return note(AppText("notice.goalStatus", "Objetivo (\(g.status.inlineLabel)): \(g.objective)", g.status.inlineLabel, g.objective)) }
+                return note(AppText("core.noGoalSetUseGoalFollowed", "Nenhum objetivo definido. Use /goal seguido do critério para o agente continuar até cumpri-lo."))
             case .set, .clear, .pause, .resume:
-                guard caps.goal else { return note("Este agente não oferece objetivos (/goal).") }
+                guard caps.goal else { return note(AppText("core.thisAgentDoesntOfferGoalsGoal", "Este agente não oferece objetivos (/goal).")) }
                 // O objetivo faz o agente trabalhar até cumprir.
                 if s.isPlanning, goal != .clear, goal != .pause {
-                    return note(s.isRefining ? "Aprove ou cancele o refinamento antes de usar um objetivo."
-                                             : "Saia do planejamento com /plan off antes de usar um objetivo.")
+                    return note(s.isRefining ? AppText("core.approveOrCancelTheRefinementBefore", "Aprove ou cancele o refinamento antes de usar um objetivo.")
+                                             : AppText("core.leavePlanningWithPlanOffBefore", "Saia do planejamento com /plan off antes de usar um objetivo."))
                 }
                 if goal == .pause || goal == .resume {
                     guard caps.goalPause else {
-                        return note("Este agente não permite pausar ou retomar o objetivo; use /goal clear para removê-lo.")
+                        return note(AppText("core.thisAgentCantPauseOrResume", "Este agente não permite pausar ou retomar o objetivo; use /goal clear para removê-lo."))
                     }
-                    guard s.goal != nil else { return note("Nenhum objetivo definido.") }
+                    guard s.goal != nil else { return note(AppText("core.noGoalSet", "Nenhum objetivo definido.")) }
                 }
                 let outcome = turn(.goal(goal))
                 if outcome == .turn {
@@ -1002,13 +1010,13 @@ public final class SessionsController {
         }
         guard setPlanning(id, turnsOn) else {
             clearDraft()
-            appendSystemMessage(id, "Este agente não oferece o modo de planejamento.")
+            appendSystemMessage(id, AppText("core.thisAgentDoesntOfferPlanningMode", "Este agente não oferece o modo de planejamento."))
             return .local
         }
         guard case .request(let text) = command else {
             clearDraft()
-            appendSystemMessage(id, turnsOn ? "Modo de planejamento ligado: o agente propõe um plano antes de alterar o projeto."
-                                            : "Modo de planejamento desligado.")
+            appendSystemMessage(id, turnsOn ? AppText("core.planningModeOnTheAgentProposes", "Modo de planejamento ligado: o agente propõe um plano antes de alterar o projeto.")
+                                            : AppText("core.planningModeOff", "Modo de planejamento desligado."))
             return .local
         }
         guard startTurn(id, text: text, context: context, attachments: attachments, selection: selection) else {
@@ -1024,7 +1032,7 @@ public final class SessionsController {
         guard let s = session(id) else { return .rejected }
         mutate(id) { $0.draft = "" }
         guard let last = s.messages.lastIndex(where: { $0.role == .agent && $0.state == .completed }) else {
-            mutate(id) { $0.messages.append(Message(role: .system, text: "Ainda não há resposta concluída para copiar.")) }
+            mutate(id) { $0.messages.append(Message(notice: AppText("core.thereIsNoCompletedResponseTo", "Ainda não há resposta concluída para copiar."))) }
             return .local
         }
         return makeFork(id, through: last, providerFork: providerFork) ? .local : .rejected
@@ -1034,6 +1042,7 @@ public final class SessionsController {
         guard let s = session(id), s.messages.indices.contains(last) else { return false }
         var copy = AgentSession(title: "\(s.title) (cópia)", project: s.project, workingDirectory: s.workingDirectory,
                                 selection: s.selection, projectID: s.projectID)
+        copy.setTitle(copy.title, origin: .copy(of: s.title, origin: s.titleOrigin))
         copy.permissionMode = s.permissionMode
         copy.isPlanning = s.isPlanning
         copy.messages = Array(s.messages[...last])
@@ -1057,7 +1066,9 @@ public final class SessionsController {
             copy.pendingHandoff = HandoffPlanner.hasNews(copy, for: copy.selection.account)
         } else {
             copy.pendingHandoff = true
-            copy.messages.append(Message(role: .system, text: "O agente \(providerFork ? "não bifurca a sessão a partir deste ponto" : "não bifurca a sessão") e começa sem o histórico do provedor; o próximo turno leva um resumo do histórico copiado."))
+            copy.messages.append(Message(notice: providerFork
+                ? AppText("notice.forkWithoutPoint", "O agente não bifurca a sessão a partir deste ponto e começa sem o histórico do provedor; o próximo turno leva um resumo do histórico copiado.")
+                : AppText("notice.forkWithoutHistory", "O agente não bifurca a sessão e começa sem o histórico do provedor; o próximo turno leva um resumo do histórico copiado.")))
         }
         sessions.insert(copy, at: 0)
         syncList(refreshing: [])
@@ -1154,7 +1165,7 @@ public final class SessionsController {
             } catch {
                 self?.mutate(id) { s in
                     s.messages.removeAll { $0.id == userMessage.id }
-                    s.messages.append(Message(role: .system, text: "Não foi possível orientar o turno em andamento; a mensagem ficou na fila."))
+                    s.messages.append(Message(notice: AppText("core.couldntSteerTheCurrentTurnThe", "Não foi possível orientar o turno em andamento; a mensagem ficou na fila.")))
                 }
                 self?.enqueue(id, queued, atFront: true)
             }
@@ -1174,8 +1185,8 @@ public final class SessionsController {
         guard let runtime = runtime(for: selection.account) else {
             mutate(id) {
                 $0.lastError = NormalizedError(code: "agent-unavailable",
-                                               message: "O agente selecionado não está conectado.",
-                                               recovery: "Conecte o agente em Configurações ou escolha outro no seletor.")
+                                               message: AppText("core.theSelectedAgentIsntConnected", "O agente selecionado não está conectado."),
+                                               recovery: AppText("core.connectTheAgentInSettingsOr", "Conecte o agente em Configurações ou escolha outro no seletor."))
             }
             return false
         }
@@ -1188,9 +1199,9 @@ public final class SessionsController {
         // Sem o recurso, o agente executaria o pedido: o turno não sai.
         if s.isPlanning, command == nil, !runtime.runtimeCapabilities.planMode {
             mutate(id) {
-                $0.lastError = NormalizedError(code: "plan-unsupported", message: "Este agente não oferece o modo de planejamento.",
-                                               recovery: s.isRefining ? "Escolha outro agente ou cancele o refinamento."
-                                                   : "Use /plan off para sair do planejamento ou escolha outro agente.")
+                $0.lastError = NormalizedError(code: "plan-unsupported", message: AppText("core.thisAgentDoesntOfferPlanningMode", "Este agente não oferece o modo de planejamento."),
+                                               recovery: s.isRefining ? AppText("core.chooseAnotherAgentOrCancelThe", "Escolha outro agente ou cancele o refinamento.")
+                                                   : AppText("core.usePlanOffToLeavePlanning", "Use /plan off para sair do planejamento ou escolha outro agente."))
             }
             return false
         }
@@ -1225,7 +1236,7 @@ public final class SessionsController {
         s.promptSuggestion = nil
         historyCursor[id] = nil
         if fellBack {
-            s.messages.append(Message(role: .system, text: "Este agente não oferece o modo \(s.permissionMode.label); este turno usa \(mode.label)."))
+            s.messages.append(Message(notice: AppText("core.thisAgentDoesntOfferLabelMode", "Este agente não oferece o modo \(s.permissionMode.label); este turno usa \(mode.label).", s.permissionMode.label, mode.label)))
         }
         let startedAt = Date()
         userMessage.turnTiming = TurnTiming(startedAt: startedAt)
@@ -1233,8 +1244,8 @@ public final class SessionsController {
         s.status = .running
         s.runStartedAt = startedAt
         s.lastError = nil
-        if s.messages.filter({ $0.role == .user }).count == 1, s.title == "Nova sessão" {
-            s.title = AgentSession.suggestedTitle(for: text)
+        if s.messages.filter({ $0.role == .user }).count == 1, s.hasDefaultTitle {
+            s.suggestTitle(for: text)
         }
         replace(s)
 
@@ -1357,7 +1368,7 @@ public final class SessionsController {
         } catch {
             guard !refused else { return .refused }
             guard let self = controller() else { return .released }
-            self.apply(.failed(NormalizedError(code: "runtime", message: String(describing: error))), session: id,
+            self.apply(.failed(NormalizedError(code: "runtime", message: .diagnostic(String(describing: error)))), session: id,
                        userMessageID: userMessageID, selection: selection, accepted: &accepted)
         }
         return refused ? .refused : .ended
@@ -1932,9 +1943,9 @@ public final class SessionsController {
                 s.messages[i].providerCheckpoint = point
             }
         case .providerNotice(let notice):
-            let prefix = notice.level == .warning ? "Aviso do agente: " : ""
-            if s.messages.last?.text != prefix + notice.text {
-                s.messages.append(Message(role: .system, text: prefix + notice.text, runID: s.activeRunID))
+            let text = notice.level == .warning ? AppText("notice.agentWarning", "Aviso do agente: \(notice.text)", notice.text) : notice.text
+            if s.messages.last?.text != text.source {
+                s.messages.append(Message(notice: text, runID: s.activeRunID))
             }
         case .completed:
             // Terminar o turno confirma que a mensagem chegou, mesmo num agente que não informa a entrega.
@@ -1967,7 +1978,7 @@ public final class SessionsController {
             s.status = .failed
             s.lastError = error
             stopRefining(.failed, error)
-            notices.append(SessionNotice(sessionID: id, kind: .failed, title: "Falhou: \(s.title)", body: error.message))
+            notices.append(SessionNotice(sessionID: id, kind: .failed, title: AppText("core.failedTitle", "Falhou: \(s.title)", s.titleText), body: error.shownMessage))
             s.activeRunID = nil
             s.runStartedAt = nil
             s.pendingApprovals = []
@@ -1988,7 +1999,7 @@ public final class SessionsController {
             s.runStartedAt = nil
             s.pendingApprovals = []
             s.pendingQuestions = []
-            s.messages.append(Message(role: .system, text: "Execução interrompida."))
+            s.messages.append(Message(notice: AppText("core.runInterrupted", "Execução interrompida.")))
         }
         s.updatedAt = Date()
         replace(s)
@@ -2076,8 +2087,8 @@ public final class SessionsController {
     /// O trabalho terminou, sem nada em segundo plano: avisa o usuário e a sessão que delegou.
     private func conclude(_ id: SessionID) {
         guard let s = session(id) else { return }
-        let last = s.messages.last { $0.role == .agent }?.text ?? "O agente terminou o turno."
-        onNotice?(SessionNotice(sessionID: id, kind: .completed, title: "\(s.awaitsPlanDecision ? "Plano pronto" : "Concluída"): \(s.title)", body: String(last.prefix(200))))
+        let last = s.messages.last { $0.role == .agent }.map { AppText.verbatim(String($0.text.prefix(200))) } ?? AppText("core.theAgentFinishedTheTurn", "O agente terminou o turno.")
+        onNotice?(SessionNotice(sessionID: id, kind: .completed, title: s.awaitsPlanDecision ? AppText("notice.planReady", "Plano pronto: \(s.title)", s.titleText) : AppText("notice.completed", "Concluída: \(s.title)", s.titleText), body: last))
         reportDelegationResult(id)
     }
 

@@ -8,28 +8,28 @@ struct GitFileHistoryView: View {
     let root: String
     let path: String
     @State private var revisions: [GitRevision] = []
-    @State private var failure: String?
+    @State private var failure: AppText?
     @State private var isLoading = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    SectionTitle(text: "Histórico do arquivo")
+                    SectionTitle(text: UIText(.gitFileHistory))
                     Text(path).font(.system(size: 11, design: .monospaced)).foregroundStyle(Palette.textSecondary)
                         .lineLimit(1).truncationMode(.middle).help(path)
                 }
                 Spacer()
-                IconButton(symbol: "xmark", label: "Fechar", size: Size.scmRowHeight, iconSize: 14) { dismiss() }
+                IconButton(symbol: "xmark", label: UIText(.commonClose), size: Size.scmRowHeight, iconSize: 14) { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
             .padding(Size.space4)
             Divider().overlay(Palette.separator)
-            if let failure { InlineNotice(tone: .error, title: failure).padding(Size.space3) }
+            if let failure { InlineNotice(tone: .error, title: UIText(failure)).padding(Size.space3) }
             ScrollView {
                 LazyVStack(spacing: 2) {
                     if isLoading { ProgressView().controlSize(.small).padding(Size.space4) }
-                    else if revisions.isEmpty, failure == nil { EmptyState(message: "Nenhum commit mudou este arquivo.").padding(Size.space3) }
+                    else if revisions.isEmpty, failure == nil { EmptyState(message: UIText(.gitNoFileCommits)).padding(Size.space3) }
                     ForEach(revisions, content: row)
                 }
                 .padding(Size.space2)
@@ -39,7 +39,7 @@ struct GitFileHistoryView: View {
         .background(Palette.surface)
         .task {
             do { revisions = try await model.git.revisions(of: path, at: root) }
-            catch { if !Task.isCancelled { failure = error.localizedDescription } }
+            catch { if !Task.isCancelled { failure = WorkspaceErrorText.describe(error) } }
             isLoading = false
         }
     }
@@ -62,12 +62,12 @@ struct GitFileHistoryView: View {
         .buttonStyle(PressFeedbackStyle())
         .focusRing()
         .accessibilityLabel(revision.commit.subject)
-        .accessibilityHint("Abre o commit numa aba")
+        .accessibilityHint(UIText(.gitOpensCommitTab))
     }
 
-    private func detail(_ revision: GitRevision) -> String {
-        let base = "\(revision.author) · \(GitDates.relative(revision.date))"
-        return revision.file?.previousPath.map { "\(base) · antes \($0)" } ?? base
+    private func detail(_ revision: GitRevision) -> UIText {
+        .joined([.verbatim(revision.author), GitDates.relative(revision.date),
+                 revision.file?.previousPath.map { UIText(.gitRenamedFrom(path: $0)) }])
     }
 
     private func open(_ revision: GitRevision) {

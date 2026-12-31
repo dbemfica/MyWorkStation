@@ -4,17 +4,17 @@ import SwiftUI
 
 /// Textos do refinamento para a tela e para o leitor de tela.
 enum RefinementText {
-    static func title(_ phase: RequirementRefinement.Phase, replyIsQuestion: Bool) -> String {
+    static func title(_ phase: RequirementRefinement.Phase, replyIsQuestion: Bool) -> UIText {
         switch phase {
-        case .loading: "Lendo o card"
-        case .refining: "Refinando requisitos"
-        case .awaitingReply: replyIsQuestion ? "Aguardando sua resposta" : "O turno terminou sem a especificação"
-        case .reviewing: "Especificação para revisar"
-        case .implementing: "Implementando a especificação"
-        case .finished: "Refinamento concluído"
-        case .failed: "O refinamento falhou"
-        case .interrupted: "Refinamento interrompido"
-        case .cancelled: "Refinamento cancelado"
+        case .loading: UIText(.refinementLoading)
+        case .refining: UIText(.refinementRefining)
+        case .awaitingReply: replyIsQuestion ? UIText(.refinementAwaitingReply) : UIText(.refinementNoSpecification)
+        case .reviewing: UIText(.refinementReviewing)
+        case .implementing: UIText(.refinementImplementing)
+        case .finished: UIText(.refinementFinished)
+        case .failed: UIText(.refinementFailed)
+        case .interrupted: UIText(.refinementInterrupted)
+        case .cancelled: UIText(.refinementCancelled)
         }
     }
 
@@ -29,7 +29,7 @@ enum RefinementText {
         }
     }
 
-    static func describe(_ error: NormalizedError) -> String { [error.message, error.recovery].compactMap { $0 }.joined(separator: " ") }
+    static func describe(_ error: NormalizedError) -> UIText { UIText(error.shownText) }
 }
 
 /// Refinamento em curso, no fim da conversa. Substitui o cartão do plano nessa sessão.
@@ -69,47 +69,47 @@ struct RefinementCardView: View {
         switch refinement.phase {
         case .loading:
             if refinement.limits.commentsUnavailable {
-                text("O card foi lido, mas os comentários não. Sem eles, a especificação registra essa limitação.")
+                text(UIText(.refinementCommentsUnavailable))
                 actions {
-                    primary("Continuar sem os comentários") { model.sessions.continueWithoutComments(id) }
-                    secondary("Tentar novamente") { model.sessions.resumeRefinement(id) }
-                    cancelButton("Cancelar")
+                    primary(UIText(.refinementContinueWithoutComments)) { model.sessions.continueWithoutComments(id) }
+                    secondary(UIText(.conversationTryAgain)) { model.sessions.resumeRefinement(id) }
+                    cancelButton(UIText(.commonCancel))
                 }
             } else {
                 HStack(spacing: Size.space2) {
                     ProgressView().controlSize(.small)
-                    text("O seu texto continua no compositor até o agente aceitar.")
+                    text(UIText(.refinementDraftKept))
                 }
-                actions { cancelButton("Cancelar") }
+                actions { cancelButton(UIText(.commonCancel)) }
             }
         case .refining:
-            text("O agente analisa o projeto sem alterá-lo. Comandos que você aprovar ainda podem mudar arquivos.")
-            actions { cancelButton("Cancelar refinamento") }
+            text(UIText(.refinementRefiningExplanation))
+            actions { cancelButton(UIText(.refinementCancel)) }
         case .awaitingReply:
-            text(refinement.replyIsQuestion ? "Responda no compositor para continuar o refinamento."
-                 : "Escreva no compositor para continuar ou peça a especificação.")
+            text(refinement.replyIsQuestion ? UIText(.refinementReplyInComposer)
+                 : UIText(.refinementWriteOrRequest))
             actions {
                 if !refinement.replyIsQuestion {
-                    primary("Pedir a especificação") { model.sessions.requestSpecification(id) }
+                    primary(UIText(.refinementRequestSpecification)) { model.sessions.requestSpecification(id) }
                         .disabled(projection.isRunning)
                 }
-                secondary("Ver refinamento") { model.showRefinement(id) }
-                cancelButton("Cancelar refinamento")
+                secondary(UIText(.refinementView)) { model.showRefinement(id) }
+                cancelButton(UIText(.refinementCancel))
             }
         case .reviewing:
             if let revision = refinement.latestRevision { RefinementReview(projection: projection, refinement: refinement, revision: revision) }
         case .failed, .interrupted:
             if let error = refinement.error { text(RefinementText.describe(error)) }
             actions {
-                primary(refinement.phase == .failed ? "Tentar novamente" : "Retomar") { model.sessions.resumeRefinement(id) }
+                primary(refinement.phase == .failed ? UIText(.conversationTryAgain) : UIText(.refinementResume)) { model.sessions.resumeRefinement(id) }
                     .disabled(projection.isRunning)
-                cancelButton(refinement.hasStarted ? "Cancelar refinamento" : "Cancelar")
+                cancelButton(refinement.hasStarted ? UIText(.refinementCancel) : UIText(.commonCancel))
             }
         case .implementing, .finished, .cancelled: EmptyView()
         }
     }
 
-    private func text(_ text: String) -> some View {
+    private func text(_ text: UIText) -> some View {
         Text(text).type(Typo.body).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
     }
 
@@ -117,16 +117,16 @@ struct RefinementCardView: View {
         FlowLayout(spacing: Size.space2) { buttons() }
     }
 
-    private func primary(_ title: String, _ action: @escaping () -> Void) -> some View {
+    private func primary(_ title: UIText, _ action: @escaping @MainActor () -> Void) -> some View {
         Button(title, action: action).buttonStyle(WSButtonStyle(variant: .primary))
     }
 
-    private func secondary(_ title: String, _ action: @escaping () -> Void) -> some View {
+    private func secondary(_ title: UIText, _ action: @escaping @MainActor () -> Void) -> some View {
         Button(title, action: action).buttonStyle(WSButtonStyle(variant: .secondary))
     }
 
     /// Antes do primeiro turno não há o que perder; depois, a tela confirma.
-    private func cancelButton(_ title: String) -> some View {
+    private func cancelButton(_ title: UIText) -> some View {
         secondary(title) {
             if projection.refinement?.hasStarted == true { model.refinementToCancel = id } else { model.sessions.cancelRefinement(id) }
         }
@@ -144,9 +144,9 @@ struct RefinementCardLink: View {
         HStack(spacing: Size.space2) {
             Text("\(card.originName) · \(card.label) \(card.title)").type(Typo.caption).foregroundStyle(Palette.textSecondary).lineLimit(2)
             if isWeb, let link = card.link {
-                Button("Abrir card", systemImage: "arrow.up.right.square") { openURL(link) }
+                Button(UIText(.refinementOpenCard), systemImage: "arrow.up.right.square") { openURL(link) }
                     .buttonStyle(WSButtonStyle(variant: .link))
-                    .help("Abrir no \(card.originName)")
+                    .help(UIText(.refinementOpenIn(originName: card.originName)))
             }
         }
     }
@@ -167,7 +167,7 @@ private struct RefinementReview: View {
         let permission = modes.contains(session.permissionMode) ? session.permissionMode : .supervised
         let check = model.sessions.refinementChecks[id]
         VStack(alignment: .leading, spacing: Size.space3) {
-            Label(revision.isValid ? "Revisão \(revision.number) · completa e sem pendências" : "Revisão \(revision.number) · incompleta",
+            Label(revision.isValid ? UIText(.refinementRevisionComplete(number: "\(revision.number)")) : UIText(.refinementRevisionIncomplete(number: "\(revision.number)")),
                   systemImage: revision.isValid ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                 .type(Typo.body).foregroundStyle(revision.isValid ? Palette.success : Palette.warning)
             if !revision.isValid { notes(revision.issues.map(\.message)) }
@@ -176,38 +176,38 @@ private struct RefinementReview: View {
                 Text(issue).type(Typo.body).foregroundStyle(Palette.warning).fixedSize(horizontal: false, vertical: true)
             }
             if let check { RefinementCheckView(sessionID: id, check: check, snapshot: refinement.snapshot) }
-            Text("Implementar usa \(model.agentLabel(session.selection.account)) · \(session.selection.modelID), em \(((session.workingDirectory ?? "") as NSString).lastPathComponent), com a permissão \(permission.label).")
+            Text(UIText { [agentLabel = model.agentLabel(session.selection.account), modelID = session.selection.modelID, lastPathComponent = ((session.workingDirectory ?? "") as NSString).lastPathComponent, label = permission.label] text in .refinementImplementWith(agentLabel: text(agentLabel), modelID: modelID, lastPathComponent: lastPathComponent, label: text(label)) })
                 .type(Typo.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             FlowLayout(spacing: Size.space2) {
                 if revision.isValid {
-                    Button(check == .reading ? "Conferindo o card…" : "Aprovar e implementar") { model.sessions.approveRefinement(id) }
+                    Button(check == .reading ? UIText(.refinementCheckingCard) : UIText(.refinementApproveAndImplement)) { model.sessions.approveRefinement(id) }
                         .buttonStyle(WSButtonStyle(variant: .primary))
                         .disabled(!model.sessions.canApproveRefinement(id))
-                        .help("Relê o card e, se nada mudou, sai do planejamento e implementa")
+                        .help(UIText(.refinementApproveHint))
                 } else {
-                    Button("Pedir correção") { model.sessions.requestSpecification(id) }
+                    Button(UIText(.refinementRequestFix)) { model.sessions.requestSpecification(id) }
                         .buttonStyle(WSButtonStyle(variant: .primary)).disabled(projection.isRunning)
                 }
-                button("Continuar refinando") { model.continueRefining(id) }
-                    .help("Escreva no compositor o que mudar na especificação")
+                button(UIText(.refinementKeepRefining)) { model.continueRefining(id) }
+                    .help(UIText(.refinementKeepRefiningHint))
                 if model.canPublishRefinement(id) {
-                    button("Atualizar card original") { Task { await model.openRefinementPublishing(id) } }
-                        .help("Mostra a prévia do que será gravado na descrição do card")
+                    button(UIText(.refinementUpdateCard)) { Task { await model.openRefinementPublishing(id) } }
+                        .help(UIText(.refinementUpdateCardHint))
                 }
-                button("Ver refinamento") { model.showRefinement(id) }
-                button("Copiar especificação") { model.copySpecification(revision, in: id) }
-                button("Cancelar refinamento") { model.refinementToCancel = id }
+                button(UIText(.refinementView)) { model.showRefinement(id) }
+                button(UIText(.refinementCopySpecification)) { model.copySpecification(revision, in: id) }
+                button(UIText(.refinementCancel)) { model.refinementToCancel = id }
             }
         }
     }
 
-    private func button(_ title: String, _ action: @escaping () -> Void) -> some View {
+    private func button(_ title: UIText, _ action: @escaping @MainActor () -> Void) -> some View {
         Button(title, action: action).buttonStyle(WSButtonStyle(variant: .secondary))
     }
 
-    private func notes(_ notes: [String]) -> some View {
+    private func notes(_ notes: [AppText]) -> some View {
         VStack(alignment: .leading, spacing: Size.space1) {
-            ForEach(Array(notes.enumerated()), id: \.offset) { Text("• \($1)").type(Typo.body).foregroundStyle(Palette.text) }
+            ForEach(Array(notes.enumerated()), id: \.offset) { Text(UIText.joined([.verbatim("•"), UIText($1)], separator: " ")).type(Typo.body).foregroundStyle(Palette.text) }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -222,14 +222,15 @@ struct RefinementChanges: View {
         switch changes {
         case .files(let files) where !files.isEmpty:
             VStack(alignment: .leading, spacing: Size.space1) {
-                Label("O projeto mudou durante o refinamento, talvez por você. Nada foi revertido.", systemImage: "exclamationmark.triangle")
+                Label(UIText(.refinementProjectChanged), systemImage: "exclamationmark.triangle")
                     .type(Typo.body).foregroundStyle(Palette.warning)
-                Text(files.prefix(Self.limit).joined(separator: "\n") + (files.count > Self.limit ? "\ne mais \(files.count - Self.limit)" : ""))
+                Text(UIText.joined(files.prefix(Self.limit).map(UIText.verbatim)
+                    + [files.count > Self.limit ? UIText(.refinementMoreFiles(count: "\(files.count - Self.limit)")) : nil], separator: "\n"))
                     .type(Typo.caption).foregroundStyle(Palette.textSecondary).textSelection(.enabled)
             }
             .fixedSize(horizontal: false, vertical: true)
         case .unknown:
-            Text("Sem um repositório Git, não dá para conferir se algum arquivo mudou durante o refinamento.")
+            Text(UIText(.refinementNoRepository))
                 .type(Typo.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
         case .files, nil: EmptyView()
         }
@@ -248,38 +249,40 @@ private struct RefinementCheckView: View {
         case .reading: EmptyView()
         case .changed(let card, let fields):
             VStack(alignment: .leading, spacing: Size.space2) {
-                message("O card mudou desde a leitura: \(fields.map { $0.label.lowercased() }.joined(separator: ", ")).")
+                message(UIText { [fields] text in
+                    .refinementCardChanged(fields: fields.map { text($0.label).lowercased(with: text.locale) }.joined(separator: ", "))
+                })
                 if let snapshot {
                     let current = RefinementCardSnapshot(card)
                     ForEach(fields, id: \.self) { field in
-                        TextDiffView(title: field.label, old: snapshot.value(of: field), new: current.value(of: field))
+                        TextDiffView(title: UIText(field.label), old: snapshot.value(of: field), new: current.value(of: field))
                     }
                 }
                 reload
             }
         case .newComments:
             VStack(alignment: .leading, spacing: Size.space2) {
-                message("Há comentários novos no card.")
+                message(UIText(.refinementNewComments))
                 HStack(spacing: Size.space2) {
                     reload
-                    Button("Implementar assim mesmo") { model.sessions.approveIgnoringComments(sessionID) }
+                    Button(UIText(.refinementImplementAnyway)) { model.sessions.approveIgnoringComments(sessionID) }
                         .buttonStyle(WSButtonStyle(variant: .secondary))
                 }
             }
         case .failed(let error):
             VStack(alignment: .leading, spacing: Size.space2) {
-                message("Não foi possível conferir o card. \(RefinementText.describe(error))")
-                Button("Tentar novamente") { model.sessions.approveRefinement(sessionID) }
+                message(UIText { [describe = RefinementText.describe(error)] text in .refinementCheckFailed(describe: text(describe)) })
+                Button(UIText(.conversationTryAgain)) { model.sessions.approveRefinement(sessionID) }
                     .buttonStyle(WSButtonStyle(variant: .secondary))
             }
         }
     }
 
     private var reload: some View {
-        Button("Recarregar e revisar") { _ = model.sessions.reloadRefinement(sessionID) }.buttonStyle(WSButtonStyle(variant: .secondary))
+        Button(UIText(.refinementReloadAndReview)) { _ = model.sessions.reloadRefinement(sessionID) }.buttonStyle(WSButtonStyle(variant: .secondary))
     }
 
-    private func message(_ text: String) -> some View {
+    private func message(_ text: UIText) -> some View {
         Text(text).type(Typo.body).foregroundStyle(Palette.warning).fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -288,7 +291,7 @@ private struct RefinementCheckView: View {
 struct TextDiffView: View {
     private struct Pair: Equatable { let old: String; let new: String }
 
-    let title: String
+    let title: UIText
     let old: String
     let new: String
     @State private var lines: [TextDiff.Line] = []
@@ -310,7 +313,7 @@ struct TextDiffView: View {
             if !Task.isCancelled { lines = result }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Diferença em \(title)")
+        .accessibilityLabel(UIText { [title = title] text in .refinementDifferenceIn(title: text(title)) })
     }
 
     @concurrent private nonisolated static func compare(_ old: String, _ new: String) async -> [TextDiff.Line] {
@@ -318,18 +321,30 @@ struct TextDiffView: View {
     }
 
     private func row(_ line: TextDiff.Line) -> some View {
-        let (sign, background, spoken): (String, Color, String) = switch line.kind {
-        case .added: ("+ ", Palette.success.opacity(0.12), "Entrou: ")
-        case .removed: ("− ", Palette.error.opacity(0.12), "Saiu: ")
-        case .same: ("  ", .clear, "")
-        case .hidden: ("⋯ ", .clear, "")
+        let (sign, background): (String, Color) = switch line.kind {
+        case .added: ("+ ", Palette.success.opacity(0.12))
+        case .removed: ("− ", Palette.error.opacity(0.12))
+        case .same: ("  ", .clear)
+        case .hidden: ("⋯ ", .clear)
         }
-        return Text(sign + line.text)
+        return Text(UIText.joined([.verbatim(sign), shown(line)], separator: ""))
             .type(Typo.codeBlock, monospaced: true)
             .foregroundStyle(line.kind == .hidden || line.kind == .same ? Palette.textSecondary : Palette.text)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Size.space2)
             .background(background)
-            .accessibilityLabel(spoken + line.text)
+            .accessibilityLabel(spoken(line))
+    }
+
+    private func shown(_ line: TextDiff.Line) -> UIText {
+        line.hiddenCount.map { UIText(.refinementSameLines(count: $0)) } ?? .verbatim(line.text)
+    }
+
+    private func spoken(_ line: TextDiff.Line) -> UIText {
+        switch line.kind {
+        case .added: UIText(.refinementLineAdded(line: line.text))
+        case .removed: UIText(.refinementLineRemoved(line: line.text))
+        case .same, .hidden: shown(line)
+        }
     }
 }

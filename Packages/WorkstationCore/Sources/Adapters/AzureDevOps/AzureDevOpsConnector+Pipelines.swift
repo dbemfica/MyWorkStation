@@ -45,7 +45,7 @@ extension AzureDevOpsConnector {
     }
 
     private func queue(definition: String, ref: String, scope: String) async throws {
-        guard let id = Int(definition) else { throw WorkError.notPermitted("Não foi possível identificar o pipeline.") }
+        guard let id = Int(definition) else { throw WorkError.notPermitted(AppText("adapters.couldntIdentifyThePipeline", "Não foi possível identificar o pipeline.")) }
         var body: [String: JSONValue] = ["definition": ["id": .number(Double(id))]]
         // Sem ref, o Azure usa a branch padrão do pipeline.
         if !ref.isEmpty { body["sourceBranch"] = .string(Self.fullRef(ref)) }
@@ -63,7 +63,7 @@ extension AzureDevOpsConnector {
     /// O Azure Pipelines repete com uma nova execução da mesma definição e branch.
     public func rerun(_ run: PipelineRun) async throws {
         guard let definition = run.pipelineID, let branch = run.branch else {
-            throw WorkError.notPermitted("Não foi possível identificar o pipeline desta execução.")
+            throw WorkError.notPermitted(AppText("adapters.couldntIdentifyThisRunsPipeline", "Não foi possível identificar o pipeline desta execução."))
         }
         try await queue(definition: definition, ref: branch, scope: run.scope)
     }
