@@ -69,6 +69,7 @@ struct RootView: View {
         }
         .environment(\.fontPreferences, model.preferences.font)
         .environment(\.entranceMemory, entrances)
+        .modifier(WindowActivityScope())
     }
 
     /// A área do GitHub tem painel próprio, no mesmo lugar e com a mesma largura.

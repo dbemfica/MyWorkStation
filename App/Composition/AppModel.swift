@@ -17,6 +17,8 @@ struct LaunchOptions {
     var simulatedAzure = false
     /// Agentes sintéticos dos testes, além do simulado.
     var agents: [any WorkstationConnector] = []
+    /// Estado fixo das janelas. Nos testes de interface elas ficam fora da tela, mas valem como em foco.
+    var windowActivity: WindowActivity?
 
     static func current() -> LaunchOptions {
         let args = ProcessInfo.processInfo.arguments
@@ -72,6 +74,8 @@ final class AppModel {
     /// Painel direito por sessão, terminais e capturas (Fase 6).
     let panels = SidePanelController()
     let terminals: TerminalsController
+    /// Quanto cada janela está à vista; decide o ritmo da interface.
+    @ObservationIgnored let windows: WindowActivityMonitor
     /// Comandos digitados com `!` no compositor.
     let shellCommands: ShellCommandsController
     /// Arquivos do menu `@`.
@@ -155,6 +159,7 @@ final class AppModel {
         let composition = AppComposition(preferences: prefs, uiTesting: options.uiTesting, git: options.git, simulatedAzure: options.simulatedAzure,
                                          agents: options.agents)
         self.composition = composition
+        self.windows = WindowActivityMonitor(fixed: options.windowActivity ?? (options.uiTesting ? .focused : nil))
         self.updates = AppUpdateController(port: composition.updater)
         self.gitHub = Self.makeGitHub(composition: composition, repository: prefs.gitHubRepository)
         let connectors = ConnectorsController(registry: composition.registry,
@@ -230,6 +235,12 @@ final class AppModel {
         sessions.stash = restored?.draftStash ?? DraftStash()
         sessions.onChange = { [weak self] in self?.scheduleSave() }
         sessions.onStreamInput = { [weak self] in self?.scheduleSave() }
+        windows.onChange = { [weak self] activity, threads in
+            guard let self else { return }
+            self.sessions.setActivity(activity, threads: threads)
+            self.shellCommands.setActivity(activity)
+            self.terminals.setActivity(activity)
+        }
         for connector in composition.registry.connectors {
             if let runtime = connector.port((any AgentRuntimePort).self) { sessions.observe(runtime) }
         }

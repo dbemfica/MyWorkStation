@@ -38,7 +38,7 @@ public final class ShellCommandsController {
     private let home: String
     private let outputInterval: Duration
     private let scheduler: any PaceScheduler
-    private var activity = WindowActivity.focused
+    public private(set) var activity = WindowActivity.focused
     private var entries: [String: Entry] = [:]
 
     /// - Parameter outputInterval: vale com uma janela em foco; nos outros estados, vale `RefreshPace`.

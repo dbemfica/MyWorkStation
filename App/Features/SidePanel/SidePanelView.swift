@@ -315,5 +315,6 @@ struct SessionWindowView: View {
             .foregroundStyle(Palette.text)
             .environment(\.fontPreferences, model.preferences.font)
             .navigationTitle(model.sessions.info(sessionID)?.title ?? "Sessão")
+            .modifier(WindowActivityScope())
     }
 }

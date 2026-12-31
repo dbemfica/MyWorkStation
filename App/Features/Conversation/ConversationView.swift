@@ -316,6 +316,7 @@ struct ThreadView: View {
             }
         }
         .onAppear { position.scrollTo(edge: .bottom) }
+        .modifier(ThreadPresence(session: projection.id))
         .overlay(alignment: .bottom) {
             ZStack {
                 if hasUnseen {

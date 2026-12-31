@@ -227,7 +227,7 @@ public final class TerminalsController {
     @ObservationIgnored private let shell: String
     @ObservationIgnored private let outputInterval: Duration
     @ObservationIgnored private let scheduler: any PaceScheduler
-    @ObservationIgnored private var activity = WindowActivity.focused
+    @ObservationIgnored public private(set) var activity = WindowActivity.focused
 
     /// - Parameter outputInterval: vale com uma janela em foco; nos outros estados, vale `RefreshPace`.
     public init(port: any TerminalPort, shell: String, outputInterval: Duration = .milliseconds(50),
