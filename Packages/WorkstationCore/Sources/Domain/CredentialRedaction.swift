@@ -6,6 +6,10 @@ public enum CredentialRedaction {
         var t = text
         let key = #"(?:api[_-]?key|token|secret|password|passwd|pat|private[_-]?key|secret[_-]?access[_-]?key|database[_-]?ur[li]|connection[_-]?string)"#
         let patterns = [
+            // Chave privada inteira, ou até o fim do texto quando ele foi cortado antes do rodapé.
+            #"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|\z)"#,
+            // Senha numa URL (`esquema://usuário:senha@servidor`).
+            #"([A-Za-z][A-Za-z0-9+.\-]*://[^\s/:@]*:)[^\s/@]+(?=@)"#,
             #"(?i)(bearer\s+)[A-Za-z0-9\-\._~\+\/]+=*"#,
             #"(?i)(authorization:\s*basic\s+)[A-Za-z0-9\+\/]+=*"#,
             // Consome a string JSON inteira, inclusive espaços e aspas escapadas.

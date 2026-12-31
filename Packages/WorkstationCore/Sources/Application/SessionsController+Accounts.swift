@@ -1,37 +1,36 @@
 import Foundation
 import Domain
 
-/// Conta de cada conversa: quando é fixa, qual vale para um agente e o que a impede de enviar.
+/// Conta de cada conversa: qual vale para um agente e o que a impede de enviar.
 extension SessionsController {
-    /// Conta em que a conversa já trabalhou com o agente; `nil` enquanto a troca é livre.
-    private func fixedAccount(for provider: ConnectorID, in s: AgentSession) -> AccountID? {
+    /// Conta com que a conversa já trabalhou neste agente: a do último envio.
+    private func lastAccount(of provider: ConnectorID, in s: AgentSession) -> AccountID? {
         if let used = s.messages.last(where: { $0.selection?.providerID == provider })?.selection { return used.account.accountID }
+        // Estado antigo, sem a seleção em cada mensagem.
         guard s.selection.providerID == provider, !s.pendingHandoff,
               s.messages.contains(where: { $0.role != .system && $0.selection == nil }) else { return nil }
         return s.selection.account.accountID
     }
 
-    /// A conversa pode usar esta conta. Mover uma conversa com turnos para outra conta do mesmo agente não é oferecido.
-    public func canSelect(_ id: SessionID, _ ref: AgentAccountRef) -> Bool {
-        guard let s = session(id) else { return false }
-        return fixedAccount(for: ref.providerID, in: s).map { $0 == ref.accountID } ?? true
+    /// Conta do agente nesta conversa: a selecionada, que só o usuário muda, ou a última usada.
+    private func account(of provider: ConnectorID, in s: AgentSession) -> AccountID? {
+        s.selection.providerID == provider ? s.selection.account.accountID : lastAccount(of: provider, in: s)
+    }
+
+    /// Escolher esta conta leva a conversa, com o histórico, para uma conta diferente da que o agente usou por último nela.
+    public func movesAccount(_ id: SessionID, to ref: AgentAccountRef) -> Bool {
+        guard let last = session(id).flatMap({ lastAccount(of: ref.providerID, in: $0) }) else { return false }
+        return last != ref.accountID
     }
 
     /// Inclui agentes já usados mesmo quando a conta vinculada está desconectada.
     public func parallelAccount(_ provider: ConnectorID, in id: SessionID) -> AgentAccountRef? {
-        guard let session = session(id) else { return nil }
-        if let fixed = fixedAccount(for: provider, in: session) { return AgentAccountRef(provider, fixed) }
-        if session.selection.providerID == provider { return session.selection.account }
-        return nil
+        session(id).flatMap { account(of: provider, in: $0) }.map { AgentAccountRef(provider, $0) }
     }
 
     /// Conta que entra ao escolher o agente no seletor: a da conversa, se ela já o usa, ou a padrão dele.
     public func preferredAccount(for provider: ConnectorID, in id: SessionID?) -> AccountID {
-        if let s = id.flatMap(session) {
-            if let fixed = fixedAccount(for: provider, in: s) { return fixed }
-            if s.selection.providerID == provider { return s.selection.account.accountID }
-        }
-        return accounts?.defaultAccount(of: provider) ?? .main
+        id.flatMap(session).flatMap { account(of: provider, in: $0) } ?? accounts?.defaultAccount(of: provider) ?? .main
     }
 
     /// Por que a conta da conversa não recebe turnos; `nil` quando recebe.

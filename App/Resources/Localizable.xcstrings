@@ -10203,23 +10203,6 @@
         }
       }
     },
-    "composer.conversationUsesAccount" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This conversation already uses the “%1$(name)@” account and stays in it."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esta conversa já usa a conta “%1$(name)@” e continua nela."
-          }
-        }
-      }
-    },
     "composer.couldntStartTheRefinementRightNow" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11908,6 +11891,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$(suggestion)@   (Tab para usar)"
+          }
+        }
+      }
+    },
+    "composer.switchingAccountPassesTheHistory" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choosing a model continues this conversation in the “%1$(name)@” account, which receives the history."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolher um modelo continua esta conversa na conta “%1$(name)@”, que recebe o histórico."
           }
         }
       }
@@ -28797,6 +28797,91 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "pausado"
+          }
+        }
+      }
+    },
+    "handoff.accountFreshNext" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account switched: the next turn starts a new conversation%1$(account)@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conta trocada: o próximo turno começa uma conversa nova%1$(account)@."
+          }
+        }
+      }
+    },
+    "handoff.accountOnlyNews" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " and passes only what it hasn’t seen yet"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " e leva só o que ela ainda não viu"
+          }
+        }
+      }
+    },
+    "handoff.accountResumesNext" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account switched: the next turn resumes the session this account already had here%1$(news)@%2$(account)@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conta trocada: o próximo turno retoma a sessão que esta conta já tinha aqui%1$(news)@%2$(account)@."
+          }
+        }
+      }
+    },
+    "handoff.accountSummaryNext" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account switched: the next turn starts another session with a summary of the history%1$(account)@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conta trocada: o próximo turno começa outra sessão, com um resumo do histórico%1$(account)@."
+          }
+        }
+      }
+    },
+    "handoff.accountSwitched" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account switched: %1$(text)@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conta trocada: %1$(text)@"
           }
         }
       }

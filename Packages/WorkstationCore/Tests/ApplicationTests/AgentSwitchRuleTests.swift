@@ -188,13 +188,14 @@ struct AgentSwitchRuleTests {
 
     // MARK: Com autorização
 
-    @Test("a troca pedida pelo usuário vale para o próximo turno e fica registrada; outra conta do mesmo agente é recusada")
+    @Test("a troca pedida pelo usuário vale para o próximo turno e fica registrada, também entre contas do mesmo agente")
     func authorizedSwitch() async throws {
         let f = await AccountsFixture()
         let (b, child) = try await f.add()
         let id = await conversation(f, b, child.runtime, .worked)
         f.sessions.setSelection(id, AgentSelection(providerID: f.agent, modelID: "m"))
-        #expect(f.sessions.session(id)?.selection.account == b)
+        #expect(f.sessions.session(id)?.selection.account == f.mainRef)
+        #expect(f.sessions.session(id)?.messages.last?.text.hasPrefix("Conta trocada:") == true)
         f.sessions.setSelection(id, AgentSelection(providerID: f.other, modelID: "o"))
         #expect(f.sessions.session(id)?.messages.last?.text.hasPrefix("Agente trocado:") == true)
         #expect(f.sessions.send(id))

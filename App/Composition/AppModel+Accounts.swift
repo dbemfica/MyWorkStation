@@ -248,7 +248,7 @@ struct ModelPickerCatalog {
     }
 }
 
-/// Escolhas abertas no seletor: a linha marcada, a conta que a conversa não pode usar e a que vale para a lista.
+/// Escolhas abertas no seletor: a linha marcada, a conta que vale para a lista e se ela muda a conversa de conta.
 struct ModelPickerState {
     var query = ""
     var filter = ModelPickerCatalog.Filter.favorites
@@ -256,7 +256,8 @@ struct ModelPickerState {
     var chosen: AgentAccountRef?
     /// Conta que a conversa usaria com o agente.
     var account: (ConnectorID) -> AccountID
-    var canSelect: (AgentAccountRef) -> Bool
+    /// Escolher a conta leva a conversa para outra conta do mesmo agente.
+    var movesAccount: (AgentAccountRef) -> Bool
 
     /// A busca procura em todos os agentes, não só no que está aberto.
     private var isSearching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -270,9 +271,6 @@ struct ModelPickerState {
     /// Linha marcada na coluna de agentes.
     var selectedRow: AgentAccountRef? { isSearching ? nil : openAccount }
 
-    /// Conta que a conversa não pode usar: a lista dá lugar à oferta de uma conversa nova.
-    var blockedAccount: AgentAccountRef? { isSearching ? nil : (openAccount ?? chosen).flatMap { canSelect($0) ? nil : $0 } }
-
-    /// Conta escolhida que vale para os modelos: uma que a conversa não pode usar dá lugar à da conversa.
-    var modelAccount: AgentAccountRef? { chosen.flatMap { canSelect($0) ? $0 : nil } }
+    /// Outra conta do agente aberta na lista: a tela avisa que o histórico vai para ela e oferece uma conversa nova.
+    var otherAccount: AgentAccountRef? { isSearching ? nil : openAccount.flatMap { movesAccount($0) ? $0 : nil } }
 }

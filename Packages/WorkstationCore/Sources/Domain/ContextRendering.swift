@@ -1,5 +1,4 @@
 import Foundation
-import Domain
 
 /// Texto que acompanha a mensagem para o agente: referências anexadas e trechos citados.
 public enum ContextRendering {

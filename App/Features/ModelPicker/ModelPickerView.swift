@@ -19,18 +19,15 @@ struct ModelPickerView: View {
     var session: AgentSession? { model.sessions.info(sessionID) }
 
     var results: [ModelDescriptor] {
-        // Uma conta que a conversa não pode usar oferece uma conversa nova em vez de modelos.
-        let state = state
-        guard state.blockedAccount == nil else { return [] }
-        return ModelPickerCatalog(catalog: model.sessions.catalog, favorites: model.sessions.favorites,
+        ModelPickerCatalog(catalog: model.sessions.catalog, favorites: model.sessions.favorites,
                                   account: { model.sessions.preferredAccount(for: $0, in: sessionID) })
-            .models(query: query, filter: provider, selectedAccount: state.modelAccount?.accountID, selectedProvider: state.modelAccount?.providerID)
+            .models(query: query, filter: provider, selectedAccount: chosen?.accountID, selectedProvider: chosen?.providerID)
     }
 
     private var state: ModelPickerState {
         ModelPickerState(query: query, filter: provider, chosen: chosen,
                          account: { model.sessions.preferredAccount(for: $0, in: sessionID) },
-                         canSelect: { model.sessions.canSelect(sessionID, $0) })
+                         movesAccount: { model.sessions.movesAccount(sessionID, to: $0) })
     }
 
     var activeModel: ModelDescriptor? { session.flatMap { model.sessions.model(for: $0.selection) } }
@@ -110,7 +107,6 @@ struct ModelPickerView: View {
 
     @ViewBuilder private var providers: some View {
         PickerOption(label: UIText(.composerFavorites), symbol: "star", isSelected: provider == .favorites && query.isEmpty) {
-            chosen = state.modelAccount
             provider = .favorites; query = ""
         }
         let selected = state.selectedRow
@@ -127,15 +123,14 @@ struct ModelPickerView: View {
         }
     }
 
-    /// A conversa já tem turnos em outra conta: em vez de trocar, abre outra conversa.
-    private func newConversationOffer(_ ref: AgentAccountRef) -> some View {
+    /// A conversa já tem turnos em outra conta: escolher um modelo a leva para esta, com o histórico. Quem não quer isso abre outra.
+    private func otherAccountNote(_ ref: AgentAccountRef) -> some View {
         let name = model.accounts.nameText(of: ref)
-        let current = model.accounts.nameText(of: AgentAccountRef(ref.providerID, model.sessions.preferredAccount(for: ref.providerID, in: sessionID)))
-        return VStack(alignment: .leading, spacing: Size.space3) {
-            Text(UIText { text in .composerConversationUsesAccount(name: text(UIText(current))) }).type(Typo.body)
-            Text(UIText(.composerTheNewConversationKeepsTheProject)).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+        return VStack(alignment: .leading, spacing: Size.space2) {
+            Text(UIText { text in .composerSwitchingAccountPassesTheHistory(name: text(UIText(name))) }).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
             Button(UIText { text in .composerNewConversationWithAccount(name: text(UIText(name))) }) { model.startConversation(from: sessionID, with: ref) }
-                .buttonStyle(WSButtonStyle(variant: .primary))
+                .buttonStyle(WSButtonStyle(variant: .secondary))
+                .help(UIText(.composerTheNewConversationKeepsTheProject))
                 .disabled(!model.sessions.isRuntimeAvailable(ref))
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -149,9 +144,8 @@ struct ModelPickerView: View {
     }
 
     @ViewBuilder private var models: some View {
-        if let blockedAccount = state.blockedAccount {
-            newConversationOffer(blockedAccount)
-        } else if results.isEmpty {
+        if let otherAccount = state.otherAccount { otherAccountNote(otherAccount) }
+        if results.isEmpty {
             Text(emptyMessage).type(Typo.metadata).foregroundStyle(Palette.textSecondary).padding(6)
                 .accessibilityAddTraits(.updatesFrequently)
         }

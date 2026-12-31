@@ -67,6 +67,36 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertNotIn(token.encode(), result.stdout + result.stderr)
 
+    def test_private_keys_and_url_passwords(self):
+        # Montados em memória: o arquivo do teste não tem nada parecido com uma credencial.
+        body = base64.b64encode(bytes((i * 73 + 41) % 256 for i in range(96))).decode()
+        dashes, name = "-" * 5, "PRIVATE" + " KEY"
+        key = f"{dashes}BEGIN {name}{dashes}\n{body}\n{dashes}END {name}{dashes}\n"
+        password = "s1Nt3" + "t1c0" * 2
+        cases = [("chave privada", key, 1),
+                 ("senha em URL", "postgres://pessoa:" + password + "@banco.exemplo.test/app", 1),
+                 ("senha codificada em URL", "postgres://pessoa:" + "s1%40" * 3 + "@banco.exemplo.test/app", 1),
+                 ("senha já oculta", "postgres://pessoa:[oculto]@banco.exemplo.test/app", 0),
+                 ("URL sem senha", "https://exemplo.test:8443/pasta@2x", 0)]
+        self.run_tool("git", "init", "-q")
+        shutil.copy(ROOT / ".gitleaks.toml", self.root)
+        app = self.root / "Teste.app"
+        exe = app / "Contents/MacOS/Teste"
+        exe.parent.mkdir(parents=True)
+        text = self.root / "exemplo.txt"
+        for label, content, status in cases:
+            with self.subTest(formato=label, protecao="gitleaks"):
+                text.write_text(content)
+                self.run_tool("git", "add", text)
+                result = self.run_tool(ROOT / "scripts/hooks/pre-commit")
+                self.assertEqual(result.returncode, status)
+                self.assertFalse(password.encode() in result.stdout + result.stderr, "o valor apareceu na saída")
+            with self.subTest(formato=label, protecao="pacote"):
+                exe.write_bytes(b"\0" + content.encode() + b"\0")
+                result = self.run_tool(sys.executable, ROOT / "scripts/check-release.py", app)
+                self.assertEqual(result.returncode, status)
+                self.assertFalse(password.encode() in result.stdout + result.stderr, "o valor apareceu na saída")
+
     def test_only_the_public_update_key_is_allowed(self):
         # A chave pública das atualizações vai dentro do app. A exceção cobre só esse valor, só no project.yml.
         self.run_tool("git", "init", "-q")

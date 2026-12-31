@@ -410,11 +410,11 @@ struct HandoffDeliveryTests: AgentReturnSupport {
     func omissionNotice() async throws {
         let f = await AccountsFixture()
         let id = f.session(f.mainRef)
-        for n in 1...8 { try await turn(f, id, f.main, "pergunta \(n)", reply: String(repeating: "r", count: 1_400), run: "a\(n)", ref: "sessao-a") }
+        for n in 1...16 { try await turn(f, id, f.main, "pergunta \(n)", reply: String(repeating: "r", count: 3_900), run: "a\(n)", ref: "sessao-a") }
         switchTo(f, id, f.other)
         let request = try await turn(f, id, f.second, "segue", reply: "ok", run: "b1", ref: "sessao-b")
         let record = try #require(record(f, id))
-        #expect(record.omittedCount > 0 && record.included.count + record.omittedCount == 16)
+        #expect(record.omittedCount > 0 && record.included.count + record.omittedCount == 32)
         #expect(request.text.contains("\(record.omittedCount) mensagens anteriores omitidas") || record.omittedCount == 1)
         #expect(notices(f, id).last?.contains("omitida") == true)
         #expect(request.text.count <= HandoffPlanner.budget + 20)

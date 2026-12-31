@@ -1,6 +1,6 @@
 # Várias contas do mesmo agente
 
-Em **Configurações → Conectores**, os agentes compatíveis aceitam mais de uma conta, como Pessoal e Empresa. A conta é escolhida no seletor de modelos ao iniciar a conversa, e a tela **Uso** mostra a cota e o consumo de cada uma.
+Em **Configurações → Conectores**, os agentes compatíveis aceitam mais de uma conta, como Pessoal e Empresa. A conta é escolhida no seletor de modelos, ao iniciar a conversa ou no meio dela, e a tela **Uso** mostra a cota e o consumo de cada uma.
 
 ## Quem já usa o app
 
@@ -12,7 +12,8 @@ Em **Configurações → Conectores**, os agentes compatíveis aceitam mais de u
 
 - Cada conta adicional é uma pasta de perfil da própria CLI. O login é o oficial, feito pela CLI, que também guarda as credenciais. O app não lê, copia nem salva credencial.
 - A conta principal é o perfil padrão da CLI, o mesmo usado no Terminal. O app não o altera.
-- Depois do primeiro turno, a conversa fica presa à conta. Para usar outra, o app abre uma conversa nova, sem o histórico.
+- A conversa continua na mesma conta até o usuário escolher um modelo de outra. A troca vale para o próximo turno e leva o histórico.
+- O seletor avisa, antes da escolha, que a outra conta vai receber o histórico. Quem não quer isso pode abrir uma conversa nova com ela, sem o histórico.
 - O cabeçalho de cada turno mostra o modelo e o esforço usados no envio. Quando o agente tem mais de uma conta, mostra também o nome da conta.
 - Uma conta sem conexão bloqueia o envio. Nenhum turno vai para outra conta por conta própria.
 - Se o login de uma conta mudar fora do app, a cota lida é descartada e o próximo turno espera a confirmação, mesmo que a troca só seja notada no envio. A confirmação fica acima do compositor e em **Configurações → Conectores**, também com uma conta só. Enquanto isso, só funcionam os comandos que não enviam nada ao agente, como `/fork` e `/plan off`.
@@ -24,8 +25,9 @@ Em **Configurações → Conectores**, os agentes compatíveis aceitam mais de u
 **A conversa só muda de agente ou de conta quando o usuário pede.** `AgentSwitchRuleTests` trava a regra.
 
 - Agente desconectado, conta expirada, login trocado ou lista de modelos incompleta bloqueiam o envio. O rascunho e a fila esperam, e nada vai para outro agente.
-- O usuário troca de agente ao escolher um modelo dele no seletor. A troca fica registrada na conversa. A partir do primeiro turno, outra conta do mesmo agente exige uma conversa nova.
-- Cada agente mantém a própria sessão nativa, e a volta a ele leva só o que falta. Veja [troca-de-agente.md](troca-de-agente.md).
+- O usuário troca de agente ao escolher um modelo dele no seletor. A troca de conta do mesmo agente funciona igual. As duas ficam registradas na conversa.
+- Cada conta mantém a própria sessão nativa, e a volta a ela leva só o que falta. Uma conta não abre a sessão da outra, porque cada perfil tem a sua pasta.
+- Ao voltar a um agente, vale a última conta dele na conversa. Veja [troca-de-agente.md](troca-de-agente.md).
 - A mensagem na fila fica presa ao agente e à conta escolhidos quando ela foi escrita.
 - Paralelo e delegação usam outros agentes em sessões ligadas, sem mudar a conversa de origem.
 - Uma conversa que ainda não tem modelo, como a da primeira abertura do app, recebe o primeiro disponível.
@@ -53,7 +55,7 @@ O modelo fixo das Configurações roda na conta da conversa. Se só outra conta 
 | OpenCode | 2.6.6 | `XDG_DATA_HOME` e `XDG_STATE_HOME` | Um perfil pode reunir logins de vários fornecedores, por isso não aparece como uma identidade única. `auth` e `stats` rodam com `--standalone`. As variáveis também chegam aos comandos que o agente executa. |
 | Antigravity | 1.6.3 | Nenhuma | Uma conta só. Veja abaixo. |
 
-A conferência usou perfis vazios, sem login e sem chamar modelos. **O uso simultâneo com duas contas reais ainda precisa ser conferido à mão em cada agente.**
+A conferência usou perfis vazios, sem login e sem chamar modelos. **O uso simultâneo e a troca entre duas contas reais ainda precisam ser conferidos à mão em cada agente.**
 
 ## Cota e consumo
 

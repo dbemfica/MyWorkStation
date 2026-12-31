@@ -645,7 +645,6 @@ public final class SessionsController {
     @discardableResult
     public func setSelection(_ id: SessionID, _ selection: AgentSelection) -> [AgentSelection.Adjustment] {
         var adjustments: [AgentSelection.Adjustment] = []
-        guard canSelect(id, selection.account) else { return adjustments }
         mutate(id) { s in
             let previous = s.selection.account
             if let model = model(for: selection) {

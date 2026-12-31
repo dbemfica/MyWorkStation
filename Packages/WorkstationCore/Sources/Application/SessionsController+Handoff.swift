@@ -15,6 +15,16 @@ struct PreparedTurn {
     /// Comando do agente (`/review`): com texto na frente, deixaria de ser comando. O histórico vai na mensagem seguinte.
     var defersHistory = false
     var refines = false
+
+    /// Tamanho aproximado do que vai além do histórico, em caracteres.
+    var size: Int {
+        let attached = attachments.reduce(0) { $0 + ($1.kind == .image ? Self.imageSize : $1.text?.count ?? $1.byteCount) }
+        let instructions = card.map { RefinementInstructions.start(card: $0).count } ?? 0
+        return ContextRendering.append(context, to: text).count + (approvedPlan?.count ?? 0) + attached + instructions
+    }
+
+    /// Uma imagem custa perto de 1.500 tokens.
+    private static let imageSize = 4_500
 }
 
 /// Turno do usuário em andamento, do lado do contexto: de onde veio a sessão nativa e o que já se sabe da entrega.
@@ -34,9 +44,14 @@ struct TurnDelivery {
     var restarted = false
 }
 
-/// Troca de agente: o que cada um ainda não recebeu, a entrega e a confirmação.
+/// Troca de agente ou de conta: o que cada um ainda não recebeu, a entrega e a confirmação.
 extension SessionsController {
     static let handoffPrefix = "Agente trocado:"
+    static let accountPrefix = "Conta trocada:"
+
+    private static func isSwitchNotice(_ message: Message) -> Bool {
+        message.role == .system && [handoffPrefix, accountPrefix].contains { message.text.hasPrefix($0) }
+    }
 
     // MARK: Escolha do agente
 
@@ -49,14 +64,22 @@ extension SessionsController {
         s.promptSuggestion = nil
         s.backgroundWork = nil
         // Nada foi enviado desde a última troca: o aviso dela dá lugar ao desta.
-        let replaces = s.messages.last.map { $0.role == .system && $0.text.hasPrefix(Self.handoffPrefix) } ?? false
+        let replaces = s.messages.last.map(Self.isSwitchNotice) ?? false
         if replaces { s.messages.removeLast() }
+        // Vale a conta do último envio: passar por outro agente sem enviar nada não conta.
+        let origin = s.messages.last { $0.role != .system && $0.selection != nil }?.selection?.account ?? previous
+        let changesAccount = origin.providerID == account.providerID && origin != account
         let suffix = accountSuffix(account)
         if s.validBinding(account) != nil {
             let hasNews = HandoffPlanner.hasNews(s, for: account)
             s.pendingHandoff = hasNews || isRunning(s.id)
             // Foi e voltou sem enviar nada: a conversa está como antes.
             if !s.pendingHandoff, replaces { return }
+            if changesAccount {
+                let news = s.pendingHandoff ? AppText("handoff.accountOnlyNews", " e leva só o que ela ainda não viu") : .verbatim("")
+                s.messages.append(Message(notice: AppText("handoff.accountResumesNext", "\(Self.accountPrefix) o próximo turno retoma a sessão que esta conta já tinha aqui\(news)\(suffix).", news, suffix)))
+                return
+            }
             let news = s.pendingHandoff ? AppText("handoff.onlyNews", " e leva só o que ele ainda não viu") : .verbatim("")
             s.messages.append(Message(notice: AppText("handoff.resumesNext", "\(Self.handoffPrefix) o próximo turno retoma a conversa que este agente já tinha aqui\(news)\(suffix).", news, suffix)))
             return
@@ -64,6 +87,12 @@ extension SessionsController {
         let spoken = s.messages.reversed().prefix { $0.marker != .newProviderSession }.contains { $0.role != .system }
         s.pendingHandoff = spoken
         guard spoken || s.messages.contains(where: { $0.role != .system }) else { return }
+        if changesAccount {
+            s.messages.append(Message(notice: spoken
+                ? AppText("handoff.accountSummaryNext", "\(Self.accountPrefix) o próximo turno começa outra sessão, com um resumo do histórico\(suffix).", suffix)
+                : AppText("handoff.accountFreshNext", "\(Self.accountPrefix) o próximo turno começa uma conversa nova\(suffix).", suffix)))
+            return
+        }
         s.messages.append(Message(notice: spoken
             ? AppText("handoff.summaryNext", "\(Self.handoffPrefix) o próximo turno leva um resumo do histórico para o novo agente\(suffix).", suffix)
             : AppText("handoff.freshNext", "\(Self.handoffPrefix) o próximo turno começa uma conversa nova\(suffix).", suffix)))
@@ -81,7 +110,7 @@ extension SessionsController {
             return HandoffPlan(mode: continues ? .upToDate : .fresh)
         }
         let usage = continues ? (isSelected ? s.contextUsage : binding?.contextUsage) : nil
-        return HandoffPlanner.plan(s, for: account, before: turn.userMessageID, budget: HandoffPlanner.budget(for: usage), redact: historyRedactor)
+        return HandoffPlanner.plan(s, for: account, before: turn.userMessageID, budget: HandoffPlanner.budget(for: usage, reserving: turn.size), redact: historyRedactor)
     }
 
     func makeRequest(_ s: AgentSession, _ turn: PreparedTurn, plan: HandoffPlan) -> AgentTurnRequest {
@@ -237,7 +266,7 @@ extension SessionsController {
         guard let index = s.messages.firstIndex(where: { $0.id == record.messageID }) else { return }
         // Entre o aviso e a mensagem pode haver outra nota, como a da sessão que não existe mais.
         let notes = s.messages[..<index].indices.reversed().prefix { s.messages[$0].role == .system }
-        let notice = notes.first { s.messages[$0].text.hasPrefix(Self.handoffPrefix) }
+        let notice = notes.first { Self.isSwitchNotice(s.messages[$0]) }
         let name = agentName(record.account.providerID).map { AppText.verbatim($0) }
             ?? (notice == nil ? AppText("handoff.theAgentStart", "O agente") : AppText("handoff.theAgent", "o agente"))
         let included = record.included.count
@@ -249,7 +278,9 @@ extension SessionsController {
             ? AppText("handoff.resumed", "\(name) retomou a conversa que já tinha aqui e recebeu \(count) do que ainda não tinha visto\(omitted)\(account).", name, count, omitted, account)
             : AppText("handoff.received", "\(name) recebeu \(count) do histórico\(omitted)\(account).", name, count, omitted, account)
         if let notice {
-            s.messages[notice].replaceNotice(AppText("handoff.switched", "\(Self.handoffPrefix) \(text)", text))
+            s.messages[notice].replaceNotice(s.messages[notice].text.hasPrefix(Self.accountPrefix)
+                ? AppText("handoff.accountSwitched", "\(Self.accountPrefix) \(text)", text)
+                : AppText("handoff.switched", "\(Self.handoffPrefix) \(text)", text))
         } else if omissions != nil {
             s.messages.insert(Message(notice: text), at: index)
         }

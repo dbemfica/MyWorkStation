@@ -103,6 +103,20 @@ struct HandoffPlannerTests {
         #expect(text == "veja\n(anexos não reenviados: notas.txt)")
     }
 
+    @Test("citações, comentários e itens anexados às mensagens antigas vão junto; arquivo de fora do projeto, só pelo nome")
+    func contextSnapshot() {
+        var message = user("Corrija isto", a, run: "1")
+        message.contextSnapshot = [.quote("a soma ignora o último item", comment: "comece por aqui"),
+                                   ContextItem(kind: .workItem, source: nil, title: "Corrigir a soma", externalID: "42", scope: "Exemplo"),
+                                   ContextItem(kind: .file, source: nil, title: "Soma.swift", externalID: "/simulado/p/Sources/Soma.swift", scope: "/simulado/p/Sources"),
+                                   ContextItem(kind: .file, source: nil, title: "fora.txt", externalID: "/simulado/outra/fora.txt", scope: "/simulado/outra")]
+        let text = texts(HandoffPlanner.plan(session([message]), for: b.account)).joined()
+        for part in ["Corrija isto", "> a soma ignora o último item", "Comentário: comece por aqui", "Corrigir a soma (42)", "Sources/Soma.swift", "fora.txt"] {
+            #expect(text.contains(part), "\(part)")
+        }
+        #expect(!text.contains("/simulado"))
+    }
+
     // MARK: Ações
 
     private func activity(_ kind: ActivityItem.Kind, _ title: String, input: String? = nil, output: String = "saída secreta",
@@ -110,7 +124,7 @@ struct HandoffPlannerTests {
         ActivityItem(id: UUID().uuidString, runID: RunID("1"), kind: kind, title: title, input: input, output: output, state: state, afterMessageID: after)
     }
 
-    @Test("ações entram como registro, com caminho relativo e sem a saída; raciocínio e comandos do usuário ficam fora")
+    @Test("ações entram como registro, com caminho relativo e só a saída do que falhou; raciocínio e comandos do usuário ficam fora")
     func activities() throws {
         let message = user("um", a, run: "1")
         var s = session([message])
@@ -118,14 +132,65 @@ struct HandoffPlannerTests {
         typed.startedByUser = true
         s.activities = [activity(.fileChange, "Plano.swift", input: "/simulado/p/Sources/Plano.swift", after: message.id),
                         activity(.fileChange, "fora.txt", input: "/simulado/outra/fora.txt", after: message.id),
-                        activity(.command, "swift test", state: .failed, after: message.id),
+                        activity(.command, "swift build", after: message.id),
+                        activity(.command, "swift test", output: "1 teste falhou em /simulado/p/Tests", state: .failed, after: message.id),
                         activity(.reasoning, "Raciocínio", after: message.id), typed,
                         activity(.toolCall, "Ler Plano.swift", after: message.id)]
         let plan = HandoffPlanner.plan(s, for: b.account)
         #expect(plan.entries.map(\.role) == [.user, .record])
         let record = try #require(plan.entries.last?.text)
         #expect(record.contains("Sources/Plano.swift") && record.contains("fora.txt") && record.contains("swift test (falhou)"))
+        #expect(record.contains("1 teste falhou em Tests"))
         for hidden in ["saída secreta", "/simulado", "Raciocínio", "ls -la", "Ler Plano"] { #expect(!record.contains(hidden)) }
+    }
+
+    @Test("a falha leva o código de saída e o fim da saída, a partir de uma linha inteira")
+    func failureOutput() throws {
+        let message = user("um", a, run: "1")
+        var s = session([message])
+        var failed = activity(.command, "swift test", output: (1...400).map { "linha \($0) do teste" }.joined(separator: "\n"), state: .failed, after: message.id)
+        failed.exitCode = 65
+        s.activities = [failed]
+        let record = try #require(texts(HandoffPlanner.plan(s, for: b.account)).last)
+        #expect(record.contains("swift test (falhou, código 65)"))
+        #expect(record.contains("linha 400 do teste") && !record.contains("linha 1 do teste"))
+        #expect(record.count < HandoffPlanner.failureOutputLimit + 400)
+        let lines = record.components(separatedBy: "\n").filter { $0.contains("do teste") }
+        #expect(lines.allSatisfy { $0.trimmingCharacters(in: .whitespaces).hasPrefix("linha ") })
+    }
+
+    @Test("a falha já resolvida e as mais antigas vão sem a saída")
+    func resolvedFailures() throws {
+        let message = user("um", a, run: "1")
+        var s = session([message])
+        s.activities = [activity(.command, "swift test", output: "erro resolvido", state: .failed, after: message.id), activity(.command, "swift test", after: message.id)]
+            + (1...5).map { activity(.command, "comando \($0)", output: "erro número \($0)", state: .failed, after: message.id) }
+        let record = try #require(texts(HandoffPlanner.plan(s, for: b.account)).last)
+        #expect(!record.contains("erro resolvido") && record.contains("swift test (falhou)"))
+        #expect((1...5).filter { record.contains("erro número \($0)") } == [3, 4, 5])
+    }
+
+    @Test("a saída passa inteira pelo filtro antes do corte: um segredo não escapa pela metade")
+    func outputRedaction() {
+        let message = user("um", a, run: "1")
+        var s = session([message])
+        // O valor atravessa o ponto do corte.
+        let value = String(repeating: "z", count: HandoffPlanner.failureOutputLimit + 500)
+        s.activities = [activity(.command, "enviar", output: "início \(value) fim", state: .failed, after: message.id)]
+        let record = texts(HandoffPlanner.plan(s, for: b.account, redact: { $0.replacingOccurrences(of: value, with: "[oculto]") })).last ?? ""
+        #expect(record.contains("[oculto]") && !record.contains("zzz"))
+        s.activities = [activity(.command, "enviar \(value)", after: message.id)]
+        let title = texts(HandoffPlanner.plan(s, for: b.account, redact: { $0.replacingOccurrences(of: value, with: "[oculto]") })).last ?? ""
+        #expect(title.contains("enviar [oculto]") && !title.contains("zzz"))
+    }
+
+    @Test("com arquivos alterados, o texto pede para ler de novo; sem eles, não")
+    func rereadsChangedFiles() {
+        let message = user("um", a, run: "1")
+        var s = session([message])
+        #expect(!HandoffText.introduction(HandoffPlanner.plan(s, for: b.account)).contains("leia de novo"))
+        s.activities = [activity(.fileChange, "Plano.swift", input: "/simulado/p/Plano.swift", after: message.id)]
+        #expect(HandoffText.introduction(HandoffPlanner.plan(s, for: b.account)).contains("leia de novo"))
     }
 
     @Test("o texto das ações passa pelo filtro de segredos")
@@ -175,19 +240,46 @@ struct HandoffPlannerTests {
         #expect(HandoffPlanner.plan(s, for: b.account) == HandoffPlanner.plan(s, for: b.account))
     }
 
-    @Test("uma mensagem enorme é cortada e contada")
-    func trimming() {
-        let plan = HandoffPlanner.plan(session([user(String(repeating: "x", count: 9_000), a, run: "1")]), for: b.account)
+    @Test("o pedido inicial, a última instrução e a última resposta vão inteiros; o que é longo no meio perde só o miolo")
+    func essentialsAreWhole() throws {
+        func long(_ name: String) -> String { "\(name)-começo " + String(repeating: "x", count: 7_000) + " \(name)-fim" }
+        let s = session([user(long("pedido"), a, run: "1"), agent("certo", a, run: "1"), user("e", a, run: "2"), agent(long("meio"), a, run: "2"),
+                         user(long("instrução"), a, run: "3"), agent(long("resposta"), a, run: "3")])
+        let plan = HandoffPlanner.plan(s, for: b.account)
+        let texts = texts(plan)
+        for name in ["pedido", "instrução", "resposta"] { #expect(texts.contains(long(name)), "\(name)") }
+        let middle = try #require(texts.first { $0.hasPrefix("meio-começo") })
+        #expect(middle.hasSuffix("meio-fim") && middle.contains("trecho cortado") && middle.count <= HandoffPlanner.entryLimit)
         #expect(plan.trimmed == 1 && plan.omitted.isEmpty)
-        #expect(plan.entries.first.map { $0.text.count <= HandoffPlanner.entryLimit + 1 && $0.text.hasSuffix("…") } == true)
+    }
+
+    @Test("uma mensagem maior que o orçamento é cortada, contada e continua dentro do limite", arguments: [1_500, 4_000, 48_000])
+    func trimming(limit: Int) {
+        let text = "começo " + String(repeating: "x", count: 100_000) + " fim"
+        var s = session([user(text, a, run: "1"), agent(text, a, run: "1"), user(text, a, run: "2"), agent(text, a, run: "2")])
+        s.activities = [activity(.fileChange, "Plano.swift", after: s.messages[3].id)]
+        let plan = HandoffPlanner.plan(s, for: b.account, budget: limit)
+        #expect(plan.trimmed >= 3)
+        #expect(plan.entries.first?.text.hasPrefix("começo") == true && plan.entries.first?.text.hasSuffix("fim") == true)
+        #expect(HandoffText.render(plan, marker: "abcd1234", mayRepeat: true).count <= limit)
     }
 
     @Test("pouco espaço no destino diminui o orçamento; muito espaço não aumenta")
     func contextBudget() {
-        #expect(HandoffPlanner.budget(for: nil) == 12_000)
-        #expect(HandoffPlanner.budget(for: TokenUsage(contextTokens: 1_000, contextWindow: 1_000_000)) == 12_000)
+        #expect(HandoffPlanner.budget(for: nil) == 48_000)
+        #expect(HandoffPlanner.budget(for: TokenUsage(contextTokens: 1_000, contextWindow: 1_000_000)) == 48_000)
         #expect(HandoffPlanner.budget(for: TokenUsage(contextTokens: 196_000, contextWindow: 200_000)) == 6_000)
         #expect(HandoffPlanner.budget(for: TokenUsage(contextTokens: 200_000, contextWindow: 200_000)) == HandoffPlanner.smallestBudget)
+    }
+
+    @Test("a mensagem atual sai do espaço do histórico, também sem saber a janela do destino")
+    func reservedSpace() {
+        let usage = TokenUsage(contextTokens: 190_000, contextWindow: 200_000)
+        #expect(HandoffPlanner.budget(for: usage) == 15_000)
+        #expect(HandoffPlanner.budget(for: usage, reserving: 10_000) == 10_000)
+        #expect(HandoffPlanner.budget(for: usage, reserving: 1_000_000) == HandoffPlanner.smallestBudget)
+        #expect(HandoffPlanner.budget(for: nil, reserving: 10_000) == 48_000)
+        #expect(HandoffPlanner.budget(for: nil, reserving: 340_000) < 48_000)
     }
 
     // MARK: Texto

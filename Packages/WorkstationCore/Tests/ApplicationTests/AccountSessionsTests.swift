@@ -50,18 +50,15 @@ struct AccountSessionsTests {
         await f.finish(id, child.runtime, run: "r")
     }
 
-    @Test("conversa com turnos tem conta fixa; sem turnos, a troca é livre")
-    func accountIsFixedAfterTheFirstTurn() async throws {
+    @Test("a conversa com turnos fica na conta até o usuário escolher outra; a cópia começa na conta de origem")
+    func accountStaysUntilTheUserChanges() async throws {
         let f = await AccountsFixture()
         let (b, child) = try await f.add()
         let id = f.session(f.mainRef)
-        #expect(f.sessions.canSelect(id, b))
         f.sessions.setSelection(id, AgentSelection(providerID: f.agent, accountID: b.accountID, modelID: "m"))
         f.sessions.send(id)
         await child.runtime.waitForRequests(1)
         await f.finish(id, child.runtime, run: "r")
-        #expect(!f.sessions.canSelect(id, f.mainRef))
-        f.sessions.setSelection(id, AgentSelection(providerID: f.agent, modelID: "m"))
         #expect(f.sessions.session(id)?.selection.account == b)
         // Retomada na mesma conta, com a sessão do provedor.
         f.sessions.updateDraft(id, "De novo")
@@ -73,7 +70,10 @@ struct AccountSessionsTests {
         let answer = try #require(f.sessions.session(id)?.messages.last { $0.role == .agent })
         #expect(f.sessions.fork(id, from: answer.id))
         #expect(f.sessions.selectedSession?.selection.account == b)
-        #expect(!f.sessions.canSelect(f.sessions.selectedSessionID!, f.mainRef))
+        let copy = try #require(f.sessions.selectedSessionID)
+        f.sessions.setSelection(copy, AgentSelection(providerID: f.agent, modelID: "m"))
+        #expect(f.sessions.session(copy)?.selection.account == f.mainRef)
+        #expect(f.sessions.session(id)?.selection.account == b)
     }
 
     @Test("nova conversa com a outra conta mantém pasta e permissão, sem o histórico")
@@ -129,7 +129,6 @@ struct AccountSessionsTests {
         #expect(f.sessions.session(id)?.messages.last?.text.contains("“Projeto X”") == true)
         #expect(f.sessions.session(id)?.messages.count == count)
         #expect(f.sessions.preferredAccount(for: f.agent, in: id) == b.accountID)
-        #expect(!f.sessions.canSelect(id, f.mainRef))
     }
 
     @Test("com uma conta só, o aviso de troca é o de sempre")
