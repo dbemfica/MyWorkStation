@@ -330,12 +330,16 @@ public final class CaptureController {
         }
     }
 
-    public func attachImage(_ png: Data, name: String, to id: SessionID) -> AppText? {
+    public func attachImage(_ png: Data, name: AppText, to id: SessionID) -> AppText? {
         do { return try attach(png, name: name, to: id) } catch { return Self.describe(error) }
     }
 
     private func attach(_ png: Data, name: String, to id: SessionID) throws -> AppText? {
-        let attachment = try importImage(png, name)
+        try attach(png, name: .verbatim(name), to: id)
+    }
+
+    private func attach(_ png: Data, name: AppText, to id: SessionID) throws -> AppText? {
+        let attachment = try importImage(png, name.source).named(name)
         return sessions.addAttachment(id, attachment)?.message
     }
 

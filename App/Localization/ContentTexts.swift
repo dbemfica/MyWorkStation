@@ -25,14 +25,12 @@ extension ContextItem {
     }
 }
 
+// Nomes que podem vir de fora. O app marca, ao criar, os que ele mesmo deu; o texto sozinho não diz a origem.
+
+private func shown(_ own: AppText?, _ text: String) -> UIText { own.map { UIText($0) } ?? .verbatim(text) }
+
 extension Attachment {
-    var nameText: UIText {
-        if kind == .image {
-            return name == "Imagem colada" ? UIText(.sessionPastedImage) : AppNamed.text(name, prefix: "Página ") { .contentPageTitle(text: $0) } ?? .verbatim(name)
-        }
-        guard path == nil else { return .verbatim(name) }
-        return AppNamed.text(name, prefix: "Texto colado: ") { .contentPastedText(text: $0) } ?? .verbatim(name)
-    }
+    var nameText: UIText { shown(appName, name) }
 }
 
 extension ActivityItem {
@@ -41,21 +39,27 @@ extension ActivityItem {
 }
 
 extension SubagentInfo {
-    /// "Subagente" é o nome que os adaptadores usam quando o agente não informa um.
-    var titleText: UIText { title == "Subagente" ? UIText(.activitySubagent) : .verbatim(title) }
+    var titleText: UIText { shown(appTitle, title) }
 }
 
 extension BackgroundTask {
-    var titleText: UIText {
-        switch title {
-        case "Comando em segundo plano": UIText(.activityBackgroundCommand)
-        case "Tarefa em segundo plano": UIText(.activityBackgroundTask)
-        default: .verbatim(title)
-        }
-    }
+    var titleText: UIText { shown(appTitle, title) }
 }
 
-// Situações e nomes que os adaptadores preenchem quando o serviço não informa um.
+extension DashboardCommit {
+    var titleText: UIText { shown(appTitle, title) }
+}
+
+extension Conversation {
+    var titleText: UIText { shown(appTitle, title) }
+    var detailText: UIText? { detail.map { shown(appDetail, $0) } }
+}
+
+extension TeamsMessage {
+    var authorText: UIText { shown(appAuthor, author) }
+}
+
+// Situações que os adaptadores escrevem. Só o valor exato é reconhecido.
 
 extension DashboardItem {
     var statusText: UIText? {
@@ -67,27 +71,6 @@ extension DashboardItem {
         case let other?: .verbatim(other)
         }
     }
-}
-
-extension DashboardCommit {
-    var titleText: UIText { title == "Sem mensagem" ? UIText(.dashboardCommitWithoutMessage) : .verbatim(title) }
-}
-
-extension Conversation {
-    var titleText: UIText {
-        switch (kind, title) {
-        case (.chat, "Reunião"): UIText(.teamsMeeting)
-        case (.channel, "Canal"): UIText(.teamsChannel)
-        default: .verbatim(title)
-        }
-    }
-    var detailText: UIText? {
-        detail.map { kind == .channel && $0 == "Equipe" ? UIText(.teamsTeam) : .verbatim($0) }
-    }
-}
-
-extension TeamsMessage {
-    var authorText: UIText { author == "Desconhecido" ? UIText(.teamsUnknownAuthor) : .verbatim(author) }
 }
 
 /// Nomes fixos que os conectores usam quando o agente ou o serviço não informa um. Só o valor exato é reconhecido.

@@ -49,7 +49,7 @@ struct AgentAccountsSection: View {
         let isDefault = model.accounts.defaultAccount(of: descriptor.id) == account.id
         return VStack(alignment: .leading, spacing: Size.space2) {
             HStack(spacing: Size.space2) {
-                Text(account.nameText).type(Typo.bodyEmphasis).foregroundStyle(Palette.text)
+                Text(model.accounts.nameText(of: account.ref)).type(Typo.bodyEmphasis).foregroundStyle(Palette.text)
                 if isDefault { Pill(text: UIText(.commonDefault), symbol: "checkmark", tone: .neutral) }
                 Spacer(minLength: Size.space2)
                 if model.accounts.isBusy(ref) { ProgressView().controlSize(.small).accessibilityLabel(UIText(.settingsChecking)) }
@@ -58,7 +58,7 @@ struct AgentAccountsSection: View {
                     Text(state.label).type(Typo.metadata).foregroundStyle(state.tone.foreground)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(UIText { [name = account.nameText, label = state.label] text in .settingsAccountState(name: text(UIText(name)), state: text(label)) })
+                .accessibilityLabel(UIText { [name = model.accounts.nameText(of: account.ref), label = state.label] text in .settingsAccountState(name: text(UIText(name)), state: text(label)) })
             }
             if let details = state.details {
                 ConnectionDetailsGrid(details: details)
@@ -76,21 +76,21 @@ struct AgentAccountsSection: View {
                     Button(actionTitle(action)) { Task { await model.runAccount(action, on: ref) } }
                         .buttonStyle(WSButtonStyle())
                         .disabled(model.accounts.isBusy(ref))
-                        .accessibilityLabel(UIText { [title = actionTitle(action), name = account.nameText] text in
+                        .accessibilityLabel(UIText { [title = actionTitle(action), name = model.accounts.nameText(of: account.ref)] text in
                             .settingsActionOnAccount(action: text(title), name: text(UIText(name)))
                         })
                 }
                 if !isDefault {
                     Button(UIText(.settingsSetAsDefault)) { model.accounts.setDefault(ref) }.buttonStyle(WSButtonStyle(variant: .quiet))
-                        .accessibilityLabel(UIText { [name = account.nameText] text in .settingsSetAccountAsDefault(name: text(UIText(name))) })
+                        .accessibilityLabel(UIText { [name = model.accounts.nameText(of: account.ref)] text in .settingsSetAccountAsDefault(name: text(UIText(name))) })
                 }
                 Button(UIText(.settingsRename19)) {
                     newName = account.name
                     renaming = ref
                 }
-                .buttonStyle(WSButtonStyle(variant: .quiet)).accessibilityLabel(UIText { [name = account.nameText] text in .settingsRenameNamed(name: text(UIText(name))) })
+                .buttonStyle(WSButtonStyle(variant: .quiet)).accessibilityLabel(UIText { [name = model.accounts.nameText(of: account.ref)] text in .settingsRenameNamed(name: text(UIText(name))) })
                 if !ref.isMain {
-                    Button(UIText(.settingsRemove21)) { removing = ref }.buttonStyle(WSButtonStyle(variant: .quiet)).accessibilityLabel(UIText { [name = account.nameText] text in .settingsRemoveNamed(name: text(UIText(name))) })
+                    Button(UIText(.settingsRemove21)) { removing = ref }.buttonStyle(WSButtonStyle(variant: .quiet)).accessibilityLabel(UIText { [name = model.accounts.nameText(of: account.ref)] text in .settingsRemoveNamed(name: text(UIText(name))) })
                 }
             }
         }

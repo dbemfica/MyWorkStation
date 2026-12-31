@@ -298,7 +298,7 @@ private struct SubagentActivityRow: View {
             .buttonStyle(.plain)
             .focusRing(radius: 4)
             .help(subagent.info.titleText)
-            .accessibilityLabel(UIText(.activitySubagentNamed(title: subagent.info.title)))
+            .accessibilityLabel(UIText { [title = subagent.info.titleText] text in .activitySubagentNamed(title: text(title)) })
             .accessibilityValue(UIText.joined([status.label, detail, current?.shownTitle], separator: ", "))
             .accessibilityHint(items.isEmpty ? .verbatim("") : expanded ? UIText(.activityCollapseActions) : UIText(.activityShowActions))
 

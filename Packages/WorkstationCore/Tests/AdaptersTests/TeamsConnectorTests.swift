@@ -73,6 +73,23 @@ struct TeamsConnectorTests {
         return (c, http, tokens)
     }
 
+    @Test("só o nome que falta no serviço é marcado como texto do app")
+    func generatedNames() async throws {
+        let (c, http, _) = await make()
+        http.on("\(Self.g)/me/chats?$expand=members&$top=50", body: #"{"value":[{"id":"a","chatType":"meeting","members":[]},{"id":"b","topic":"Reunião","chatType":"meeting","members":[]}]}"#)
+        http.on("\(Self.g)/me/joinedTeams", body: #"{"value":[{"id":"t1"},{"id":"t2","displayName":"Equipe"}]}"#)
+        http.on("\(Self.g)/teams/t1/channels", body: #"{"value":[{"id":"c"}]}"#)
+        http.on("\(Self.g)/teams/t2/channels", body: #"{"value":[{"id":"d","displayName":"Canal"}]}"#)
+        let found = Dictionary(uniqueKeysWithValues: try await c.listConversations().map { ($0.id, $0) })
+        #expect(found["a"]?.title == "Reunião" && found["a"]?.appTitle?.key == "teams.meeting")
+        #expect(found["b"]?.title == "Reunião" && found["b"]?.appTitle == nil)
+        #expect(found["c"]?.appTitle?.key == "teams.channel" && found["c"]?.appDetail?.key == "teams.team")
+        #expect(found["d"]?.title == "Canal" && found["d"]?.appTitle == nil && found["d"]?.appDetail == nil)
+        let known = c.message(["id": "1", "from": ["user": ["displayName": "Desconhecido"]]], conversation: "a", myID: nil)
+        #expect(known?.author == "Desconhecido" && known?.appAuthor == nil)
+        #expect(c.message(["id": "2"], conversation: "a", myID: nil)?.appAuthor?.key == "teams.unknownAuthor")
+    }
+
     func chatB() -> Conversation { Conversation(id: "19:chat-b@thread.v2", kind: .chat, title: "Projeto Portal") }
     func channel() -> Conversation { Conversation(id: "19:canal-geral@thread.tacv2", kind: .channel, title: "Geral", detail: "Equipe Exemplo", teamID: "team-1") }
 

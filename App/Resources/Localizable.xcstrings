@@ -18,6 +18,23 @@
         }
       }
     },
+    "account.mainNameDistinct" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Main (CLI default)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Principal"
+          }
+        }
+      }
+    },
     "account.removedName" : {
       "extractionState" : "manual",
       "localizations" : {

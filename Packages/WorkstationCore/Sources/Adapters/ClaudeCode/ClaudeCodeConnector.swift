@@ -664,7 +664,7 @@ actor ClaudeSessions {
         // `ambient` marca o que não faz parte do trabalho da sessão: segura o processo, mas não aparece.
         publish(all.compactMap { task in
             guard task["ambient"]?.bool != true, let taskID = task["task_id"]?.string else { return nil }
-            return BackgroundTask(id: taskID, title: task["description"]?.string ?? "Tarefa em segundo plano",
+            return BackgroundTask(id: taskID, title: task["description"]?.string.map { .verbatim($0) } ?? AppText("activity.backgroundTask", "Tarefa em segundo plano"),
                                   startedAt: started[taskID] ?? Date())
         }, session: session, id: id)
         if all.isEmpty {
@@ -882,8 +882,8 @@ actor ClaudeSessions {
             for block in content where isMain && block["type"]?.string == "tool_use" && ["Task", "Agent"].contains(block["name"]?.string ?? "") {
                 guard let toolID = block["id"]?.string else { continue }
                 session.subagents.insert(toolID)
-                let title = block["input"]?["description"]?.string ?? block["input"]?["prompt"]?.string ?? "Subagente"
-                turn.yield(.subagent(SubagentInfo(id: toolID, title: String(title.prefix(80)), status: .running)))
+                let title = block["input"]?["description"]?.string ?? block["input"]?["prompt"]?.string
+                turn.yield(.subagent(SubagentInfo(id: toolID, title: title.map { .verbatim(String($0.prefix(80))) } ?? SubagentInfo.unnamed, status: .running)))
             }
         case "user":
             let results = (message["message"]?["content"]?.array ?? []).filter { $0["type"]?.string == "tool_result" }
@@ -897,7 +897,7 @@ actor ClaudeSessions {
                     turn.yield(.subagentEvent(subagentID: parent, event: .activityCompleted(ActivityUpdate(
                         id: toolID, output: output, exitCode: ClaudeMapping.exitCode(output), state: failed ? .failed : .completed))))
                 } else if session.subagents.remove(toolID) != nil {
-                    turn.yield(.subagent(SubagentInfo(id: toolID, title: "Subagente", status: failed ? .failed : .completed)))
+                    turn.yield(.subagent(SubagentInfo(id: toolID, title: SubagentInfo.unnamed, status: failed ? .failed : .completed)))
                 } else if session.silentTools.remove(toolID) == nil, isMain {
                     let output = failed ? ClaudeMapping.text(block["content"]) : patch ?? ClaudeMapping.text(block["content"])
                     turn.yield(.activityCompleted(ActivityUpdate(id: toolID, output: output, exitCode: ClaudeMapping.exitCode(output),

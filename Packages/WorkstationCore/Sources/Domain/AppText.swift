@@ -28,6 +28,9 @@ public struct AppText: Hashable, Sendable, Codable, CustomStringConvertible {
     /// Detalhe de provedor, CLI ou sistema, já sem dados sensíveis.
     public static func verbatim(_ text: String) -> AppText { AppText("", text) }
 
+    /// O próprio texto, ou `nil` quando ele é externo e não tem o que traduzir.
+    public var ownText: AppText? { key.isEmpty ? nil : self }
+
     /// Frases independentes em sequência, como a mensagem e a recuperação de um erro.
     public static func joined(_ parts: [AppText?], separator: String = " ") -> AppText {
         let parts = parts.compactMap { $0 }.filter { !$0.source.isEmpty }
@@ -53,6 +56,25 @@ public struct AppText: Hashable, Sendable, Codable, CustomStringConvertible {
             case .count, .tokens, .relative: argument
             }
         })
+    }
+
+    /// Tem um valor que segue a região do Mac, então o texto fonte não serve para mostrar nem em português.
+    public var isRegional: Bool {
+        arguments.contains { argument in
+            switch argument {
+            case .tokens, .relative: true
+            case .nested(let text): text.isRegional
+            case .text, .count: false
+            }
+        }
+    }
+
+    /// Aparece igual em qualquer idioma. `==` compara só o texto fonte, que pode ter traduções diferentes.
+    public func isShownLike(_ other: AppText) -> Bool {
+        key == other.key && source == other.source && arguments.count == other.arguments.count
+            && zip(arguments, other.arguments).allSatisfy { pair in
+                if case (.nested(let a), .nested(let b)) = pair { a.isShownLike(b) } else { pair.0 == pair.1 }
+            }
     }
 
     public var description: String { source }

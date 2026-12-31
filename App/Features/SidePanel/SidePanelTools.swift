@@ -284,7 +284,8 @@ struct BrowserPanelView: View {
     private func snapshot(_ web: WKWebView) {
         web.takeSnapshot(with: nil) { image, _ in
             guard let image, let tiff = image.tiffRepresentation else { model.showToast(UIText(.panelPageNotCaptured)); return }
-            if let error = model.capture.attachImage(tiff, name: "Página \(web.title ?? "")", to: sessionID) { model.showToast(error) }
+            let title = web.title ?? ""
+            if let error = model.capture.attachImage(tiff, name: AppText("content.pageTitle", "Página \(title)", title), to: sessionID) { model.showToast(error) }
             else { model.showToast(UIText(.panelPageCaptureAttached)) }
         }
     }

@@ -846,8 +846,9 @@ actor ACPRuntime {
               output["status"]?.string == "running", let number = output["pid"]?.number, let pid = Int32(exactly: number), pid > 1 else { return }
         let id = output["shellID"]?.string ?? "pid-\(pid)"
         guard live.observers[id] == nil else { return }
-        let title = activity?.known(update)["rawInput"]?["command"]?.string ?? "Comando em segundo plano"
-        lives[token]?.tasks.append(BackgroundTask(id: id, title: DiagnosticRedactor.redact(title), startedAt: Date()))
+        let title = activity?.known(update)["rawInput"]?["command"]?.string.map { AppText.verbatim(DiagnosticRedactor.redact($0)) }
+            ?? AppText("activity.backgroundCommand", "Comando em segundo plano")
+        lives[token]?.tasks.append(BackgroundTask(id: id, title: title, startedAt: Date()))
         lives[token]?.observers[id] = watchExit(pid) { [weak self] in Task { await self?.taskEnded(id, token: token) } }
         signals.continuation.yield(.backgroundTasksChanged(live.sessionID, lives[token]?.tasks ?? []))
     }

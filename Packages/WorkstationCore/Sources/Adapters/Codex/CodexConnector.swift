@@ -1122,13 +1122,13 @@ actor CodexServer {
             if completed, let text = item["text"]?.string { route.yield(.planProposed(text)) }
         case "collabAgentToolCall":
             guard let id = item["id"]?.string else { return }
-            let title = item["prompt"]?.string ?? "Subagente"
+            let title = item["prompt"]?.string.map { AppText.verbatim(String($0.prefix(80))) } ?? SubagentInfo.unnamed
             let status: SessionStatus = switch item["status"]?.string {
             case "completed": .completed
             case "failed": .failed
             default: completed ? .completed : .running
             }
-            route.yield(.subagent(SubagentInfo(id: id, title: String(title.prefix(80)), status: status)))
+            route.yield(.subagent(SubagentInfo(id: id, title: title, status: status)))
         default: break
         }
     }

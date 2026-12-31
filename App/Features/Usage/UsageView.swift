@@ -126,8 +126,8 @@ struct UsageView: View {
             if accounts.count > 1 { Text(name).type(Typo.bodyEmphasis) }
             ForEach(accounts, id: \.ref) { account in
                 if accounts.count > 1 && account.ref != accounts.first?.ref { Divider() }
-                accountUsage(account.ref, title: accounts.count > 1 ? UIText(account.nameText) : .verbatim(name),
-                             label: accounts.count > 1 ? UIText { [account = account.nameText] text in .usageAccountOf(agent: name, account: text(account)) } : .verbatim(name), report: report)
+                accountUsage(account.ref, title: accounts.count > 1 ? UIText(model.accounts.nameText(of: account.ref)) : .verbatim(name),
+                             label: accounts.count > 1 ? UIText { [account = model.accounts.nameText(of: account.ref)] text in .usageAccountOf(agent: name, account: text(account)) } : .verbatim(name), report: report)
             }
             if let old = model.unidentifiedUsageNote(descriptor.id, report: report) { note(old) }
         }

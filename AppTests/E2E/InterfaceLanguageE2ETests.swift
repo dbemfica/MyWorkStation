@@ -52,6 +52,18 @@ struct InterfaceLanguageE2ETests {
         }
     }
 
+    @Test("o texto na tela muda quando só a tradução muda")
+    func sameSourceWithAnotherTranslation() async throws {
+        try await HeadlessApp.run(language: .english) { app in
+            try await app.press("Agents")
+            let id = app.model.sessions.createSession(project: "Portal")
+            app.model.openSession(id)
+            try await app.wait("título padrão") { app.first { !$0.isButton && ($0.label == "New session" || $0.value == "New session") } }
+            app.model.sessions.rename(id, title: "Nova sessão")
+            try await app.wait("título digitado") { app.first { !$0.isButton && ($0.label == "Nova sessão" || $0.value == "Nova sessão") } }
+        }
+    }
+
     @Test("trocar durante uma resposta preserva o turno, o rascunho, a seleção do texto e o foco")
     func switchingDuringAResponse() async throws {
         let agent = FakeAccountAgent(id: "claude-code", displayName: "Claude Code")

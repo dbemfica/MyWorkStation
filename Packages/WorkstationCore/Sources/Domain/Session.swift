@@ -107,7 +107,7 @@ public struct Message: Hashable, Sendable, Codable, Identifiable {
     /// Troca o aviso no lugar: o item da conversa continua o mesmo.
     public mutating func replaceNotice(_ notice: AppText) {
         text = notice.source
-        self.notice = notice
+        self.notice = notice.key.isEmpty ? nil : notice
     }
 }
 
@@ -115,10 +115,25 @@ public struct SubagentInfo: Hashable, Sendable, Codable, Identifiable {
     public var id: String
     public var title: String
     public var status: SessionStatus
+    /// Nome dado pelo app, quando o agente não informou um. `title` guarda o texto fonte.
+    public private(set) var appTitle: AppText?
+
+    public static let unnamed = AppText("activity.subagent", "Subagente")
+
     public init(id: String, title: String, status: SessionStatus) {
         self.id = id
         self.title = title
         self.status = status
+    }
+
+    public init(id: String, title: AppText, status: SessionStatus) {
+        self.init(id: id, title: title.source, status: status)
+        appTitle = title.ownText
+    }
+
+    mutating func keepTitle(of other: SubagentInfo) {
+        title = other.title
+        appTitle = other.appTitle
     }
 }
 
@@ -531,7 +546,8 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
         if let i = subagents.firstIndex(where: { $0.id == info.id }) {
             // O fim do subagente pode chegar sem título; mantém o nome já conhecido.
             var merged = info
-            if info.title == "Subagente" { merged.title = subagents[i].title }
+            // Estado antigo não tem a marca, então vale também o texto.
+            if info.appTitle != nil || info.title == SubagentInfo.unnamed.source { merged.keepTitle(of: subagents[i]) }
             subagents[i] = merged
         } else {
             subagents.append(info)

@@ -60,7 +60,8 @@ extension AppModel {
 
     func attachImage(_ data: Data, to id: SessionID) {
         do {
-            let attachment = try images.importImageData(data, name: "Imagem colada")
+            let name = AppText("session.pastedImage", "Imagem colada")
+            let attachment = try images.importImageData(data, name: name.source).named(name)
             if let rejection = sessions.addAttachment(id, attachment) { showToast(rejection.message) }
         } catch {
             showToast(WorkspaceErrorText.describe(error))

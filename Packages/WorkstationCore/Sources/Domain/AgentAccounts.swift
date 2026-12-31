@@ -26,6 +26,8 @@ public struct AgentAccountRef: Hashable, Sendable, Codable {
 /// Registro local de uma conta. Nome, identidade e pasta ficam só no estado do app: não aparecem ao descrever o valor.
 public struct AgentAccount: Hashable, Sendable, Codable, Identifiable {
     public static let mainName = "Principal"
+    /// Como o nome de fábrica aparece em inglês.
+    static let mainNameInEnglish = "Main"
 
     public let id: AccountID
     public let providerID: ConnectorID
@@ -49,11 +51,6 @@ public struct AgentAccount: Hashable, Sendable, Codable, Identifiable {
     }
 
     public var ref: AgentAccountRef { AgentAccountRef(providerID, id) }
-
-    /// Nome para mostrar: só o nome de fábrica da conta principal é texto do app.
-    public var nameText: AppText {
-        id == .main && name == Self.mainName ? AppText("account.mainName", "Principal") : .verbatim(name)
-    }
 
     /// Tira a identidade e a pasta de um texto que vai para a tela, um erro ou um diagnóstico.
     public func redacting(_ text: String) -> String {
@@ -111,7 +108,17 @@ public struct AgentAccountBook: Hashable, Sendable, Codable {
     }
 
     public func name(of ref: AgentAccountRef) -> String { account(ref)?.name ?? "Conta removida" }
-    public func nameText(of ref: AgentAccountRef) -> AppText { account(ref)?.nameText ?? AppText("account.removedName", "Conta removida") }
+
+    /// Nome para mostrar: só o de fábrica da conta principal é texto do app. Se outra conta, mesmo removida, já se chama
+    /// como ele aparece em inglês, a principal ganha um complemento; o nome que a pessoa digitou não muda.
+    public func nameText(of ref: AgentAccountRef) -> AppText {
+        guard let account = account(ref) else { return AppText("account.removedName", "Conta removida") }
+        guard ref.isMain, account.name == AgentAccount.mainName else { return .verbatim(account.name) }
+        let english = ModelSearch.normalize(AgentAccount.mainNameInEnglish)
+        let collides = accountsWithHistory(of: ref.providerID).contains { $0.id != .main && ModelSearch.normalize($0.name) == english }
+        return collides ? AppText("account.mainNameDistinct", "Principal") : AppText("account.mainName", "Principal")
+    }
+
     public func isRemoved(_ ref: AgentAccountRef) -> Bool { account(ref)?.isRemoved ?? true }
 
     public func defaultAccount(of provider: ConnectorID) -> AccountID {

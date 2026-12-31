@@ -64,13 +64,14 @@ struct UIText: Sendable {
 
     /// Os textos do pacote têm a chave só em execução. Sem a tradução, vale o texto fonte que veio junto.
     private static func resolve(_ text: AppText, in locale: Locale) -> String {
-        guard locale.language.languageCode != "pt", !text.key.isEmpty else { return text.source }
+        guard !text.key.isEmpty, locale.language.languageCode != "pt" || text.isRegional else { return text.source }
         if text.key == AppText.joinedKey, case .text(let separator)? = text.arguments.first {
             return text.arguments.dropFirst().map { argument in
                 if case .nested(let part) = argument { resolve(part, in: locale) } else { "" }
             }.joined(separator: separator)
         }
         guard let format = InterfaceCatalog.format(text.key, in: locale) else { return text.source }
+        guard accepts(format, text.arguments) else { return text.source }
         guard !text.arguments.isEmpty else { return format }
         let arguments: [any CVarArg] = text.arguments.map { argument in
             switch argument {
@@ -84,6 +85,21 @@ struct UIText: Sendable {
         return String(format: format, locale: locale, arguments: arguments)
     }
 
+    /// O formato pede exatamente estes parâmetros. Um aviso salvo por outra versão do app pode não combinar com o
+    /// catálogo atual, e `String(format:)` leria memória inválida.
+    private static func accepts(_ format: String, _ arguments: [AppText.Argument]) -> Bool {
+        var expected: [Int: Bool] = [:], next = 0
+        for match in format.matches(of: /%(?:(\d+)\$)?(%|@|lld|#@\w+@)/) where match.2 != "%" {
+            next += 1
+            // `%#@…@` é a forma do plural, sempre com a contagem no primeiro parâmetro.
+            let isPlural = match.2.hasPrefix("#")
+            expected[isPlural ? 1 : match.1.flatMap { Int($0) } ?? next] = match.2 != "@"
+        }
+        return expected.count == arguments.count && arguments.enumerated().allSatisfy { index, argument in
+            if case .count = argument { expected[index + 1] == true } else { expected[index + 1] == false }
+        }
+    }
+
     fileprivate static let source = Locale(identifier: "pt_BR")
 }
 
@@ -92,6 +108,28 @@ struct UITextResolver: Sendable {
     let locale: Locale
     func callAsFunction(_ text: UIText) -> String { text.resolved(in: locale) }
     func callAsFunction(_ text: AppText) -> String { UIText(text).resolved(in: locale) }
+}
+
+extension UIText {
+    /// Aparece igual nos dois idiomas, e não só em português como em `==`.
+    func isShownLike(_ other: UIText) -> Bool {
+        switch (kind, other.kind) {
+        case (.verbatim(let a), .verbatim(let b)): a == b
+        case (.package(let a), .package(let b)): a.isShownLike(b)
+        case (.resource(let a), .resource(let b)): a == b
+        default: self == other && resolved(in: Self.translation) == other.resolved(in: Self.translation)
+        }
+    }
+
+    private static let translation = Locale(identifier: "en_US")
+}
+
+/// O que o SwiftUI guarda e compara para decidir se redesenha. Com a igualdade de `UIText`, trocar um texto por outro
+/// de mesmo português e tradução diferente deixaria o antigo na tela.
+struct ShownText: Hashable {
+    let text: UIText
+    static func == (a: ShownText, b: ShownText) -> Bool { a.text.isShownLike(b.text) }
+    func hash(into hasher: inout Hasher) { hasher.combine(text) }
 }
 
 /// Dois textos são iguais quando o texto fonte é o mesmo.
@@ -103,12 +141,12 @@ extension UIText: Hashable {
 /// O SwiftUI entrega o idioma do ambiente ao formato, inclusive em dicas e rótulos de acessibilidade.
 struct UITextFormat: FormatStyle {
     var locale = Locale(identifier: "pt_BR")
-    func format(_ value: UIText) -> String { value.resolved(in: locale) }
+    func format(_ value: ShownText) -> String { value.text.resolved(in: locale) }
     func locale(_ locale: Locale) -> UITextFormat { UITextFormat(locale: locale) }
 }
 
 extension Text {
-    @_disfavoredOverload init(_ text: UIText) { self.init(text, format: UITextFormat()) }
+    @_disfavoredOverload init(_ text: UIText) { self.init(ShownText(text: text), format: UITextFormat()) }
     @_disfavoredOverload init(_ text: AppText) { self.init(UIText(text)) }
 }
 

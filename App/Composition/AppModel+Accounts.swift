@@ -64,7 +64,7 @@ extension AppModel {
         let named = agentDescriptors.contains { accounts.hasSeveral($0.id) }
         return accounts.accounts(of: descriptor.id).map { account in
             let offline = sessions.isRuntimeAvailable(account.ref) ? nil : named ? UIText(.appNotConnected) : UIText(.appNotConnected1)
-            let detail = descriptor.isSimulated ? UIText(.appSimulated) : .joined([named ? UIText(account.nameText) : nil, offline])
+            let detail = descriptor.isSimulated ? UIText(.appSimulated) : .joined([named ? UIText(accounts.nameText(of: account.ref)) : nil, offline])
             return PickerAgent(ref: account.ref, name: agentShortName(descriptor.id), detail: named || offline != nil || descriptor.isSimulated ? detail : nil)
         }
     }

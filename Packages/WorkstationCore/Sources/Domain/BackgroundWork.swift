@@ -5,10 +5,18 @@ public struct BackgroundTask: Hashable, Sendable, Identifiable {
     public var id: String
     public var title: String
     public var startedAt: Date
+    /// Nome dado pelo app, quando o agente não informou um. `title` guarda o texto fonte.
+    public private(set) var appTitle: AppText?
+
     public init(id: String, title: String, startedAt: Date) {
         self.id = id
         self.title = title
         self.startedAt = startedAt
+    }
+
+    public init(id: String, title: AppText, startedAt: Date) {
+        self.init(id: id, title: title.source, startedAt: startedAt)
+        appTitle = title.ownText
     }
 }
 

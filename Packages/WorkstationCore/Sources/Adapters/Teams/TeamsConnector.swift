@@ -173,9 +173,12 @@ public final class TeamsConnector: WorkstationConnector, ConnectorConfigurable, 
             let others = (c["members"]?.array ?? []).filter { $0["userId"]?.string != myID }.compactMap { $0["displayName"]?.string }
             let topic = c["topic"]?.string?.nonEmpty
             let type = c["chatType"]?.string
-            let title = topic ?? (others.isEmpty ? (type == "meeting" ? "Reunião" : "Chat") : others.joined(separator: ", "))
+            let title: AppText = if let topic { .verbatim(topic) }
+                else if !others.isEmpty { .verbatim(others.joined(separator: ", ")) }
+                else if type == "meeting" { AppText("teams.meeting", "Reunião") }
+                else { .verbatim("Chat") }
             chats.append(Conversation(id: id, kind: .chat, title: title,
-                                      detail: topic != nil && !others.isEmpty ? others.joined(separator: ", ") : nil,
+                                      detail: topic != nil && !others.isEmpty ? .verbatim(others.joined(separator: ", ")) : nil,
                                       lastActivity: GitHubConnector.date(c["lastUpdatedDateTime"]),
                                       url: c["webUrl"]?.string.flatMap(URL.init(string:))))
         }
@@ -183,11 +186,11 @@ public final class TeamsConnector: WorkstationConnector, ConnectorConfigurable, 
         var channels: [Conversation] = []
         for team in try await graph.list("/me/joinedTeams", scopes: Self.baseScopes) {
             guard let teamID = team["id"]?.string else { continue }
-            let teamName = team["displayName"]?.string ?? "Equipe"
+            let teamName = team["displayName"]?.string.map { AppText.verbatim($0) } ?? AppText("teams.team", "Equipe")
             let list = (try? await graph.list("/teams/\(GraphClient.segment(teamID))/channels", scopes: Self.baseScopes)) ?? []
             for ch in list {
                 guard let id = ch["id"]?.string, seen.insert(id).inserted else { continue }
-                channels.append(Conversation(id: id, kind: .channel, title: ch["displayName"]?.string ?? "Canal", detail: teamName,
+                channels.append(Conversation(id: id, kind: .channel, title: ch["displayName"]?.string.map { .verbatim($0) } ?? AppText("teams.channel", "Canal"), detail: teamName,
                                              teamID: teamID, url: ch["webUrl"]?.string.flatMap(URL.init(string:))))
             }
         }
@@ -211,7 +214,8 @@ public final class TeamsConnector: WorkstationConnector, ConnectorConfigurable, 
         guard let id = m["id"]?.string, (m["messageType"]?.string ?? "message") == "message" else { return nil }
         let user = m["from"]?["user"]
         let mentions = (m["mentions"]?.array ?? []).compactMap { $0["mentioned"]?["user"]?["id"]?.string }
-        return TeamsMessage(id: id, conversationID: conversation, author: user?["displayName"]?.string ?? "Desconhecido",
+        return TeamsMessage(id: id, conversationID: conversation,
+                            author: user?["displayName"]?.string.map { .verbatim($0) } ?? AppText("teams.unknownAuthor", "Desconhecido"),
                             authorID: user?["id"]?.string, text: GraphClient.plainText(m["body"]),
                             date: GitHubConnector.date(m["createdDateTime"]), replyToID: m["replyToId"]?.string,
                             mentionsMe: myID.map(mentions.contains) ?? false, url: m["webUrl"]?.string.flatMap(URL.init(string:)))
