@@ -77,6 +77,19 @@ class TranslationTests(unittest.TestCase):
     def test_portuguese_in_code_matches_the_catalog(self):
         self.assertReports("difere do catálogo", notice=NOTICE.replace("Falha em", "Erro em"))
 
+    def test_arguments_match_the_catalog(self):
+        two = lambda s: s.__setitem__("sample.two", {"localizations": {
+            "pt-BR": unit("%1$(a)@ e %2$(b)@"), "en": unit("%1$(a)@ and %2$(b)@")}})
+        self.assertReports("espera 1 parâmetro(s) e recebe 0", notice=NOTICE.replace(", place)", ")"))
+        self.assertReports("espera 1 parâmetro(s) e recebe 2", notice=NOTICE.replace(", place)", ", place, 2)"))
+        call = 'let t = AppText("sample.two", %s)\n'
+        self.assertReports("espera 2 parâmetro(s) e recebe 1", change=two, notice=NOTICE + call % '"\\(a) e \\(b)", a')
+        self.assertReports("espera 2 parâmetro(s) e recebe 1", change=two, notice=NOTICE + call % "title, a")
+        for arguments in ['"\\(a) e \\(b)", f(a, b), "x, y)"', '"\\(a)" + " e \\(b)", [a, b], c.map { ($0, 1) }',
+                          "title(a, b),\n    a,\n    b\n"]:
+            with self.subTest(arguments):
+                self.assertEqual(self.problems(change=two, notice=NOTICE + call % arguments), [])
+
     def test_literals_on_screen(self):
         for line in ['Text("Novo texto")', 'Button("Salvar") {}', 'x.help("Ajuda \\(name)")', 'x.accessibilityLabel(\n"Fechar")',
                      'view.setAccessibilityLabel("Editor")', 'model.showToast("Pronto")']:

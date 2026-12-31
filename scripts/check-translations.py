@@ -111,8 +111,30 @@ def scan_literal(text, start):
     return parts + [buffer], i + 1
 
 
+def count_arguments(text, position):
+    """Quantos argumentos vão de `position` até fechar a chamada, sem contar vírgulas de strings e expressões internas."""
+    depth, count, pending = 0, 0, False
+    while position < len(text):
+        character = text[position]
+        if character == '"':
+            position, pending = scan_literal(text, position)[1], True
+            continue
+        if character in ")]}":
+            if depth == 0:
+                break
+            depth -= 1
+        elif character in "([{":
+            depth += 1
+        if character == "," and depth == 0:
+            count, pending = count + 1, False
+        elif not character.isspace():
+            pending = True
+        position += 1
+    return count + pending
+
+
 def app_texts(text):
-    """Cada `AppText("chave", "fonte"...)` do código: (posição, chave, partes do texto fonte ou None)."""
+    """Cada `AppText("chave", fonte, ...)` do código: (posição, chave, partes do texto fonte ou None, parâmetros)."""
     for match in re.finditer(r'\bAppText\(\s*"([^"\\]*)"\s*,\s*', text):
         source, position = None, match.end()
         while text[position:position + 1] == '"':
@@ -120,7 +142,7 @@ def app_texts(text):
             source = (source or []) + part
             joined = re.compile(r"\s*\+\s*").match(text, position)
             position = joined.end() if joined else position
-        yield match.start(), match[1], source
+        yield match.start(), match[1], source, count_arguments(text, match.end()) - 1
 
 
 def same_text(source, value):
@@ -153,7 +175,7 @@ def check_code(root, strings):
             number = text.count("\n", 0, position) + 1
             return f"{name}:{number}", OPT_OUT in lines[number - 1]
 
-        for position, key, source in app_texts(text):
+        for position, key, source, received in app_texts(text):
             where, _ = at(position)
             if not key or SIMULATED.search(name):
                 continue
@@ -161,6 +183,10 @@ def check_code(root, strings):
                 problems.append(f"{where}: chave ausente do catálogo: {key}")
                 continue
             used.add(key)
+            expected = {position for localization in strings[key]["localizations"].values() for unit in values(localization).values()
+                        for position in parameters(unit["value"])[0]}
+            if received != len(expected):
+                problems.append(f"{where}: {key} espera {len(expected)} parâmetro(s) e recebe {received}")
             if source is None:
                 continue
             # O texto fonte do código é o que fica salvo e vai aos agentes: precisa ser o mesmo do catálogo.
