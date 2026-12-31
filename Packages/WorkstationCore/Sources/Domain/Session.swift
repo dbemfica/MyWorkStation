@@ -173,6 +173,8 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
     public var lastError: NormalizedError?
     public var createdAt: Date
     public var updatedAt: Date
+    /// Quando a sessão concluiu, falhou ou passou a aguardar ação.
+    public var sidebarEventAt: Date?
     /// Atividade do agente (comandos, arquivos, ferramentas…), intercalada com as mensagens.
     public var activities: [ActivityItem]
     /// Último plano publicado pelo agente.
@@ -283,7 +285,7 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, title, project, projectID, workingDirectory, selection, status, messages, draft, context, promptHistory, subagents, subagentRuns
-        case pendingApprovals, pendingQuestions, activeRunID, bindings, handoffs, contextGeneration, lastError, createdAt, updatedAt
+        case pendingApprovals, pendingQuestions, activeRunID, bindings, handoffs, contextGeneration, lastError, createdAt, updatedAt, sidebarEventAt
         case activities, plan, usageRecords, contextUsage, runtimeInfo, permissionMode, queuedMessages
         case isPlanning, planProposal, refinement, referencePicks
         case goal, forkSourceRef, forkSourceRunID, forkSourceThrough, pendingHandoff, promptSuggestion
@@ -320,6 +322,7 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
         lastError = try c.decodeIfPresent(NormalizedError.self, forKey: .lastError)
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
+        sidebarEventAt = try c.decodeIfPresent(Date.self, forKey: .sidebarEventAt)
         activities = try c.decodeIfPresent([ActivityItem].self, forKey: .activities) ?? []
         plan = try c.decodeIfPresent(AgentPlan.self, forKey: .plan)
         usageRecords = try c.decodeIfPresent([UsageRecord].self, forKey: .usageRecords) ?? []

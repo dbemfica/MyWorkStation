@@ -2126,7 +2126,9 @@ public final class SessionsController {
 
     func mutate(_ id: SessionID, _ change: Change = .all, _ body: (inout AgentSession) -> Void) {
         guard let i = sessions.firstIndex(where: { $0.id == id }) else { return }
+        let previousStatus = SessionOrganizer.eventStatus(sessions[i])
         body(&sessions[i])
+        recordSidebarEvent(at: i, previousStatus: previousStatus)
         sessions[i].updatedAt = Date()
         sync(at: i, change)
         changed()
@@ -2134,9 +2136,17 @@ public final class SessionsController {
 
     private func replace(_ s: AgentSession) {
         guard let i = sessions.firstIndex(where: { $0.id == s.id }) else { return }
+        let previousStatus = SessionOrganizer.eventStatus(sessions[i])
         sessions[i] = s
+        recordSidebarEvent(at: i, previousStatus: previousStatus)
         sync(at: i, .all)
         changed()
+    }
+
+    private func recordSidebarEvent(at index: Int, previousStatus: SessionStatus?) {
+        let currentStatus = SessionOrganizer.eventStatus(sessions[index])
+        guard previousStatus != currentStatus else { return }
+        sessions[index].sidebarEventAt = currentStatus == nil ? nil : now()
     }
 
     // MARK: Projeções
