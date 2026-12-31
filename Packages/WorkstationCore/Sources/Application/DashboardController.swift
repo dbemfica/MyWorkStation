@@ -79,12 +79,11 @@ public final class DashboardController {
         update()
     }
 
-    /// Confere os prazos de tempos em tempos, depois da leitura da abertura. Sem a janela à vista, nada é lido.
-    public func keepFresh(every interval: Duration = .seconds(60), isVisible: @MainActor () -> Bool) async {
-        while !Task.isCancelled {
-            do { try await Task.sleep(for: interval) } catch { return }
-            if isVisible() { await refresh() }
-        }
+    /// Lê o que venceu ao abrir a tela e a cada volta dela, e confere os prazos de tempos em tempos enquanto está à vista.
+    @ObservationIgnored public private(set) lazy var polling = makePolling(SystemPaceScheduler.shared)
+
+    func makePolling(_ scheduler: any PaceScheduler) -> PeriodicRound {
+        PeriodicRound(scheduler: scheduler, resume: .always, pace: { RefreshPace($0).dashboard }) { [weak self] in await self?.refresh() }
     }
 
     /// Algo mudou no serviço pelo próprio app: a próxima abertura relê os planos.

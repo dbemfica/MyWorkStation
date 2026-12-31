@@ -25,6 +25,8 @@ public final class PeriodicRound {
     private var wait: PaceWait?
     private var round: Task<Void, Never>?
     private var wasCancelled = false
+    /// Pediram uma rodada enquanto outra estava em curso.
+    private var runsAgain = false
 
     public init(scheduler: any PaceScheduler, resume: Resume, cancelsWork: Bool = false,
                 pace: @escaping @MainActor (WindowActivity) -> Duration?, hasResult: @escaping @MainActor () -> Bool = { true },
@@ -53,6 +55,15 @@ public final class PeriodicRound {
     public func release(_ consumer: AnyHashable) {
         guard consumers.removeValue(forKey: consumer) != nil else { return }
         update()
+    }
+
+    /// Algo mudou: roda já, ou logo depois da rodada em curso. Sem janela à vista, fica para a volta.
+    public func runNow() {
+        guard interval != nil else { return }
+        guard round == nil else { runsAgain = true; return }
+        wait?.cancel()
+        wait = nil
+        start()
     }
 
     private func update() {
@@ -90,6 +101,7 @@ public final class PeriodicRound {
 
     private func start() {
         guard round == nil else { return }
+        runsAgain = false
         round = Task { [weak self, work] in
             await work()
             self?.finish()
@@ -106,6 +118,6 @@ public final class PeriodicRound {
             return
         }
         base = scheduler.now
-        arrange()
+        if runsAgain, interval != nil { start() } else { arrange() }
     }
 }

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import Domain
+import TestSupport
 @testable import Application
 
 /// Origem fictícia que conta as leituras e pode ficar presa até o teste liberar.
@@ -206,14 +207,39 @@ struct DashboardControllerTests {
         #expect((source.plans, source.histories.count) == (2, 1))
     }
 
+    /// Montada oculta, a tela só lê quando aparece; depois confere os prazos a cada minuto, e lê só o que venceu.
     @Test func nothingIsReadWhileTheWindowIsHidden() async throws {
-        let c = make(MemoryStore())
-        var checks = 0
-        let loop = Task { await c.keepFresh(every: .milliseconds(1)) { checks += 1; return false } }
-        while checks < 5 { try await Task.sleep(for: .milliseconds(1)) }
-        loop.cancel()
-        await loop.value
-        #expect(source.plans == 0)
+        let c = make(MemoryStore()), pace = VirtualPace()
+        let round = c.makePolling(pace)
+        @MainActor func finish() async throws {
+            for _ in 0..<2_000 where round.isRunning { try await Task.sleep(for: .milliseconds(1)) }
+            #expect(!round.isRunning)
+        }
+        round.use(by: "janela", .hidden)
+        round.runNow()
+        pace.advance(by: .seconds(3600))
+        #expect(!round.isRunning && pace.wakeups == 0 && source.plans == 0)
+        round.use(by: "janela", .visible)
+        try await finish()
+        #expect(source.plans == 1)
+        clock.now += DashboardController.planLifetime
+        pace.advance(by: .seconds(60) - .milliseconds(1))
+        #expect(!round.isRunning)
+        pace.advance(by: .milliseconds(1))
+        try await finish()
+        #expect(source.plans == 2)
+        // Uma origem nova pede a leitura na hora, sem esperar o minuto.
+        c.expirePlans()
+        round.runNow()
+        try await finish()
+        #expect(source.plans == 3 && pace.pending == 1)
+        round.use(by: "janela", .covered)
+        #expect(pace.pending == 0)
+        // A volta confere os prazos; o que ainda vale não é relido.
+        round.use(by: "janela", .focused)
+        #expect(round.isRunning)
+        try await finish()
+        #expect(source.plans == 3)
     }
 
     @Test func filteringDoesNotReadTheService() async {

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Domain
+import Application
 
 /// Estado da janela para as telas dela. Relógios e efeitos leem daqui; mudar de estado não refaz mais nada.
 @MainActor
@@ -277,6 +278,33 @@ struct ThreadPresence: ViewModifier {
 
     private func show(_ session: SessionID) {
         if let presentation { model.windows.show(session, in: presentation, token: token, onResume: onResume) }
+    }
+}
+
+/// Mantém a consulta periódica no ritmo da janela enquanto a tela está montada. `nil` não consulta nada.
+struct UsesRound: ViewModifier {
+    @Environment(\.windowPresentation) private var presentation
+    @State private var use = RoundUse()
+    let round: PeriodicRound?
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { use.set(round, presentation) }
+            .onChange(of: presentation?.pace) { use.set(round, presentation) }
+            .onChange(of: round.map(ObjectIdentifier.init)) { use.set(round, presentation) }
+            .onDisappear { use.set(nil, presentation) }
+    }
+}
+
+@MainActor
+private final class RoundUse {
+    private let token = UUID()
+    private var round: PeriodicRound?
+
+    func set(_ new: PeriodicRound?, _ presentation: WindowPresentation?) {
+        if new !== round { round?.release(token) }
+        round = new
+        new?.use(by: token, presentation?.activity ?? .focused)
     }
 }
 

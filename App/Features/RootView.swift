@@ -63,10 +63,7 @@ struct RootView: View {
             Text(model.recoveryWarning ?? "")
         }
         .modifier(GitFolderSync())
-        .task(id: model.git.roots) {
-            guard !model.git.roots.isEmpty else { return }
-            await model.git.refreshPeriodically { NSApplication.shared.occlusionState.contains(.visible) }
-        }
+        .modifier(UsesRound(round: model.git.roots.isEmpty ? nil : model.git.polling))
         .environment(\.fontPreferences, model.preferences.font)
         .environment(\.entranceMemory, entrances)
         .modifier(WindowActivityScope())

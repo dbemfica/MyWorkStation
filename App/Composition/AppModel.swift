@@ -88,6 +88,7 @@ final class AppModel {
     /// Abertura de arquivos locais não-imagem clicados em links da conversa.
     @ObservationIgnored var openLocalFile: (URL) -> Bool
     let capture: CaptureController
+    @ObservationIgnored private(set) lazy var mirrors = DeviceMirrorStore { [capture] in try await capture.screenshot($0) }
     @ObservationIgnored let browsers = BrowserStore()
     /// Sessão aguardando a confirmação de exclusão.
     var sessionToDelete: AgentSession?

@@ -5,6 +5,7 @@ import Testing
 import Adapters
 import Application
 import Domain
+import TestSupport
 
 /// Arquivos, espelhamento e diff do Git: resultado atrasado não aparece no lugar errado, e nada roda sem tela.
 @MainActor
@@ -144,21 +145,48 @@ struct SidePanelToolsTests {
 }
 
 extension SidePanelToolsTests {
-    @Test("com a janela coberta o espelho não captura, e volta quando ela aparece")
-    func hiddenWindowDoesNotCapture() async {
-        let mirror = DeviceMirror()
+    @Test("com a janela coberta o espelho não captura nem acorda, descarta o quadro tardio e volta quando ela aparece")
+    func hiddenWindowDoesNotCapture() async throws {
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=")!
         let device = DeviceTarget(id: "a", name: "a", platform: .iOSSimulator, isRunning: true)
-        nonisolated(unsafe) var visible = false, checks = 0, captures = 0
-        let task = Task {
-            await mirror.run(device, interval: .milliseconds(2), isVisible: { checks += 1; return visible }) { _ in captures += 1; return Data() }
+        let pace = VirtualPace(), open = Mutex(true), captures = Mutex(0)
+        let store = DeviceMirrorStore(scheduler: pace) { _ in
+            captures.withLock { $0 += 1 }
+            while !open.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(1)) }
+            return png
         }
-        for _ in 0..<600 where checks < 5 { try? await Task.sleep(for: .milliseconds(3)) }
-        #expect(checks >= 5)
-        #expect(captures == 0)
-        visible = true
-        for _ in 0..<600 where captures < 2 { try? await Task.sleep(for: .milliseconds(3)) }
-        #expect(captures >= 2)
-        task.cancel()
-        await task.value
+        let mirror = store.mirror(for: device)
+        #expect(store.mirror(for: device) === mirror, "dois painéis do mesmo dispositivo dividem a captura")
+        let round = try #require(mirror.round)
+        @MainActor func count() -> Int { captures.withLock { $0 } }
+
+        round.use(by: "a", .covered)
+        round.use(by: "b", .hidden)
+        pace.advance(by: .seconds(60))
+        #expect(count() == 0 && pace.wakeups == 0 && !round.isRunning)
+
+        // Aparece: captura já, e depois no ritmo da janela mais ativa.
+        round.use(by: "a", .visible)
+        await settle { mirror.frame != nil && !round.isRunning }
+        pace.advance(by: .milliseconds(4_999))
+        #expect(!round.isRunning && count() == 1)
+        round.use(by: "b", .focused)
+        await settle { count() == 2 && !round.isRunning }
+        pace.advance(by: .milliseconds(1_999))
+        #expect(!round.isRunning)
+
+        // Encobrir no meio da captura: o quadro que chega depois não entra.
+        open.withLock { $0 = false }
+        let frame = mirror.frame
+        pace.advance(by: .milliseconds(1))
+        await settle { count() == 3 }
+        round.use(by: "a", .hidden)
+        round.use(by: "b", .hidden)
+        open.withLock { $0 = true }
+        await settle { !round.isRunning }
+        #expect(mirror.frame === frame && pace.pending == 0)
+        round.release("a")
+        round.release("b")
+        #expect(!round.isUsed)
     }
 }

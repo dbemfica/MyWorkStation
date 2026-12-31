@@ -1,8 +1,10 @@
 import Adapters
+import Domain
 import Foundation
 import Observation
 import os
 import Testing
+import TestSupport
 
 /// A consulta periódica do Git só trabalha com o app à vista e só avisa as telas quando algo mudou.
 @MainActor
@@ -37,20 +39,40 @@ struct GitPollingTests {
         return notified.withLock { $0 }
     }
 
-    @Test("sem o app à vista, nenhum comando roda; ao voltar, a consulta continua")
+    @Test("sem janela à vista, nenhum comando roda e nada acorda; ao voltar, a consulta vencida roda uma vez")
     func hiddenAppRunsNothing() async throws {
         let (git, runner) = await opened()
-        let before = runner.state.withLock { $0.commands }
-        var visible = false
-        var checks = 0
-        let loop = Task { await git.refreshPeriodically(every: .milliseconds(1)) { checks += 1; return visible } }
-        defer { loop.cancel() }
-        for _ in 0..<1000 where checks < 5 { try await Task.sleep(for: .milliseconds(2)) }
-        #expect(checks >= 5)
-        #expect(runner.state.withLock { $0.commands } == before)
-        visible = true
-        for _ in 0..<1000 where runner.state.withLock({ $0.commands }) == before { try await Task.sleep(for: .milliseconds(2)) }
-        #expect(runner.state.withLock { $0.commands } > before)
+        let pace = VirtualPace()
+        let round = git.makePolling(pace)
+        @MainActor func commands() -> Int { runner.state.withLock { $0.commands } }
+        /// Avança o relógio e diz quantas consultas terminaram.
+        @MainActor func advance(_ time: Duration) async throws -> Bool {
+            let before = commands()
+            pace.advance(by: time)
+            try await TestModel.waitUntil("a consulta termina") { !round.isRunning }
+            return commands() > before
+        }
+        for (activity, interval) in [(WindowActivity.focused, 3), (.visible, 15)] {
+            round.use(by: "janela", activity)
+            _ = try await advance(.seconds(interval))
+            #expect(try await advance(.seconds(interval) - .milliseconds(1)) == false)
+            #expect(try await advance(.milliseconds(1)))
+        }
+        for activity in [WindowActivity.covered, .hidden] {
+            round.use(by: "janela", activity)
+            let wakeups = pace.wakeups
+            #expect(try await advance(.seconds(600)) == false)
+            #expect(pace.wakeups == wakeups && pace.pending == 0)
+        }
+        round.use(by: "janela", .visible)
+        #expect(round.isRunning)
+        #expect(try await advance(.zero))
+        // Ida e volta rápida: ainda não venceu.
+        round.use(by: "janela", .hidden)
+        round.use(by: "janela", .focused)
+        #expect(!round.isRunning && pace.pending == 1)
+        round.release("janela")
+        #expect(pace.pending == 0 && !round.isUsed)
     }
 
     @Test("status igual não avisa as telas; status diferente avisa")

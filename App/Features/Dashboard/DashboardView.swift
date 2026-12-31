@@ -114,10 +114,8 @@ private struct DashboardRefresh: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .task(id: model.dashboardSources) {
-                await model.dashboard.refresh()
-                await model.dashboard.keepFresh { NSApplication.shared.occlusionState.contains(.visible) }
-            }
+            .modifier(UsesRound(round: model.dashboard.polling))
+            .onChange(of: model.dashboardSources) { model.dashboard.polling.runNow() }
             .onChange(of: model.dashboardIssues) { model.dashboard.update() }
     }
 }
