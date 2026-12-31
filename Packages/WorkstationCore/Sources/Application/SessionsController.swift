@@ -79,7 +79,15 @@ public final class SessionsController {
     /// Comandos do usuário em andamento que saíram da conversa ao rebobinar: hora de encerrar os processos.
     @ObservationIgnored public var onUserCommandsRemoved: (([String]) -> Void)?
     /// Intervalo mínimo entre publicações do que chega em trechos (~30 por segundo).
+    /// Vale com uma janela em foco; nos outros estados, vale `RefreshPace`.
     @ObservationIgnored public var streamInterval: Duration = .milliseconds(33)
+    /// Relógio dos lotes (virtual nos testes).
+    @ObservationIgnored public var pace: any PaceScheduler = SystemPaceScheduler.shared
+    /// Estado da janela mais ativa do app.
+    @ObservationIgnored public private(set) var activity = WindowActivity.focused
+    /// Chegou um trecho que muda a sessão, mesmo que a tela só o receba depois. Quem liga este aviso agenda a gravação
+    /// por ele: a publicação do lote deixa de passar por `onChange`, para não parecer uma mudança nova.
+    @ObservationIgnored public var onStreamInput: (() -> Void)?
     /// Ritmo da resposta em andamento na tela; a sessão guarda sempre o texto inteiro. Vale para conversas montadas depois.
     @ObservationIgnored public var revealPacing = RevealPacing() {
         didSet { for projection in projections.values { projection.revealPacing = revealPacing } }
@@ -1673,30 +1681,74 @@ public final class SessionsController {
     /// Trechos recebidos e ainda não publicados na sessão. Cada publicação refaz as telas que observam as
     /// sessões; juntar os trechos evita que a interface fique para trás do agente.
     private struct PendingStream {
+        /// Limites do que espera fora da sessão. Ao chegar a um deles, os trechos entram nela, sem ir à tela.
+        static let byteLimit = 256 * 1024
+        static let eventLimit = 512
+
         let selection: AgentSelection
         var text = ""
         var outputs: [(activityID: String, delta: String)] = []
         var usage: [UsageRecord] = []
+        var bytes = 0
+        var events = 0
+
+        var isFull: Bool { bytes >= Self.byteLimit || events >= Self.eventLimit }
+    }
+
+    /// O que já está na sessão e as telas ainda não receberam.
+    private struct UnshownStream {
+        /// Entrou uma mensagem nova.
+        var isStructural = false
+        var message: UUID?
+        var activities: [String] = []
     }
 
     @ObservationIgnored private var pendingStreams: [SessionID: PendingStream] = [:]
-    /// Intervalo em curso desde a última publicação, por sessão.
-    @ObservationIgnored private var streamTimers: [SessionID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var unshownStreams: [SessionID: UnshownStream] = [:]
+    @ObservationIgnored private var streamBatches: [SessionID: PacedBatch] = [:]
 
     func hasPendingStream(_ id: SessionID) -> Bool { pendingStreams[id] != nil }
 
     /// Publica já tudo o que chegou (ex.: antes de salvar o estado).
     public func flushStreams() {
-        for id in Array(pendingStreams.keys) { publishStream(id) }
+        for id in Set(pendingStreams.keys).union(unshownStreams.keys) { publishStream(id) }
+    }
+
+    /// Leva à sessão tudo o que chegou, sem avisar as telas nem mexer nos prazos delas. Para gravar.
+    public func absorbStreams() {
+        for id in Array(pendingStreams.keys) { absorbStream(id) }
+    }
+
+    /// Sessão com tudo o que já chegou, para ações que usam o conteúdo. A tela continua no ritmo dela.
+    public func currentSession(_ id: SessionID) -> AgentSession? {
+        absorbStream(id)
+        return session(id)
+    }
+
+    private var currentStreamInterval: Duration? { activity == .focused ? streamInterval : RefreshPace(activity).stream }
+
+    /// Troca o ritmo dos lotes. Quando uma janela volta à vista ou ao foco, o que chegou aparece de uma vez.
+    public func setActivity(_ new: WindowActivity) {
+        guard new != activity else { return }
+        let catchesUp = new.catchesUp(from: activity)
+        activity = new
+        for batch in streamBatches.values {
+            if catchesUp { batch.flush() }
+            batch.setInterval(currentStreamInterval)
+        }
     }
 
     /// Guarda texto, saída de comando e uso, que chegam em trechos. O primeiro aparece na hora; os seguintes esperam
     /// o intervalo. Retorna `false` para os demais eventos, que são tratados na hora.
     private func receiveChunk(_ event: AgentEvent, session id: SessionID, userMessageID: UUID, selection: AgentSelection) -> Bool {
-        var pending = pendingStreams[id] ?? PendingStream(selection: selection)
+        // Fora do dicionário enquanto muda: assim o texto acumulado não é copiado a cada trecho.
+        var pending = pendingStreams.removeValue(forKey: id) ?? PendingStream(selection: selection)
+        var keepsPending = true
+        defer { if keepsPending, pending.events > 0 { pendingStreams[id] = pending } }
         switch event {
         case .textDelta(let delta):
             pending.text += delta
+            pending.bytes += delta.utf8.count
         case .activityUpdated(let update), .subagentEvent(_, .activityUpdated(let update)):
             guard let delta = update.outputDelta, update == ActivityUpdate(id: update.id, outputDelta: delta) else { return false }
             if let last = pending.outputs.indices.last, pending.outputs[last].activityID == update.id {
@@ -1704,6 +1756,7 @@ public final class SessionsController {
             } else {
                 pending.outputs.append((update.id, delta))
             }
+            pending.bytes += delta.utf8.count
         case .usageUpdated(let usage):
             // A execução, o modelo e a data são os de agora, mesmo que o lote saia depois.
             guard let s = session(id) else { return true }
@@ -1719,12 +1772,22 @@ public final class SessionsController {
             return false
         }
         guard session(id) != nil else { return true }
+        pending.events += 1
+        keepsPending = false
         pendingStreams[id] = pending
-        if streamTimers[id] == nil {
-            publishStream(id)
-            startStreamTimer(id)
-        }
+        let isFull = pending.isFull
+        pending = PendingStream(selection: selection)
+        if isFull { absorbStream(id) }
+        streamBatch(id).note()
+        onStreamInput?()
         return true
+    }
+
+    private func streamBatch(_ id: SessionID) -> PacedBatch {
+        if let batch = streamBatches[id] { return batch }
+        let batch = PacedBatch(scheduler: pace, interval: currentStreamInterval) { [weak self] in self?.publishStream(id) }
+        streamBatches[id] = batch
+        return batch
     }
 
     /// O que o runtime informou à conta, também enquanto outra está selecionada.
@@ -1732,48 +1795,53 @@ public final class SessionsController {
         s.selection.account == account ? s.runtimeInfo : s.binding(account)?.runtimeInfo
     }
 
-    private func startStreamTimer(_ id: SessionID) {
-        let interval = streamInterval
-        streamTimers[id] = Task { [weak self] in
-            try? await Task.sleep(for: interval)
-            guard !Task.isCancelled, let self else { return }
-            self.streamTimers[id] = nil
-            guard self.hasPendingStream(id) else { return }
-            self.publishStream(id)
-            self.startStreamTimer(id)
-        }
+    /// Leva os trechos guardados para a sessão e para as telas numa única mudança.
+    private func publishStream(_ id: SessionID) {
+        absorbStream(id)
+        showStream(id)
     }
 
-    /// Leva os trechos guardados para a sessão numa única mudança.
-    private func publishStream(_ id: SessionID) {
-        guard let pending = pendingStreams.removeValue(forKey: id), let i = sessions.firstIndex(where: { $0.id == id }) else { return }
-        var appended = false
+    /// Leva os trechos guardados para a sessão. Usa `_sessions`, que não avisa tela nenhuma; `showStream` avisa depois.
+    private func absorbStream(_ id: SessionID) {
+        guard let pending = pendingStreams.removeValue(forKey: id), let i = _sessions.firstIndex(where: { $0.id == id }) else { return }
+        var unshown = unshownStreams.removeValue(forKey: id) ?? UnshownStream()
         if !pending.text.isEmpty {
             // A mensagem em andamento é quase sempre a última; o ID confirma a posição.
-            if let mid = streamingMessage[id], let j = sessions[i].messages.lastIndex(where: { $0.id == mid }) {
-                sessions[i].messages[j].text += pending.text
+            if let mid = streamingMessage[id], let j = _sessions[i].messages.lastIndex(where: { $0.id == mid }) {
+                _sessions[i].messages[j].text += pending.text
             } else {
                 let m = Message(role: .agent, text: pending.text, state: .streaming, selection: pending.selection,
-                                runID: sessions[i].activeRunID)
+                                runID: _sessions[i].activeRunID)
                 streamingMessage[id] = m.id
-                sessions[i].messages.append(m)
-                appended = true
+                _sessions[i].messages.append(m)
+                unshown.isStructural = true
             }
+            // Texto em duas mensagens desde a última vez: a conversa compara tudo.
+            if let known = unshown.message, known != streamingMessage[id] { unshown.isStructural = true }
+            unshown.message = streamingMessage[id]
         }
-        for output in pending.outputs { sessions[i].updateActivity(ActivityUpdate(id: output.activityID, outputDelta: output.delta)) }
-        for record in pending.usage { sessions[i].recordUsage(record) }
-        sessions[i].updatedAt = Date()
-        if appended {
-            sync(at: i, .all)
-        } else {
-            sync(at: i, .stream(message: pending.text.isEmpty ? nil : streamingMessage[id], activities: pending.outputs.map(\.activityID)))
+        for output in pending.outputs {
+            _sessions[i].updateActivity(ActivityUpdate(id: output.activityID, outputDelta: output.delta))
+            if !unshown.activities.contains(output.activityID) { unshown.activities.append(output.activityID) }
         }
-        changed()
+        for record in pending.usage { _sessions[i].recordUsage(record) }
+        _sessions[i].updatedAt = Date()
+        unshownStreams[id] = unshown
+    }
+
+    /// Avisa as telas do que entrou na sessão desde a última vez.
+    private func showStream(_ id: SessionID) {
+        streamBatches[id]?.settle()
+        guard let unshown = unshownStreams.removeValue(forKey: id), let i = _sessions.firstIndex(where: { $0.id == id }) else { return }
+        withMutation(keyPath: \.sessions) {}
+        sync(at: i, unshown.isStructural ? .all : .stream(message: unshown.message, activities: unshown.activities))
+        if onStreamInput == nil { changed() }
     }
 
     private func endStream(_ id: SessionID) {
-        streamTimers.removeValue(forKey: id)?.cancel()
+        streamBatches.removeValue(forKey: id)?.cancel()
         pendingStreams[id] = nil
+        unshownStreams[id] = nil
     }
 
     // MARK: Eventos
@@ -2147,6 +2215,7 @@ public final class SessionsController {
         switch change {
         case .all:
             projection.syncAll(session)
+            unshownStreams[session.id] = nil
             searchRevision += 1
         case .info: projection.syncInfo(session)
         case .stream(let message, let activities):

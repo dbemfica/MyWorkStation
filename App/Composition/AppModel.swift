@@ -110,7 +110,7 @@ final class AppModel {
     var messageDrafts: [String: String] = [:]
 
     @ObservationIgnored private(set) lazy var saver = StateSaver(
-        store: store, prepare: { [weak self] in self?.sessions.flushStreams() }, capture: { [weak self] in self?.persistedState() })
+        store: store, prepare: { [weak self] in self?.sessions.absorbStreams() }, capture: { [weak self] in self?.persistedState() })
     /// Dados do Dashboard, guardados num arquivo próprio.
     @ObservationIgnored private(set) lazy var dashboard = makeDashboard()
     @ObservationIgnored let dashboardFolder: URL
@@ -119,7 +119,7 @@ final class AppModel {
 
     /// A mensagem inteira: a tela mostra a resposta em andamento com atraso, em blocos. Só em ações, nunca no `body`.
     private func fullMessage(_ shown: Message, in session: SessionID) -> Message {
-        sessions.session(session)?.messages.last { $0.id == shown.id } ?? shown
+        sessions.currentSession(session)?.messages.last { $0.id == shown.id } ?? shown
     }
 
     func copyMessage(_ shown: Message, in session: SessionID) {
@@ -229,6 +229,7 @@ final class AppModel {
         releaseOrphanPanels()
         sessions.stash = restored?.draftStash ?? DraftStash()
         sessions.onChange = { [weak self] in self?.scheduleSave() }
+        sessions.onStreamInput = { [weak self] in self?.scheduleSave() }
         for connector in composition.registry.connectors {
             if let runtime = connector.port((any AgentRuntimePort).self) { sessions.observe(runtime) }
         }
