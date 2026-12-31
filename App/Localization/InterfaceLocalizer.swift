@@ -55,7 +55,12 @@ final class InterfaceLocalizer {
         // Sem sondagem: o macOS avisa a mudança, e a volta ao primeiro plano cobre o que não gerou aviso.
         observers = [NSLocale.currentLocaleDidChangeNotification, NSApplication.didBecomeActiveNotification].map { name in
             system.center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refresh() }
+                // O aviso sai na thread de quem o postou.
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated { self?.refresh() }
+                } else {
+                    Task { @MainActor in self?.refresh() }
+                }
             }
         }
     }

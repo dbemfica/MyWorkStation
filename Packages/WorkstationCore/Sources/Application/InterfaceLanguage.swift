@@ -23,8 +23,11 @@ public enum EffectiveLanguage: String, Hashable, Sendable, CaseIterable {
     }
 
     private static func matching(_ identifier: String) -> EffectiveLanguage? {
-        let normalized = identifier.trimmingCharacters(in: .whitespaces).lowercased()
-        switch normalized.split(omittingEmptySubsequences: false, whereSeparator: { "-_@".contains($0) }).first {
+        // Depois de `@` vêm opções de região e formato, que não decidem o idioma.
+        let name = identifier.trimmingCharacters(in: .whitespaces).lowercased().split(separator: "@", omittingEmptySubsequences: false)[0]
+        let parts = name.split(omittingEmptySubsequences: false, whereSeparator: { "-_".contains($0) })
+        guard parts.allSatisfy({ (1...8).contains($0.count) && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } }) else { return nil }
+        switch parts.first {
         case "pt": return .portuguese
         case "en": return .english
         default: return nil
