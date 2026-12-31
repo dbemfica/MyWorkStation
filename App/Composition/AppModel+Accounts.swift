@@ -29,28 +29,28 @@ extension AppModel {
     // MARK: Nomes
 
     /// "Claude Code" ou, com mais de uma conta, "Claude Code · Empresa".
-    func agentLabel(_ ref: AgentAccountRef) -> String {
-        [agentShortName(ref.providerID), sessions.accountLabel(ref)].compactMap { $0 }.joined(separator: " · ")
+    func agentLabel(_ ref: AgentAccountRef) -> UIText {
+        .joined([.verbatim(agentShortName(ref.providerID)), sessions.accountLabel(ref).map { UIText($0) }])
     }
 
     /// Agente de uma mensagem da fila presa a outro agente ou conta; `nil` quando ela vai para o selecionado.
-    func queuedAgentLabel(_ queued: QueuedMessage, in session: AgentSession) -> String? {
+    func queuedAgentLabel(_ queued: QueuedMessage, in session: AgentSession) -> UIText? {
         guard let account = queued.selection?.account, account != session.selection.account else { return nil }
         return agentLabel(account)
     }
 
     /// Autor de uma resposta: agente, conta e modelo com que ela foi feita.
-    func authorLabel(_ selection: AgentSelection) -> String {
+    func authorLabel(_ selection: AgentSelection) -> UIText {
         let name = modelName(selection)
-        return name.isEmpty ? agentLabel(selection.account) : "\(agentLabel(selection.account)) · \(name)"
+        return .joined([agentLabel(selection.account), name.isEmpty ? nil : KnownName.model(name)])
     }
 
     /// Cabeçalho do turno, ao lado do ícone do agente: "Opus 5.6 · Baixo" ou, com mais de uma conta, "Opus 5.6 · Baixo · Empresa".
-    func turnLabel(_ selection: AgentSelection) -> String? {
+    func turnLabel(_ selection: AgentSelection) -> UIText? {
         let name = modelName(selection)
-        let parts = [name.isEmpty ? nil : name, selection.effort.map(EffortLabel.text), sessions.accountLabel(selection.account)]
-        let label = parts.compactMap { $0 }.joined(separator: " · ")
-        return label.isEmpty ? nil : label
+        let parts = [name.isEmpty ? nil : KnownName.model(name), selection.effort.map(EffortLabel.text), sessions.accountLabel(selection.account).map { UIText($0) }]
+            .compactMap { $0 }
+        return parts.isEmpty ? nil : .joined(parts)
     }
 
     /// Nome do modelo no catálogo, com a versão; fora dele, o ID.
@@ -63,33 +63,33 @@ extension AppModel {
     func pickerAgents(of descriptor: ConnectorDescriptor) -> [PickerAgent] {
         let named = agentDescriptors.contains { accounts.hasSeveral($0.id) }
         return accounts.accounts(of: descriptor.id).map { account in
-            let offline = sessions.isRuntimeAvailable(account.ref) ? nil : named ? "Não conectada" : "Não conectado"
-            let detail = descriptor.isSimulated ? "Simulado" : [named ? account.name : nil, offline].compactMap { $0 }.joined(separator: " · ")
-            return PickerAgent(ref: account.ref, name: agentShortName(descriptor.id), detail: detail.isEmpty ? nil : detail)
+            let offline = sessions.isRuntimeAvailable(account.ref) ? nil : named ? UIText(.appNotConnected) : UIText(.appNotConnected1)
+            let detail = descriptor.isSimulated ? UIText(.appSimulated) : .joined([named ? UIText(account.nameText) : nil, offline])
+            return PickerAgent(ref: account.ref, name: agentShortName(descriptor.id), detail: named || offline != nil || descriptor.isSimulated ? detail : nil)
         }
     }
 
     // MARK: Configurações
 
     /// Adiciona a conta e abre o login oficial. Devolve o motivo quando não foi possível adicionar.
-    func addAccount(to provider: ConnectorID, name: String, existingFolder: String?) async -> String? {
+    func addAccount(to provider: ConnectorID, name: String, existingFolder: String?) async -> UIText? {
         do {
             let ref = try await accounts.add(to: provider, name: name, existingFolder: existingFolder)
             // O login espera a pessoa no navegador ou no Terminal: a folha não fica aberta até lá.
             Task { await runAccount(.connect, on: ref) }
             return nil
         } catch let failure as AgentAccountBook.Failure {
-            return failure.message
+            return UIText(failure.message)
         } catch {
-            return "Não foi possível criar a pasta da conta."
+            return UIText(.appCouldntCreateTheAccountFolder)
         }
     }
 
     /// Resumo da linha do agente com várias contas.
-    func accountsSummary(of provider: ConnectorID) -> (text: String, allConnected: Bool) {
+    func accountsSummary(of provider: ConnectorID) -> (text: UIText, allConnected: Bool) {
         let all = accounts.accounts(of: provider)
         let connected = all.filter { accounts.state($0.ref).isEstablished && accounts.block($0.ref) == nil }.count
-        return connected == all.count ? ("\(all.count) contas prontas", true) : ("\(connected) de \(all.count) contas prontas", false)
+        return connected == all.count ? (UIText(.appAccountsReady(count: all.count)), true) : (UIText(.appAccountsReadyOf(total: all.count, connected: "\(connected)")), false)
     }
 
     func runAccount(_ action: ConnectorAction, on ref: AgentAccountRef) async {
@@ -99,15 +99,15 @@ extension AppModel {
 
     func renameAccount(_ ref: AgentAccountRef, to name: String) {
         do { try accounts.rename(ref, to: name) } catch {
-            showToast((error as? AgentAccountBook.Failure)?.message ?? "Não foi possível renomear a conta.", tone: .error)
+            showToast((error as? AgentAccountBook.Failure).map { UIText($0.message) } ?? UIText(.appCouldntRenameTheAccount), tone: .error)
         }
     }
 
     func removeAccount(_ ref: AgentAccountRef) async {
-        let name = accounts.name(of: ref)
+        let name = accounts.nameText(of: ref)
         await accounts.remove(ref)
         await refreshTools()
-        showToast("Conta “\(name)” removida do app. O login na CLI e a pasta continuam como estavam.")
+        showToast(UIText { text in .appAccountRemoved(name: text(UIText(name))) })
     }
 
     func relinkAccount(_ ref: AgentAccountRef) async {
@@ -121,10 +121,10 @@ extension AppModel {
     }
 
     /// Para onde vão os textos auxiliares quando há um agente fixo.
-    var auxiliaryNotice: String? {
+    var auxiliaryNotice: UIText? {
         guard let fixed = preferences.auxiliarySelection else { return nil }
         let ref = AgentAccountRef(fixed.providerID, accounts.defaultAccount(of: fixed.providerID))
-        return "Nas conversas de outro agente, a mensagem e as mudanças do código são enviadas a \(agentLabel(ref))."
+        return UIText { [name = agentLabel(ref)] text in .appAuxiliaryNotice(agent: text(name)) }
     }
 
     /// Um item por agente e modelo: a conta dos textos auxiliares segue a conversa.
@@ -139,14 +139,13 @@ extension AppModel {
     // MARK: Paralelo e delegação
 
     /// Modelo de cada agente conectado, já na conta que a sessão auxiliar vai usar, com o nome dela.
-    func helperAgents(for session: AgentSession) -> [(name: String, selection: AgentSelection)] {
+    func helperAgents(for session: AgentSession) -> [(name: UIText, selection: AgentSelection)] {
         agentDescriptors.compactMap { descriptor in
             let ref = sessions.helperSelection(AgentSelection(providerID: descriptor.id, modelID: ""), from: session.id).account
             guard sessions.isRuntimeAvailable(ref), accounts.block(ref) == nil else { return nil }
             let models = sessions.catalog.filter { $0.providerID == descriptor.id && ($0.accountID ?? .main) == ref.accountID && $0.isAvailable }
             guard let model = models.first(where: \.isDefault) ?? models.first else { return nil }
-            let account = sessions.accountLabel(ref).map { " · \($0)" } ?? ""
-            return (descriptor.displayName + account,
+            return (.joined([.verbatim(descriptor.displayName), sessions.accountLabel(ref).map { UIText($0) }]),
                     AgentSelection(providerID: descriptor.id, accountID: ref.accountID, modelID: model.id, effort: model.defaultEffort))
         }
     }
@@ -157,7 +156,7 @@ extension AppModel {
     func accountNotice(for session: AgentSession) -> AccountNotice? {
         let ref = session.selection.account
         guard let block = accounts.block(ref) else { return nil }
-        return AccountNotice(block: block, agent: agentShortName(ref.providerID), account: accounts.name(of: ref))
+        return AccountNotice(block: block, agent: agentShortName(ref.providerID), account: UIText(accounts.nameText(of: ref)))
     }
 
     /// Contas conectadas para onde uma conversa nova pode ir.
@@ -171,35 +170,35 @@ extension AppModel {
         guard sessions.newConversation(from: id, with: ref) != nil else { return }
         isModelPickerPresented = false
         focusComposerToken += 1
-        showToast("Conversa nova na conta “\(accounts.name(of: ref))”, sem o histórico da anterior.")
+        showToast(UIText { [name = accounts.nameText(of: ref)] text in .appNewConversationInAccount(name: text(UIText(name))) })
     }
 }
 
 /// Texto e ação principal do bloqueio de uma conta.
 struct AccountNotice: Equatable {
     enum Action: Equatable { case relink, reconnect, confirmIdentity }
-    var title: String
-    var detail: String
+    var title: UIText
+    var detail: UIText
     var action: Action
-    var actionLabel: String
+    var actionLabel: UIText
 
-    init(block: AgentAccountBlock, agent: String, account: String) {
+    init(block: AgentAccountBlock, agent: String, account: UIText) {
         switch block {
         case .removed:
-            title = "A conta “\(account)” foi removida"
-            detail = "O histórico continua aqui. Para enviar, vincule a conta de novo ou abra uma conversa nova com outra conta."
+            title = UIText { [account] text in .appAccountWasRemoved(account: text(account)) }
+            detail = UIText(.appTheHistoryStaysHereToSend)
             action = .relink
-            actionLabel = "Vincular de novo"
+            actionLabel = UIText(.appLinkAgain)
         case .needsConnection:
-            title = "A conta “\(account)” precisa de conexão"
-            detail = "Nada foi enviado a outra conta. Reconecte ou abra uma conversa nova com outra conta."
+            title = UIText { [account] text in .appAccountNeedsToConnect(account: text(account)) }
+            detail = UIText(.appNothingWasSentToAnotherAccount)
             action = .reconnect
-            actionLabel = "Reconectar"
+            actionLabel = UIText(.commonReconnect)
         case .identityChanged(let from, let to):
-            title = "O login de “\(account)” mudou"
-            detail = "Era \(from) e agora é \(to). Confirme para o \(agent) usar o login novo nesta conta."
+            title = UIText { [account] text in .appTheSignInForAccountChanged(account: text(account)) }
+            detail = UIText(.appItWasFromAndIsNow(from: from, to: to, agent: agent))
             action = .confirmIdentity
-            actionLabel = "Usar o login novo"
+            actionLabel = UIText(.appUseTheNewSignIn)
         }
     }
 }
@@ -210,7 +209,7 @@ struct PickerAgent: Hashable, Identifiable {
     var ref: AgentAccountRef
     var name: String
     /// Nome da conta, só quando algum agente tem mais de uma, e o que impede o uso.
-    var detail: String?
+    var detail: UIText?
 }
 
 /// O que o seletor mostra: agente e conta → modelo.

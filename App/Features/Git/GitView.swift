@@ -42,8 +42,8 @@ struct GitView: View {
                     .onEnded { screen.sidebarWidth += $0.translation.width }))
             .zIndex(1)
             .accessibilityElement()
-            .accessibilityLabel("Largura da barra do Git")
-            .accessibilityValue("\(Int(screen.sidebarWidth)) pontos")
+            .accessibilityLabel(UIText(.gitSidebarWidth))
+            .accessibilityValue(UIText(.commonPoints(count: Int(screen.sidebarWidth))))
             .accessibilityAdjustableAction { screen.sidebarWidth += $0 == .increment ? 12 : -12 }
     }
 
@@ -72,17 +72,17 @@ private struct GitDialogs: ViewModifier {
         let git = model.git
         @Bindable var screen = git.screen
         content
-            .confirmationDialog(screen.confirmation?.title ?? "", isPresented: Binding(
+            .confirmationDialog(screen.confirmation?.title ?? .verbatim(""), isPresented: Binding(
                 get: { screen.confirmation != nil }, set: { if !$0 { screen.confirmation = nil } }
             ), presenting: screen.confirmation) { request in
                 Button(request.actionLabel, role: request.isDestructive ? .destructive : nil) {
                     Task { await git.perform(request) }
                 }
-                Button("Cancelar", role: .cancel) {}
+                Button(UIText(.commonCancel), role: .cancel) {}
             } message: { request in
                 Text(request.message)
             }
-            .sheet(item: $screen.sheet) { sheet in
+            .interfaceSheet(item: $screen.sheet) { sheet in
                 if case .clone = sheet { GitCloneView() }
                 else if let root = git.repository { self.sheet(sheet, root: root) }
             }
@@ -114,14 +114,14 @@ private struct GitCloneView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space4) {
-            SectionTitle(text: "Clonar repositório")
-            LabeledField(label: "Endereço", placeholder: "https://… ou git@…", text: $remote)
+            SectionTitle(text: UIText(.gitCloneRepository))
+            LabeledField(label: UIText(.gitAddress), placeholder: UIText(.gitAddressPlaceholder), text: $remote)
             HStack {
                 Spacer()
-                Button("Cancelar", role: .cancel) { dismiss() }
+                Button(UIText(.commonCancel), role: .cancel) { dismiss() }
                     .buttonStyle(WSButtonStyle())
                     .keyboardShortcut(.cancelAction)
-                Button("Escolher destino") { chooseDestination() }
+                Button(UIText(.gitChooseDestinationFolder)) { chooseDestination() }
                     .buttonStyle(WSButtonStyle(variant: .primary))
                     .disabled(url.isEmpty)
             }
@@ -134,7 +134,7 @@ private struct GitCloneView: View {
     private func chooseDestination() {
         guard !model.composition.uiTesting else { return }
         let panel = NSSavePanel()
-        panel.title = "Destino do clone"
+        panel.title = model.text(UIText(.gitCloneDestination))
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let path = panel.url?.path else { return }
         let url = url

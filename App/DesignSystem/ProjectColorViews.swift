@@ -2,24 +2,24 @@ import SwiftUI
 import Domain
 
 extension ProjectColor {
-    var label: String {
+    var label: UIText {
         switch self {
-        case .blue: "Azul"
-        case .orange: "Laranja"
-        case .green: "Verde"
-        case .pink: "Rosa"
-        case .yellow: "Amarelo"
-        case .purple: "Roxo"
-        case .teal: "Turquesa"
-        case .red: "Vermelho"
-        case .sky: "Azul-claro"
-        case .lime: "Limão"
-        case .magenta: "Magenta"
-        case .amber: "Âmbar"
-        case .indigo: "Índigo"
-        case .mint: "Menta"
-        case .brown: "Marrom"
-        case .gray: "Cinza"
+        case .blue: UIText(.commonBlue)
+        case .orange: UIText(.commonOrange)
+        case .green: UIText(.commonGreen)
+        case .pink: UIText(.commonPink)
+        case .yellow: UIText(.commonYellow)
+        case .purple: UIText(.commonPurple)
+        case .teal: UIText(.commonTeal)
+        case .red: UIText(.commonRed)
+        case .sky: UIText(.commonLightBlue)
+        case .lime: UIText(.commonLime)
+        case .magenta: UIText(.commonMagenta)
+        case .amber: UIText(.commonAmber)
+        case .indigo: UIText(.commonIndigo)
+        case .mint: UIText(.commonMint)
+        case .brown: UIText(.commonBrown)
+        case .gray: UIText(.commonGray)
         }
     }
 
@@ -62,7 +62,7 @@ struct ProjectColorPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Cor").type(Typo.label).foregroundStyle(Palette.textSecondary)
+            Text(UIText(.commonColor)).type(Typo.label).foregroundStyle(Palette.textSecondary)
             LazyVGrid(columns: Self.columns, spacing: Size.space1) {
                 ForEach(ProjectColor.allCases, id: \.self) { color in
                     ProjectColorSwatch(color: color, isSelected: selection == color) { selection = color }
@@ -70,7 +70,7 @@ struct ProjectColorPicker: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Cor do projeto")
+        .accessibilityLabel(UIText(.commonProjectColor))
     }
 }
 
@@ -97,7 +97,7 @@ private struct ProjectColorSwatch: View {
         .buttonStyle(.plain)
         .focusRing()
         .help(color.label)
-        .accessibilityLabel("Cor \(color.label)")
+        .accessibilityLabel(UIText { [label = color.label] text in .commonLabelColor(label: text(label)) })
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

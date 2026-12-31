@@ -2,9 +2,9 @@ import SwiftUI
 import Domain
 
 private struct PanelTitle: View {
-    let title: String
+    let title: UIText
     let symbol: String
-    let period: String
+    let period: UIText
 
     var body: some View {
         HStack(spacing: Size.space2) {
@@ -28,14 +28,14 @@ struct DashboardWeekPanel: View {
     let showPlan: () -> Void
     let showReviews: () -> Void
 
-    private var parts: [(label: String, count: Int, color: Color)] {
-        [("A fazer", summary.planned.count, Palette.textSecondary), ("Em andamento", summary.active.count, Palette.accent),
-         ("PRs abertos por mim", summary.authored.count, Palette.approval)]
+    private var parts: [(label: UIText, count: Int, color: Color)] {
+        [(UIText(.dashboardToDo), summary.planned.count, Palette.textSecondary), (UIText(.dashboardInProgress), summary.active.count, Palette.accent),
+         (UIText(.dashboardPullRequestsOpenedByMe), summary.authored.count, Palette.approval)]
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space5) {
-            PanelTitle(title: "Esta semana", symbol: "calendar", period: DashboardLabels.week(summary.week))
+            PanelTitle(title: UIText(.dashboardThisWeek), symbol: "calendar", period: DashboardLabels.week(summary.week))
             HStack {
                 VStack(alignment: .leading, spacing: Size.space1) {
                     Text(number(summary.workload)).type(hero).monospacedDigit().foregroundStyle(Palette.accent)
@@ -57,8 +57,8 @@ struct DashboardWeekPanel: View {
                 }
             }
             HStack(spacing: Size.space2) {
-                signal("Com prazo hoje", summary.dueToday, .warning, hint: DashboardLabels.planHint, action: showPlan)
-                signal("Para eu revisar", summary.reviews.count, .approval, hint: "Ir para Aguardando minha revisão", action: showReviews)
+                signal(UIText(.dashboardDueToday), summary.dueToday, .warning, hint: DashboardLabels.planHint, action: showPlan)
+                signal(UIText(.dashboardToReview), summary.reviews.count, .approval, hint: UIText(.dashboardGoToReviews), action: showReviews)
             }
             .frame(maxHeight: .infinity, alignment: .bottom)
         }
@@ -88,7 +88,7 @@ struct DashboardWeekPanel: View {
         .padding(6)
     }
 
-    private func signal(_ title: String, _ count: Int, _ tone: Tone, hint: String, action: @escaping () -> Void) -> some View {
+    private func signal(_ title: UIText, _ count: Int, _ tone: Tone, hint: UIText, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: Size.space1) {
                 Text(number(count)).type(Typo.sectionTitle).monospacedDigit()
@@ -121,10 +121,10 @@ struct DashboardHistoryPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space4) {
-            PanelTitle(title: "Semana anterior", symbol: "clock.arrow.circlepath", period: DashboardLabels.week(summary.previousWeek))
+            PanelTitle(title: UIText(.dashboardPreviousWeek), symbol: "clock.arrow.circlepath", period: DashboardLabels.week(summary.previousWeek))
             HStack(spacing: Size.space2) { ForEach(DashboardMetric.allCases) { metric($0) } }.fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .firstTextBaseline, spacing: Size.space3) {
-                Text("Commits por dia").type(Typo.bodyEmphasis).foregroundStyle(Palette.textEmphasis).accessibilityAddTraits(.isHeader)
+                Text(UIText(.dashboardCommitsByDay)).type(Typo.bodyEmphasis).foregroundStyle(Palette.textEmphasis).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Size.space2)
                 ForEach(summary.bars.first?.counts.map(\.source) ?? [], id: \.self) { source in
                     HStack(spacing: 6) {
@@ -158,7 +158,7 @@ struct DashboardHistoryPanel: View {
         .focusRing()
         .accessibilityLabel(metric.title)
         .accessibilityValue(count)
-        .accessibilityHint("Mostra os registros")
+        .accessibilityHint(UIText(.dashboardShowsRecords))
     }
 
     private var gridLines: some View {
@@ -191,13 +191,13 @@ struct DashboardHistoryPanel: View {
                 .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
             }
             .frame(height: barArea)
-            Text(day.prefix(3)).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+            Text(DashboardLabels.shortWeekday(bar.day)).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
-        .help("\(day) · \(breakdown)")
+        .help(UIText.joined([day, .verbatim(breakdown)]))
         .accessibilityElement()
-        .accessibilityLabel("\(day), \(bar.total) \(bar.total == 1 ? "commit" : "commits"). \(breakdown)")
+        .accessibilityLabel(UIText { [total = bar.total] text in .dashboardDaySpoken(count: total, day: text(day), breakdown: breakdown) })
     }
 }
 

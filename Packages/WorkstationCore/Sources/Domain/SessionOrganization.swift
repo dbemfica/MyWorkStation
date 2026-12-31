@@ -5,9 +5,9 @@ public enum SessionCompletionRule: String, Hashable, Sendable, Codable, CaseIter
     /// O pull request ligado à sessão foi mesclado.
     case pullRequestMerged
 
-    public var label: String {
+    public var label: AppText {
         switch self {
-        case .pullRequestMerged: "Concluir quando o PR for mesclado"
+        case .pullRequestMerged: AppText("domain.completeWhenThePrIsMerged", "Concluir quando o PR for mesclado")
         }
     }
 }
@@ -72,7 +72,7 @@ public struct SessionSection: Hashable, Sendable, Identifiable {
     public enum Kind: String, Hashable, Sendable { case working, sessions, snoozed, archived }
     public var id: String { "\(kind.rawValue):\(title)" }
     public var kind: Kind
-    public var title: String
+    public var title: AppText
     public var sessions: [AgentSession]
 }
 
@@ -114,10 +114,10 @@ public enum SessionOrganizer {
         let idle = rest.filter { !isWorking($0) }
 
         var result: [SessionSection] = []
-        if !idle.isEmpty { result.append(SessionSection(kind: .sessions, title: "Sessões", sessions: idle)) }
-        if !snoozed.isEmpty { result.append(SessionSection(kind: .snoozed, title: "Adiadas", sessions: snoozed)) }
-        if !archived.isEmpty { result.append(SessionSection(kind: .archived, title: "Arquivadas", sessions: archived)) }
-        if !working.isEmpty { result.append(SessionSection(kind: .working, title: "Trabalhando", sessions: working)) }
+        if !idle.isEmpty { result.append(SessionSection(kind: .sessions, title: AppText("domain.sessions", "Sessões"), sessions: idle)) }
+        if !snoozed.isEmpty { result.append(SessionSection(kind: .snoozed, title: AppText("domain.snoozed", "Adiadas"), sessions: snoozed)) }
+        if !archived.isEmpty { result.append(SessionSection(kind: .archived, title: AppText("domain.archived", "Arquivadas"), sessions: archived)) }
+        if !working.isEmpty { result.append(SessionSection(kind: .working, title: AppText("domain.working", "Trabalhando"), sessions: working)) }
         return result
     }
 }

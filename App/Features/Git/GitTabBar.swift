@@ -18,7 +18,7 @@ struct GitTabBar: View {
             .onChange(of: tabs.selected?.id) { _, id in if let id { proxy.scrollTo(id) } }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Abas abertas")
+        .accessibilityLabel(UIText(.gitOpenTabs))
     }
 }
 
@@ -58,10 +58,10 @@ private struct GitTab: View {
             }
             .clickableCursor()
             .buttonStyle(.plain)
-            .accessibilityLabel("Aba \(item.title)")
-            .accessibilityValue(model.git.hasEdit(item, at: root) ? "edição não salva" : "")
+            .accessibilityLabel(UIText(.gitTabNamed(title: item.title)))
+            .accessibilityValue(model.git.hasEdit(item, at: root) ? UIText(.gitUnsavedEdit) : "")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
-            Button("Fechar aba \(item.title)", systemImage: "xmark") { Task { await model.git.close(item, at: root) } }
+            Button(UIText(.gitCloseTabNamed(title: item.title)), systemImage: "xmark") { Task { await model.git.close(item, at: root) } }
                 .clickableCursor()
                 .labelStyle(.iconOnly)
                 .buttonStyle(PressFeedbackStyle())
@@ -81,10 +81,14 @@ private struct GitTab: View {
         .id(item.id)
     }
 
-    private var help: String {
+    private var help: UIText {
         switch item {
-        case .change(let change): "\(change.path) (\(change.group == .staged ? "preparado" : change.group == .conflict ? "em conflito" : "alterado"))"
-        case .revision(let revision): revision.commit.subject
+        case .change(let change): switch change.group {
+            case .staged: UIText(.gitTabStaged(path: change.path))
+            case .conflict: UIText(.gitTabConflicted(path: change.path))
+            case .pending: UIText(.gitTabChanged(path: change.path))
+            }
+        case .revision(let revision): .verbatim(revision.commit.subject)
         }
     }
 }

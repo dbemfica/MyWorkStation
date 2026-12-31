@@ -18,7 +18,7 @@ struct AzureWorkItemsView: View {
         return Set(catalog + board.items.filter { project == nil || $0.scope == project }.map(\.kind))
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
-    @State private var error: String?
+    @State private var error: AppText?
     @State private var loading = true
     @State private var isNarrow = false
 
@@ -30,7 +30,7 @@ struct AzureWorkItemsView: View {
                                               now: .now, timeZone: .current)
         let count = sections.reduce(0) { $0 + $1.items.count }
         VStack(alignment: .leading, spacing: 0) {
-            AzureHeader(source: "Azure Boards", symbol: "rectangle.split.3x1", title: "Itens de trabalho", subtitle: "Itens atribuídos a mim") {}
+            AzureHeader(source: "Azure Boards", symbol: "rectangle.split.3x1", title: UIText(.commonWorkItems), subtitle: UIText(.workAssignedToMeHint)) {}
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .bottom, spacing: Size.space3) { filters(compact: false) }
                 VStack(alignment: .leading, spacing: Size.space3) { filters(compact: true) }
@@ -38,11 +38,11 @@ struct AzureWorkItemsView: View {
             .padding(.bottom, Size.space5)
             notices
             if loading && board.items.isEmpty {
-                HStack { ProgressView().controlSize(.small); Text("Carregando…").type(Typo.metadata) }
+                HStack { ProgressView().controlSize(.small); Text(UIText(.teamsLoading)).type(Typo.metadata) }
             } else if !board.items.isEmpty || error == nil {
-                AzureCount(count: count, singular: "item", plural: "itens")
+                AzureCount(text: UIText(.workItemCount(count: count)))
                 if count == 0 {
-                    Text(board.items.isEmpty ? "Nenhum item atribuído a você." : "Nenhum item encontrado.")
+                    Text(board.items.isEmpty ? UIText(.workNothingAssigned) : UIText(.workNoItemFound))
                         .type(Typo.body).foregroundStyle(Palette.textSecondary)
                         .frame(maxWidth: .infinity).padding(Size.space6)
                 }
@@ -64,20 +64,20 @@ struct AzureWorkItemsView: View {
                     }
                 }
                 .accessibilityElement(children: .contain)
-                .accessibilityLabel("Itens atribuídos a mim")
+                .accessibilityLabel(UIText(.workAssignedToMeHint))
             }
         }
         .onGeometryChange(for: Bool.self, of: { $0.size.width < 520 }) { isNarrow = $0 }
         .onChange(of: project) { _, _ in resetKind() }
         .task(id: model.workRefreshToken) { await load() }
-        .sheet(item: $model.openWorkItem) { AzureWorkItemDetailView(connector: connector, open: $0, isOffline: isOffline) }
+        .interfaceSheet(item: $model.openWorkItem) { AzureWorkItemDetailView(connector: connector, open: $0, isOffline: isOffline) }
     }
 
     @ViewBuilder private func filters(compact: Bool) -> some View {
-        AzureSearchField(placeholder: "Título ou ID", identifier: "azure-items-search", text: $search)
-        AzureSelect(label: "Projeto", options: [(String?.none, "Todos os projetos")] + projects.map { (Optional($0), $0) }, selection: $project)
+        AzureSearchField(placeholder: UIText(.workTitleOrId), identifier: "azure-items-search", text: $search)
+        AzureSelect(label: UIText(.workProject), options: [(String?.none, UIText(.workAllProjects))] + projects.map { (Optional($0), .verbatim($0)) }, selection: $project)
             .frame(width: compact ? nil : 180)
-        AzureSelect(label: "Tipo", options: [(String?.none, "Todos os tipos")] + kinds.map { (Optional($0), $0) }, selection: $kind)
+        AzureSelect(label: UIText(.workType), options: [(String?.none, UIText(.workAllTypes))] + kinds.map { (Optional($0), .verbatim($0)) }, selection: $kind)
             .frame(width: compact ? nil : 180)
     }
 
@@ -85,28 +85,28 @@ struct AzureWorkItemsView: View {
         if let kind, !kinds.contains(kind) { self.kind = nil }
     }
 
-    private func title(for period: AssignedWorkPeriod) -> String {
+    private func title(for period: AssignedWorkPeriod) -> UIText {
         switch period {
-        case .open: "Em aberto"
-        case .currentWeek: "Concluídos nesta semana"
-        case .previousWeek: "Concluídos na semana passada"
-        case .older: "Concluídos há mais tempo"
+        case .open: UIText(.workPeriodOpen)
+        case .currentWeek: UIText(.workPeriodThisWeek)
+        case .previousWeek: UIText(.workPeriodLastWeek)
+        case .older: UIText(.workPeriodOlder)
         }
     }
 
     @ViewBuilder private var notices: some View {
         if isOffline {
-            InlineNotice(tone: .warning, title: "Offline", detail: "Mostrando o último resultado. Ações remotas ficam desabilitadas até reconectar.")
+            InlineNotice(tone: .warning, title: UIText(.commonOffline), detail: UIText(.workOfflineHint))
                 .padding(.bottom, Size.space3)
         }
         if let error {
-            InlineNotice(tone: .warning, title: "Não foi possível atualizar", detail: error) {
-                Button("Tentar novamente") { Task { await load() } }.buttonStyle(WSButtonStyle(variant: .link))
+            InlineNotice(tone: .warning, title: UIText(.teamsUpdateFailed), detail: UIText(error)) {
+                Button(UIText(.conversationTryAgain)) { Task { await load() } }.buttonStyle(WSButtonStyle(variant: .link))
             }
             .padding(.bottom, Size.space3)
         }
         if board.items.count >= WorkBoard.maximumItems {
-            Text("Mostrando os \(WorkBoard.maximumItems.formatted()) itens alterados mais recentemente.")
+            Text(UIText { [maximumItems = UIText.number(WorkBoard.maximumItems)] text in .workItemsTruncated(maximumItems: text(maximumItems)) })
                 .type(Typo.metadata).foregroundStyle(Palette.textSecondary).padding(.bottom, Size.space3)
         }
     }
@@ -124,7 +124,7 @@ struct AzureWorkItemsView: View {
             projects = Set(available + result.scopes).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
             if let project, !projects.contains(project) { self.project = nil }
             var catalogs: [String: [String]] = [:]
-            var catalogError: String?
+            var catalogError: AppText?
             for project in projects {
                 do { catalogs[project] = try await model.loadWorkItemTypes(in: project, on: connector) }
                 catch { catalogError = WorkErrorText.describe(error) }
@@ -181,7 +181,7 @@ private struct WorkItemCard: View {
         .onHover { hovering = $0 }
         .accessibilityLabel("#\(item.number) \(item.title), \(item.kind), \(item.state), \(item.scope)")
         .accessibilityValue(WorkItemTags.spoken(item.labels))
-        .accessibilityHint("Abre os detalhes")
+        .accessibilityHint(UIText(.workOpensDetails))
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Size.radiusCard) }

@@ -99,8 +99,14 @@ public struct Message: Hashable, Sendable, Codable, Identifiable {
     }
 
     /// Aviso do app na conversa.
-    public init(notice: AppText, createdAt: Date = Date(), marker: Marker? = nil) {
-        self.init(role: .system, text: notice.source, createdAt: createdAt, marker: marker)
+    public init(notice: AppText, createdAt: Date = Date(), marker: Marker? = nil, runID: RunID? = nil) {
+        self.init(role: .system, text: notice.source, createdAt: createdAt, runID: runID, marker: marker)
+        if !notice.key.isEmpty { self.notice = notice }
+    }
+
+    /// Troca o aviso no lugar: o item da conversa continua o mesmo.
+    public mutating func replaceNotice(_ notice: AppText) {
+        text = notice.source
         self.notice = notice
     }
 }
@@ -129,9 +135,19 @@ public struct SubagentRun: Hashable, Sendable, Codable {
 }
 
 public struct ApprovalRequest: Hashable, Sendable, Codable, Identifiable {
+    /// Pedido cujo resumo é texto do app.
+    public init(id: String, runID: RunID, summary: AppText, detail: String?, allowsSessionApproval: Bool? = nil, subagentID: String? = nil) {
+        self.init(id: id, runID: runID, summary: summary.source, detail: detail, allowsSessionApproval: allowsSessionApproval, subagentID: subagentID)
+        if !summary.key.isEmpty { summaryText = summary }
+    }
+
+    public var shownSummary: AppText { summaryText ?? .verbatim(summary) }
+
     public var id: String
     public var runID: RunID
     public var summary: String
+    /// Resumo escrito pelo app; `summary` guarda o texto fonte.
+    public private(set) var summaryText: AppText?
     public var detail: String?
     public var allowsSessionApproval: Bool?
     /// Subagente que pediu a aprovação, quando não é o agente principal.
@@ -149,9 +165,32 @@ public struct ApprovalRequest: Hashable, Sendable, Codable, Identifiable {
 
 public enum ApprovalDecision: String, Sendable, Codable, Hashable { case approve, approveForSession, decline }
 
+/// De onde veio o título. Só o que o app escreveu muda com o idioma; sem origem (estado antigo), ele é literal.
+public indirect enum SessionTitleOrigin: Hashable, Sendable, Codable {
+    /// Título padrão, trocado pela primeira mensagem.
+    case provisional
+    /// Tirado da mensagem ou gerado por um agente.
+    case generated
+    /// Digitado pela pessoa.
+    case explicit
+    case copy(of: String, origin: SessionTitleOrigin?)
+
+    public static func text(_ title: String, _ origin: SessionTitleOrigin?) -> AppText {
+        switch origin {
+        case .provisional: AppText("session.defaultTitle", title)
+        case .copy(let original, let origin): AppText("session.copyTitle", title, text(original, origin))
+        case .generated, .explicit, nil: .verbatim(title)
+        }
+    }
+}
+
 public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
+    public static let defaultTitle = "Nova sessão"
+
     public var id: SessionID
-    public var title: String
+    public var title: String { didSet { if title != oldValue { titleOrigin = nil } } }
+    /// Mude junto com o título, por `setTitle`.
+    public private(set) var titleOrigin: SessionTitleOrigin?
     public var project: String
     public var projectID: ProjectID?
     public var workingDirectory: String?
@@ -289,8 +328,25 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
         self.linkedIssue = nil
     }
 
+    /// Título para mostrar.
+    public var titleText: AppText { SessionTitleOrigin.text(title, titleOrigin) }
+
+    /// Ainda com o título padrão. Estado antigo não guarda a origem, então vale o texto.
+    public var hasDefaultTitle: Bool { titleOrigin == .provisional || (titleOrigin == nil && title == Self.defaultTitle) }
+
+    public mutating func setTitle(_ title: String, origin: SessionTitleOrigin) {
+        self.title = title
+        titleOrigin = origin
+    }
+
+    /// Título tirado de um texto; sem texto, continua o padrão.
+    public mutating func suggestTitle(for text: String) {
+        let title = Self.suggestedTitle(for: text)
+        setTitle(title, origin: title == Self.defaultTitle ? .provisional : .generated)
+    }
+
     private enum CodingKeys: String, CodingKey {
-        case id, title, project, projectID, workingDirectory, selection, status, messages, draft, context, promptHistory, subagents, subagentRuns
+        case id, title, titleOrigin, project, projectID, workingDirectory, selection, status, messages, draft, context, promptHistory, subagents, subagentRuns
         case pendingApprovals, pendingQuestions, activeRunID, bindings, handoffs, contextGeneration, lastError, createdAt, updatedAt
         case activities, plan, usageRecords, contextUsage, runtimeInfo, permissionMode, queuedMessages
         case isPlanning, planProposal, refinement, referencePicks
@@ -308,6 +364,7 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(SessionID.self, forKey: .id)
         title = try c.decode(String.self, forKey: .title)
+        titleOrigin = try? c.decodeIfPresent(SessionTitleOrigin.self, forKey: .titleOrigin)
         project = try c.decode(String.self, forKey: .project)
         projectID = try c.decodeIfPresent(ProjectID.self, forKey: .projectID)
         workingDirectory = try c.decodeIfPresent(String.self, forKey: .workingDirectory)
@@ -546,7 +603,7 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
     public static func suggestedTitle(for text: String) -> String {
         let first = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\n").first.map(String.init) ?? ""
         let trimmed = first.trimmingCharacters(in: .whitespaces)
-        if trimmed.isEmpty { return "Nova sessão" }
+        if trimmed.isEmpty { return defaultTitle }
         return trimmed.count > 60 ? String(trimmed.prefix(57)) + "…" : trimmed
     }
 }

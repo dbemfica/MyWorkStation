@@ -5,16 +5,16 @@ import Domain
 public struct AgentCatalog: Sendable {
     public struct Result: Sendable {
         public var models: [ModelDescriptor]
-        public var notes: [ConnectorID: String]
+        public var notes: [ConnectorID: AppText]
         /// Falhas de uma conta, separadas para não aparecerem em outra do mesmo agente.
-        public var accountNotes: [AgentAccountRef: String] = [:]
+        public var accountNotes: [AgentAccountRef: AppText] = [:]
     }
 
-    private static let failure = "Não foi possível carregar os modelos desta conta. Teste a conexão em Configurações."
+    private static let failure = AppText("core.couldntLoadThisAccountsModelsTest", "Não foi possível carregar os modelos desta conta. Teste a conexão em Configurações.")
 
     public init() {}
 
-    public func load(runtimes: [any AgentRuntimePort], unavailable: [ConnectorID: String]) async -> Result {
+    public func load(runtimes: [any AgentRuntimePort], unavailable: [ConnectorID: AppText]) async -> Result {
         var models: [ModelDescriptor] = []
         var notes = unavailable
         await withTaskGroup(of: (ConnectorID, Swift.Result<[ModelDescriptor], Error>).self) { group in
@@ -37,8 +37,8 @@ public struct AgentCatalog: Sendable {
     }
 
     /// Uma lista por conta: o mesmo modelo pode aparecer em duas. A falha de uma conta não esconde a outra.
-    public func load(accounts: [(ref: AgentAccountRef, runtime: any AgentRuntimePort)], unavailable: [ConnectorID: String]) async -> Result {
-        var failures: [AgentAccountRef: String] = [:]
+    public func load(accounts: [(ref: AgentAccountRef, runtime: any AgentRuntimePort)], unavailable: [ConnectorID: AppText]) async -> Result {
+        var failures: [AgentAccountRef: AppText] = [:]
         var lists: [AgentAccountRef: [ModelDescriptor]] = [:]
         await withTaskGroup(of: (AgentAccountRef, [ModelDescriptor]?).self) { group in
             for (ref, runtime) in accounts {

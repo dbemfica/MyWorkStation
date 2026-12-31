@@ -19,7 +19,7 @@ struct MyWorkstationApp: App {
         .commands { WorkstationCommands(model: model) }
 
         // Fase 6: sessão aberta numa janela própria.
-        WindowGroup("Sessão", id: "session", for: SessionID.self) { $id in
+        WindowGroup(model.text(UIText(.windowSession)), id: "session", for: SessionID.self) { $id in
             if let id {
                 SessionWindowView(sessionID: id)
                     .environment(model)

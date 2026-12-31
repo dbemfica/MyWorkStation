@@ -25,7 +25,7 @@ struct GitHubView: View {
 
     @ViewBuilder private func actions(_ repository: String?) -> some View {
         if let repository {
-            WorkAreaView(connector: AppModel.gitHubID, title: "Actions", sections: [.actions], repository: repository).id(repository)
+            WorkAreaView(connector: AppModel.gitHubID, title: UIText(.githubActions), sections: [.actions], repository: repository).id(repository)
         } else {
             GitHubRepositoryNotice()
         }
@@ -35,17 +35,17 @@ struct GitHubView: View {
 /// Offline e falhas de leitura, com o último resultado mantido abaixo.
 struct GitHubNotices: View {
     @Environment(AppModel.self) private var model
-    let error: String?
+    let error: AppText?
     let retry: () async -> Void
 
     var body: some View {
         if model.isGitHubOffline {
-            InlineNotice(tone: .warning, title: "Offline", detail: "Mostrando o último resultado. Gravações ficam desabilitadas até reconectar.") {}
+            InlineNotice(tone: .warning, title: UIText(.commonOffline), detail: UIText(.githubOfflineHint)) {}
                 .padding(.bottom, Size.space3)
         }
         if let error {
-            InlineNotice(tone: .warning, title: "Não foi possível atualizar", detail: error) {
-                Button("Tentar novamente") { Task { await retry() } }.buttonStyle(WSButtonStyle(variant: .link))
+            InlineNotice(tone: .warning, title: UIText(.teamsUpdateFailed), detail: UIText(error)) {
+                Button(UIText(.conversationTryAgain)) { Task { await retry() } }.buttonStyle(WSButtonStyle(variant: .link))
             }
             .padding(.bottom, Size.space3)
         }
@@ -59,21 +59,21 @@ struct GitHubRepositoryNotice: View {
             GitHubLoading()
         } else {
             GitHubNotices(error: model.gitHub.repositoriesError) { await model.gitHub.load() }
-            EmptyState(message: "Nenhum repositório escolhido.", detail: "Escolha ou digite um repositório no painel ao lado.", symbol: "folder")
+            EmptyState(message: UIText(.githubNoRepositoryChosen), detail: UIText(.githubNoRepositoryChosenHint), symbol: "folder")
         }
     }
 }
 
 struct GitHubLoading: View {
     var body: some View {
-        HStack { ProgressView().controlSize(.small); Text("Carregando…").type(Typo.metadata) }
+        HStack { ProgressView().controlSize(.small); Text(UIText(.teamsLoading)).type(Typo.metadata) }
     }
 }
 
 struct GitHubBackButton: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        Button("Voltar ao quadro", systemImage: "arrow.left") { model.gitHub.open(.issues) }
+        Button(UIText(.githubBackToBoard), systemImage: "arrow.left") { model.gitHub.open(.issues) }
             .buttonStyle(WSButtonStyle(variant: .quiet))
             .padding(.bottom, Size.space2)
     }
@@ -81,7 +81,7 @@ struct GitHubBackButton: View {
 
 /// Superfície dos blocos de conteúdo da área.
 struct GitHubPanel<Content: View>: View {
-    var title: String?
+    var title: UIText?
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space3) {
@@ -98,7 +98,7 @@ struct GitHubPanel<Content: View>: View {
 /// Texto em Markdown vindo do serviço. A análise fica fora do `body` e da thread principal.
 struct RemoteMarkdown: View {
     let text: String
-    let empty: String
+    let empty: UIText
     @State private var blocks: [MarkdownBlock]?
 
     var body: some View {
@@ -133,20 +133,20 @@ struct LabelPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Labels").type(Typo.label).foregroundStyle(Palette.textSecondary)
+            Text(UIText(.githubLabels)).type(Typo.label).foregroundStyle(Palette.textSecondary)
             if names.isEmpty {
-                Text("Este repositório não tem labels.").type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+                Text(UIText(.githubNoLabels)).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
             } else {
                 ScrollView {
                     FlowLayout(spacing: Size.space2) {
                         ForEach(names, id: \.self) { name in
                             let on = selection.contains(name)
                             Button { if on { selection.removeAll { $0 == name } } else { selection.append(name) } } label: {
-                                Pill(text: name, symbol: on ? "checkmark" : nil, tone: on ? .good : .neutral)
+                                Pill(text: .verbatim(name), symbol: on ? "checkmark" : nil, tone: on ? .good : .neutral)
                             }
                             .clickableCursor()
                             .buttonStyle(.plain)
-                            .accessibilityLabel("Label \(name)")
+                            .accessibilityLabel(UIText(.githubLabelNamed(name: name)))
                             .accessibilityAddTraits(on ? .isSelected : [])
                         }
                     }
@@ -161,7 +161,7 @@ struct LabelPicker: View {
 
 /// Editor de várias linhas com rótulo.
 struct LabeledEditor: View {
-    let label: String
+    let label: UIText
     @Binding var text: String
     var height: CGFloat = 110
     var body: some View {

@@ -10,7 +10,7 @@ extension GitHubConnector: RefinementCardPort {
         let view = ["issue", "view", String(reference.number), "-R", repository, "--json"]
         let json = try await ghJSON(view + ["number,title,state,updatedAt,url,body"], scope: repository)
         guard json["number"]?.number.map({ Int($0) }) == reference.number else {
-            throw WorkError.failed(NormalizedError(code: "github-parse", message: "Resposta inesperada do gh."))
+            throw WorkError.failed(NormalizedError(code: "github-parse", message: AppText("adapters.unexpectedResponseFromGh", "Resposta inesperada do gh.")))
         }
         var comments: [RefinementCard.Comment]?
         do {

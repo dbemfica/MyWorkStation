@@ -24,61 +24,59 @@ struct GitConfirmation: Identifiable {
     let root: String
     let kind: Kind
 
-    var title: String {
+    var title: UIText {
         switch kind {
         case .discard(let changes):
-            changes.count == 1 ? "Descartar alterações em \(changes[0].name)?" : "Descartar \(changes.count) alterações?"
-        case .closeEdited(let change): "Fechar \(change.name) sem salvar?"
-        case .revertHunk(_, let lines, _, _): lines.isEmpty ? "Reverter este bloco?" : "Reverter as linhas selecionadas?"
-        case .removeConflict(let change, _): "Remover \(change.name)?"
-        case .cherryPick(let commit): "Aplicar o commit \(commit.shortID) aqui?"
-        case .revert(let commit): "Reverter o commit \(commit.shortID)?"
-        case .prepareAndCommit: "Nenhuma alteração preparada"
-        case .dropStash: "Excluir este stash?"
-        case .undoCommit: "Desfazer o último commit local?"
-        case .abort(let operation): "Abortar \(operation.rawValue)?"
+            changes.count == 1 ? UIText(.gitDiscardChangesIn(name: changes[0].name)) : UIText(.gitDiscardMany(count: changes.count))
+        case .closeEdited(let change): UIText(.gitCloseUnsaved(name: change.name))
+        case .revertHunk(_, let lines, _, _): lines.isEmpty ? UIText(.gitRevertThisHunk) : UIText(.gitRevertSelectedLines)
+        case .removeConflict(let change, _): UIText(.gitRemoveNamed(name: change.name))
+        case .cherryPick(let commit): UIText(.gitApplyCommitHere(shortID: commit.shortID))
+        case .revert(let commit): UIText(.gitRevertCommitNamed(shortID: commit.shortID))
+        case .prepareAndCommit: UIText(.gitNothingStagedTitle)
+        case .dropStash: UIText(.gitDeleteStashTitle)
+        case .undoCommit: UIText(.gitUndoLastTitle)
+        case .abort(let operation): UIText(.gitAbortNamed(rawValue: operation.rawValue))
         }
     }
 
-    var message: String {
+    var message: UIText {
         switch kind {
         case .discard(let changes):
             let new = changes.count { $0.code == "?" }
-            let erased = new == 0 ? "" : new == 1
-                ? "\n\n1 arquivo não rastreado será apagado do disco." : "\n\n\(new) arquivos não rastreados serão apagados do disco."
-            return "Esta ação é definitiva: o Git não guarda uma cópia do que for descartado." + erased
-        case .closeEdited: return "O que você digitou no diff e ainda não salvou se perde."
+            return .joined([UIText(.gitDiscardPermanent), new == 0 ? nil : UIText(.gitUntrackedErased(count: new))], separator: "\n\n")
+        case .closeEdited: return UIText(.gitUnsavedLost)
         case .revertHunk(_, _, _, let change):
-            return "\(change.name) volta ao que era neste trecho. Esta ação é definitiva: o Git não guarda uma cópia do que for revertido."
+            return UIText(.gitRevertHunkMessage(name: change.name))
         case .removeConflict:
-            return "O arquivo sai do disco e a remoção fica preparada. Edições que não estão em nenhum commit se perdem."
+            return UIText(.gitRemoveConflictMessage)
         case .cherryPick(let commit):
-            return "“\(commit.subject)”\n\nO Git cria na branch atual um commit novo com as mesmas mudanças." + Self.mergeNote(commit)
+            return Self.noting(commit, UIText(.gitCherryPickMessage(subject: commit.subject)))
         case .revert(let commit):
-            return "“\(commit.subject)”\n\nO Git cria um commit novo que desfaz essas mudanças. O histórico não é apagado." + Self.mergeNote(commit)
+            return Self.noting(commit, UIText(.gitRevertMessage(subject: commit.subject)))
         case .prepareAndCommit(let changes, _):
-            return changes.count == 1 ? "Preparar \(changes[0].name) e fazer commit?" : "Preparar os \(changes.count) arquivos e fazer commit?"
+            return changes.count == 1 ? UIText(.gitStageAndCommitOne(name: changes[0].name)) : UIText(.gitStageAndCommitMany(changesCount: "\(changes.count)"))
         case .dropStash(let stash):
-            return "“\(stash.message)” deixa de existir. Esta ação é definitiva."
+            return UIText(.gitDropStashMessage(message: stash.message))
         case .undoCommit:
-            return "A branch volta ao commit anterior. Os arquivos continuam como estão e as alterações do commit ficam preparadas."
+            return UIText(.gitUndoCommitMessage)
         case .abort:
-            return "O Git tentará restaurar o estado anterior à operação. As resoluções em andamento serão descartadas."
+            return UIText(.gitAbortMessage)
         }
     }
 
-    var actionLabel: String {
+    var actionLabel: UIText {
         switch kind {
-        case .discard: "Descartar"
-        case .closeEdited: "Fechar sem salvar"
-        case .revertHunk: "Reverter"
-        case .removeConflict: "Remover"
-        case .cherryPick: "Fazer cherry-pick"
-        case .revert: "Criar commit de reversão"
-        case .prepareAndCommit: "Preparar tudo e fazer commit"
-        case .dropStash: "Excluir"
-        case .undoCommit: "Desfazer commit"
-        case .abort: "Abortar"
+        case .discard: UIText(.gitDiscard)
+        case .closeEdited: UIText(.gitCloseWithoutSaving)
+        case .revertHunk: UIText(.gitRevert)
+        case .removeConflict: UIText(.gitRemove)
+        case .cherryPick: UIText(.gitCherryPick)
+        case .revert: UIText(.gitCreateRevertCommit)
+        case .prepareAndCommit: UIText(.gitStageAllAndCommit)
+        case .dropStash: UIText(.gitDelete)
+        case .undoCommit: UIText(.gitUndoCommit)
+        case .abort: UIText(.gitAbort)
         }
     }
 
@@ -89,8 +87,8 @@ struct GitConfirmation: Identifiable {
         }
     }
 
-    private static func mergeNote(_ commit: GitCommit) -> String {
-        commit.isMerge ? "\n\nÉ um merge: valem as mudanças em relação ao primeiro pai." : ""
+    private static func noting(_ commit: GitCommit, _ text: UIText) -> UIText {
+        .joined([text, commit.isMerge ? UIText(.gitIsMergeNote) : nil], separator: "\n\n")
     }
 }
 

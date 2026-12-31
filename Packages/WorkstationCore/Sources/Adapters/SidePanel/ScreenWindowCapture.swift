@@ -25,7 +25,7 @@ public struct ScreenWindowCapture: WindowCapturePort {
     public func capture(_ target: CapturableWindow) async throws -> WindowCapture {
         let content = try await shareableContent()
         guard let window = content.windows.first(where: { $0.windowID == target.id }) else {
-            throw NormalizedError(code: "window-gone", message: "A janela \(target.displayName) não está mais aberta.")
+            throw NormalizedError(code: "window-gone", message: AppText("adapters.theDisplayNameWindowIsNoLonger", "A janela \(target.displayName) não está mais aberta.", target.displayName))
         }
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let config = SCStreamConfiguration()
@@ -42,18 +42,18 @@ public struct ScreenWindowCapture: WindowCapturePort {
         do {
             return try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
         } catch {
-            throw NormalizedError(code: "screen-recording", message: "O app não tem permissão para gravar a tela.",
-                                  recovery: "Permita em Ajustes do Sistema → Privacidade e Segurança → Gravação de Tela e Áudio do Sistema.")
+            throw NormalizedError(code: "screen-recording", message: AppText("adapters.theAppDoesntHavePermissionTo", "O app não tem permissão para gravar a tela."),
+                                  recovery: AppText("adapters.allowItInSystemSettingsPrivacy", "Permita em Ajustes do Sistema → Privacidade e Segurança → Gravação de Tela e Áudio do Sistema."))
         }
     }
 
     static func png(_ image: CGImage) throws -> Data {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
-            throw NormalizedError(code: "png", message: "Não foi possível gravar a captura.")
+            throw NormalizedError(code: "png", message: AppText("adapters.couldntSaveTheCapture", "Não foi possível gravar a captura."))
         }
         CGImageDestinationAddImage(destination, image, nil)
-        guard CGImageDestinationFinalize(destination) else { throw NormalizedError(code: "png", message: "Não foi possível gravar a captura.") }
+        guard CGImageDestinationFinalize(destination) else { throw NormalizedError(code: "png", message: AppText("adapters.couldntSaveTheCapture", "Não foi possível gravar a captura.")) }
         return data as Data
     }
 

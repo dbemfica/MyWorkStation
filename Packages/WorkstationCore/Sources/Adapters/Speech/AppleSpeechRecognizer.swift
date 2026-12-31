@@ -1,4 +1,5 @@
 import Foundation
+import Domain
 import AVFoundation
 import Speech
 import Application
@@ -91,7 +92,7 @@ public final class AppleSpeechRecognizer: SpeechRecognitionPort, @unchecked Send
         let naturalFormat = input.outputFormat(forBus: 0)
         guard naturalFormat.channelCount > 0 else { throw SpeechFailure.deviceLost }
         guard let analysisFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module.module], considering: naturalFormat) else {
-            throw SpeechFailure.engine("formato de áudio incompatível")
+            throw SpeechFailure.engine(AppText("adapters.incompatibleAudioFormat", "formato de áudio incompatível"))
         }
         let analyzer = SpeechAnalyzer(modules: [module.module])
         try await analyzer.prepareToAnalyze(in: analysisFormat)
@@ -122,7 +123,7 @@ public final class AppleSpeechRecognizer: SpeechRecognitionPort, @unchecked Send
                 }
                 output.finish()
             } catch {
-                output.finish(throwing: SpeechFailure.engine(error.localizedDescription))
+                output.finish(throwing: SpeechFailure.engine(.verbatim(error.localizedDescription)))
             }
         }
         let observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in

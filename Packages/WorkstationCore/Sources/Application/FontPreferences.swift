@@ -1,4 +1,5 @@
 import Foundation
+import Domain
 
 /// Família tipográfica escolhida nas Configurações. Padrão: a fonte do sistema.
 public enum FontFamilyChoice: String, CaseIterable, Hashable, Sendable, Codable {
@@ -53,9 +54,9 @@ public struct FontPreferences: Hashable, Sendable, Codable {
     }
 
     /// Rótulo de um tamanho a partir do corpo do texto. Ex.: "14 pt (padrão)", "16 pt".
-    public static func sizeTitle(offset: Int, base: Double) -> String {
+    public static func sizeTitle(offset: Int, base: Double) -> AppText {
         let points = Int(FontPreferences(sizeOffset: offset).pointSize(base: base))
-        return offset == 0 ? "\(points) pt (padrão)" : "\(points) pt"
+        return offset == 0 ? AppText("core.pointsPtDefault", "\(points) pt (padrão)", "\(points)") : .verbatim("\(points) pt")
     }
 
     private static func clamp(_ value: Int) -> Int {

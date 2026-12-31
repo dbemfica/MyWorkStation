@@ -18,7 +18,7 @@ public struct Capability: Hashable, Sendable, Codable, CustomStringConvertible {
 
 /// Disponibilidade real de uma capacidade: ausente é diferente de disponível que falhou.
 public enum CapabilityStatus: Hashable, Sendable {
-    case absent(reason: String?)
+    case absent(reason: AppText?)
     case available
     case failed(NormalizedError)
 
@@ -29,13 +29,13 @@ public enum CapabilityStatus: Hashable, Sendable {
 /// o título serve para tooltip e VoiceOver.
 public struct RailContribution: Hashable, Sendable {
     public let id: String
-    public let title: String
+    public let title: AppText
     public let symbol: String
     public let requiredCapability: Capability?
     /// Nome de um ativo de marca (logo do provedor). Quando presente, o trilho o usa no lugar do símbolo.
     public let brandMark: String?
 
-    public init(id: String, title: String, symbol: String, requiredCapability: Capability? = nil, brandMark: String? = nil) {
+    public init(id: String, title: AppText, symbol: String, requiredCapability: Capability? = nil, brandMark: String? = nil) {
         self.id = id
         self.title = title
         self.symbol = symbol
@@ -61,13 +61,13 @@ public struct ConnectorDescriptor: Hashable, Sendable, Identifiable {
     public let id: ConnectorID
     public let displayName: String
     public let kind: ConnectorKind
-    public let summary: String
+    public let summary: AppText
     public let navigation: RailPlacement
     public let declaredCapabilities: [Capability]
     /// Conectores simulados são sempre identificados como tais na interface.
     public let isSimulated: Bool
 
-    public init(id: ConnectorID, displayName: String, kind: ConnectorKind = .service, summary: String = "",
+    public init(id: ConnectorID, displayName: String, kind: ConnectorKind = .service, summary: AppText = .verbatim(""),
                 navigation: RailPlacement, declaredCapabilities: [Capability] = [], isSimulated: Bool = false) {
         self.id = id
         self.displayName = displayName
@@ -108,12 +108,12 @@ public enum ConnectionState: Hashable, Sendable {
     case disconnected
     case checking
     case toolMissing(tool: String)
-    case incompatibleVersion(found: String, required: String)
+    case incompatibleVersion(found: String, required: AppText)
     case loginRequired
     case sessionExpired
-    case insufficientPermission(String)
+    case insufficientPermission(AppText)
     case offline(lastSync: Date?)
-    case unavailable(reason: String)
+    case unavailable(reason: AppText)
     case error(NormalizedError)
     case ready(ConnectionDetails)
 
@@ -199,7 +199,7 @@ public struct ConnectorRegistry: Sendable {
             guard !d.displayName.trimmingCharacters(in: .whitespaces).isEmpty else { throw .missingDisplayName(d.id) }
             for c in d.navigation.contributions {
                 guard contributionIDs.insert(c.id).inserted else { throw .duplicateContributionID(c.id) }
-                guard !c.title.trimmingCharacters(in: .whitespaces).isEmpty else { throw .missingContributionTitle(c.id) }
+                guard !c.title.source.trimmingCharacters(in: .whitespaces).isEmpty else { throw .missingContributionTitle(c.id) }
                 guard !c.symbol.isEmpty else { throw .missingContributionSymbol(c.id) }
             }
         }

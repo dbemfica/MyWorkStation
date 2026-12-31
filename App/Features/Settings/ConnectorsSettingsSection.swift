@@ -9,16 +9,16 @@ struct ConnectorsSettingsSection: View {
 
     var body: some View {
         let visible = model.visibleConnectors
-        SettingsPage(title: "Conectores",
-                     subtitle: "Agentes e serviços opcionais. Credenciais ficam no login de cada ferramenta ou no Keychain deste Mac.", padding: padding) {
-            group("Agentes", visible.filter { $0.kind == .agent && !$0.isSimulated })
-            group("Serviços", visible.filter { $0.kind == .service && !$0.isSimulated })
-            group("Simulados (desenvolvimento)", visible.filter(\.isSimulated),
-                  note: "Dados fictícios para testar o app sem contas. Desative em Desenvolvimento.")
+        SettingsPage(title: UIText(.settingsConnectors),
+                     subtitle: UIText(.settingsOptionalAgentsAndServicesCredentialsStay), padding: padding) {
+            group(UIText(.settingsAgents), visible.filter { $0.kind == .agent && !$0.isSimulated })
+            group(UIText(.settingsServices), visible.filter { $0.kind == .service && !$0.isSimulated })
+            group(UIText(.settingsSimulatedDevelopment), visible.filter(\.isSimulated),
+                  note: UIText(.settingsFictionalDataToTestTheApp))
         }
     }
 
-    @ViewBuilder private func group(_ title: String, _ connectors: [ConnectorDescriptor], note: String? = nil) -> some View {
+    @ViewBuilder private func group(_ title: UIText, _ connectors: [ConnectorDescriptor], note: UIText? = nil) -> some View {
         if !connectors.isEmpty {
             SettingsGroup(title: title, note: note) {
                 ForEach(connectors) { ConnectorRow(descriptor: $0) }
@@ -98,13 +98,13 @@ struct ConnectorRow: View {
     private var name: some View {
         HStack(spacing: Size.space2) {
             Text(descriptor.displayName).type(Typo.bodyEmphasis).foregroundStyle(Palette.text)
-            if descriptor.isSimulated { Pill(text: "Simulado", symbol: "testtube.2", tone: .warning) }
+            if descriptor.isSimulated { Pill(text: UIText(.settingsSimulated), symbol: "testtube.2", tone: .warning) }
         }
     }
 
     private var status: some View {
         HStack(spacing: Size.space2) {
-            if busy { ProgressView().controlSize(.small).accessibilityLabel("Verificando") }
+            if busy { ProgressView().controlSize(.small).accessibilityLabel(UIText(.settingsChecking)) }
             if hasSeveral {
                 // O estado de uma conta não vale pelo das outras.
                 let summary = model.accountsSummary(of: descriptor.id)
@@ -114,16 +114,16 @@ struct ConnectorRow: View {
                 Text(state.label).type(Typo.metadata).foregroundStyle(state.tone.foreground)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Estado: \(state.label)") }
+            .accessibilityLabel(UIText { [label = state.label] text in .settingsStateLabel(label: text(label)) }) }
         }
     }
 
     private var controls: some View {
         HStack(spacing: Size.space1) {
             if !hasSeveral, let action = state.rowAction { button(action) }
-            IconButton(symbol: isExpanded ? "chevron.down" : "chevron.right", label: "Detalhes de \(descriptor.displayName)",
+            IconButton(symbol: isExpanded ? "chevron.down" : "chevron.right", label: UIText(.settingsDetailsOfDisplayName(displayName: descriptor.displayName)),
                        size: Size.controlMinHeight, iconSize: Size.iconSmall - 4) { isExpanded.toggle() }
-                .accessibilityValue(isExpanded ? "expandidos" : "recolhidos")
+                .accessibilityValue(isExpanded ? UIText(.settingsExpandedPlural) : UIText(.settingsCollapsedPlural))
         }
         .fixedSize()
     }
@@ -132,7 +132,7 @@ struct ConnectorRow: View {
         Button(action.label) { Task { await model.connectors.run(action, on: descriptor.id) } }
             .buttonStyle(WSButtonStyle())
             .disabled(busy)
-            .accessibilityLabel("\(action.label) \(descriptor.displayName)")
+            .accessibilityLabel(UIText.joined([action.label, .verbatim(descriptor.displayName)], separator: " "))
     }
 
     @ViewBuilder private var guidance: some View {
@@ -165,22 +165,22 @@ struct ConnectorRow: View {
 
     private var configuration: some View {
         VStack(alignment: .leading, spacing: Size.space3) {
-            Text("Configuração avançada").type(Typo.label).foregroundStyle(Palette.textSecondary).accessibilityAddTraits(.isHeader)
+            Text(UIText(.settingsAdvancedSettings)).type(Typo.label).foregroundStyle(Palette.textSecondary).accessibilityAddTraits(.isHeader)
             ForEach(fields) { field in
                 if field.kind == .secret {
-                    SecretField(label: field.label, help: field.help, placeholder: field.placeholder,
+                    SecretField(label: UIText(field.label), help: UIText(field.help), placeholder: UIText(field.placeholder),
                                 isSaved: savedSecrets.contains(field.key), identifier: "connector-secret-\(field.key)",
                                 text: Binding(get: { fieldValues[field.key] ?? "" }, set: { fieldValues[field.key] = $0 }),
                                 onCommit: { commit(fields) })
                 } else {
-                    LabeledField(label: field.label, help: field.help, placeholder: field.placeholder,
+                    LabeledField(label: UIText(field.label), help: UIText(field.help), placeholder: UIText(field.placeholder),
                                  text: Binding(get: { fieldValues[field.key] ?? currentValue(field.key) },
                                                set: { fieldValues[field.key] = $0 })) {
                         commit([field])
                     }
                 }
             }
-            Button("Aplicar configuração") { commit(fields) }
+            Button(UIText(.settingsApplySettings)) { commit(fields) }
                 .buttonStyle(WSButtonStyle())
         }
         // Conectar, desconectar ou trocar a organização muda o que está salvo.
@@ -195,7 +195,7 @@ struct ConnectorRow: View {
                 ForEach(state.detailActions, id: \.self) { button($0) }
                 if acceptsSeveral { AddAccountButton(descriptor: descriptor) }
                 if let simulated {
-                    Button("Simular offline") {
+                    Button(UIText(.settingsSimulateOffline)) {
                         simulated.simulateOffline()
                         Task { await model.connectors.refresh(descriptor.id) }
                     }
@@ -209,7 +209,7 @@ struct ConnectorRow: View {
         if let d = state.details {
             ConnectionDetailsGrid(details: d)
         } else if case .offline(let last) = state, let last {
-            Text("Dados em cache de \(last.formatted(date: .abbreviated, time: .shortened)).")
+            Text(UIText { [last] text in .settingsCachedDataFrom(date: text(.date(last, .dateTime.day().month(.abbreviated).year().hour().minute()))) })
                 .type(Typo.metadata).foregroundStyle(Palette.warning)
         }
     }
@@ -218,14 +218,14 @@ struct ConnectorRow: View {
         let caps = model.connectors.capabilities[descriptor.id]
         if !descriptor.declaredCapabilities.isEmpty {
             VStack(alignment: .leading, spacing: Size.space1) {
-                Text("Capacidades por área").type(Typo.label).foregroundStyle(Palette.textSecondary)
+                Text(UIText(.settingsCapabilitiesByArea)).type(Typo.label).foregroundStyle(Palette.textSecondary)
                 FlowRow {
                     ForEach(descriptor.declaredCapabilities, id: \.self) { cap in
                         switch caps?[cap] {
                         case .available?: Pill(text: cap.label, symbol: "checkmark", tone: .good)
-                        case .failed(let error)?: Pill(text: "\(cap.label): falhou", symbol: "exclamationmark.triangle", tone: .error).help(error.message)
-                        case .absent(let reason)?: Pill(text: "\(cap.label): ausente", symbol: "minus", tone: .neutral).help(reason ?? "")
-                        case nil: Pill(text: cap.label, symbol: "questionmark", tone: .neutral).help("Disponibilidade conhecida após conectar")
+                        case .failed(let error)?: Pill(text: UIText { [label = cap.label] text in .settingsCapabilityFailed(capability: text(label)) }, symbol: "exclamationmark.triangle", tone: .error).help(UIText(error.shownMessage))
+                        case .absent(let reason)?: Pill(text: UIText { [label = cap.label] text in .settingsCapabilityAbsent(capability: text(label)) }, symbol: "minus", tone: .neutral).help(reason.map { UIText($0) } ?? .verbatim(""))
+                        case nil: Pill(text: cap.label, symbol: "questionmark", tone: .neutral).help(UIText(.settingsAvailabilityIsKnownAfterConnecting))
                         }
                     }
                 }
@@ -310,12 +310,12 @@ struct FlowLayout: Layout {
 struct ConnectionDetailsGrid: View {
     let details: ConnectionDetails
 
-    private var rows: [(String, String?)] {
+    private var rows: [(UIText, UIText?)] {
         let d = details
         return [
-            ("Conta", d.account), ("Host", d.host), ("Organização", d.organization), ("Projeto", d.project ?? d.organization.map { _ in "Todos os que o PAT alcança" }),
-            ("Executável", d.toolPath), ("Versão", d.toolVersion),
-            ("Última verificação", d.lastChecked.formatted(date: .abbreviated, time: .shortened)),
+            (UIText(.commonAccount), d.account.map(KnownName.account)), (UIText(.settingsHost), d.host.map { .verbatim($0) }), (UIText(.settingsOrganization), d.organization.map { .verbatim($0) }), (UIText(.settingsProject), d.project.map { .verbatim($0) } ?? d.organization.map { _ in UIText(.settingsAllProjectsPATReaches) }),
+            (UIText(.settingsExecutable), d.toolPath.map { .verbatim($0) }), (UIText(.settingsVersion), d.toolVersion.map { .verbatim($0) }),
+            (UIText(.settingsLastChecked), .date(d.lastChecked, .dateTime.day().month(.abbreviated).year().hour().minute())),
         ]
     }
 
@@ -324,7 +324,7 @@ struct ConnectionDetailsGrid: View {
             ForEach(rows.filter { $0.1 != nil }, id: \.0) { label, value in
                 GridRow {
                     Text(label).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
-                    Text(value ?? "").type(Typo.metadata).foregroundStyle(Palette.text).textSelection(.enabled)
+                    Text(value ?? .verbatim("")).type(Typo.metadata).foregroundStyle(Palette.text).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

@@ -8,7 +8,7 @@ extension AzureDevOpsConnector {
     private func location(_ scope: String) throws -> (project: String, path: String) {
         let parts = scope.split(separator: "/").map(String.init)
         guard let name = parts.last, Self.isSafeSegment(name) else {
-            throw WorkError.failed(NormalizedError(code: "invalid-repository", message: "Repositório inválido: \(scope)."))
+            throw WorkError.failed(NormalizedError(code: "invalid-repository", message: AppText("adapters.invalidRepositoryScope", "Repositório inválido: \(scope).", scope)))
         }
         let project = try checkedProject(parts.count > 1 ? parts[parts.count - 2] : "")
         return (project, "git/repositories/\(AzureDevOpsClient.encode(name))")

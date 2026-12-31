@@ -729,27 +729,27 @@ public struct LocalGit: LocalGitPort {
     }
 }
 
-public enum LocalGitError: LocalizedError {
+public enum LocalGitError: AppTextError {
     case unavailable, missingRepository, permissionDenied, unresolvedConflicts, staleDiff, incompatibleChanges, unsupportedConflict, unsupportedEdit, staleStash, publishedCommit, commitIdentity, commitSignature, authentication, network, divergence, failed
 
-    public var errorDescription: String? {
+    public var text: AppText {
         switch self {
-        case .unavailable: "Git indisponível."
-        case .missingRepository: "A pasta não contém um repositório Git."
-        case .permissionDenied: "Permissão negada para acessar o repositório."
-        case .unresolvedConflicts: "Resolva os conflitos antes de sincronizar."
-        case .staleDiff: "O conteúdo mudou. Revise a comparação atualizada."
-        case .incompatibleChanges: "Há alterações locais incompatíveis com esta operação."
-        case .unsupportedConflict: "Este arquivo exige resolução fora do editor de texto."
-        case .unsupportedEdit: "Este arquivo não pode ser editado pelo diff."
-        case .staleStash: "A lista de stashes mudou. Revise a seleção atualizada."
-        case .publishedCommit: "Uma referência remota contém este commit. Use Reverter no histórico."
-        case .commitIdentity: "Configure nome e e-mail no Git para criar o commit."
-        case .commitSignature: "O Git não conseguiu assinar o commit."
-        case .authentication: "O remoto rejeitou a autenticação do Git."
-        case .network: "O Git não conseguiu conectar ao remoto."
-        case .divergence: "A referência remota divergiu. Busque as atualizações e revise o histórico."
-        case .failed: "O Git não conseguiu concluir a operação."
+        case .unavailable: AppText("adapters.gitUnavailable", "Git indisponível.")
+        case .missingRepository: AppText("adapters.theFolderDoesntContainAGit", "A pasta não contém um repositório Git.")
+        case .permissionDenied: AppText("adapters.permissionToAccessTheRepositoryWas", "Permissão negada para acessar o repositório.")
+        case .unresolvedConflicts: AppText("adapters.resolveTheConflictsBeforeSyncing", "Resolva os conflitos antes de sincronizar.")
+        case .staleDiff: AppText("adapters.theContentChangedReviewTheUpdated", "O conteúdo mudou. Revise a comparação atualizada.")
+        case .incompatibleChanges: AppText("adapters.thereAreLocalChangesIncompatibleWith", "Há alterações locais incompatíveis com esta operação.")
+        case .unsupportedConflict: AppText("adapters.thisFileMustBeResolvedOutside", "Este arquivo exige resolução fora do editor de texto.")
+        case .unsupportedEdit: AppText("adapters.thisFileCantBeEditedFrom", "Este arquivo não pode ser editado pelo diff.")
+        case .staleStash: AppText("adapters.theStashListChangedReviewThe", "A lista de stashes mudou. Revise a seleção atualizada.")
+        case .publishedCommit: AppText("adapters.aRemoteReferenceContainsThisCommit", "Uma referência remota contém este commit. Use Reverter no histórico.")
+        case .commitIdentity: AppText("adapters.setYourNameAndEmailIn", "Configure nome e e-mail no Git para criar o commit.")
+        case .commitSignature: AppText("adapters.gitCouldntSignTheCommit", "O Git não conseguiu assinar o commit.")
+        case .authentication: AppText("adapters.theRemoteRejectedTheGitAuthentication", "O remoto rejeitou a autenticação do Git.")
+        case .network: AppText("adapters.gitCouldntConnectToTheRemote", "O Git não conseguiu conectar ao remoto.")
+        case .divergence: AppText("adapters.theRemoteReferenceDivergedFetchThe", "A referência remota divergiu. Busque as atualizações e revise o histórico.")
+        case .failed: AppText("adapters.gitCouldntCompleteTheOperation", "O Git não conseguiu concluir a operação.")
         }
     }
 }

@@ -99,18 +99,18 @@ public enum SpecificationIssue: Hashable, Sendable, Codable {
     case unknownRequirement(criterion: String, requirement: String)
     case blocking([String])
 
-    public var message: String {
+    public var message: AppText {
         switch self {
-        case .missingSection(let section): "Falta a seção “\(section.title)”."
-        case .emptySection(let section): "A seção “\(section.title)” está vazia."
-        case .duplicatedSection(let section): "A seção “\(section.title)” aparece mais de uma vez."
-        case .outOfOrder(let section): "A seção “\(section.title)” está fora de ordem."
-        case .noRequirements: "Nenhum requisito funcional tem identificador RF."
-        case .noCriteria: "Nenhum critério de aceite tem identificador CA."
-        case .duplicatedID(let id): "O identificador \(id) se repete."
-        case .unlinkedCriterion(let id): "O critério \(id) não cita nenhum requisito RF."
-        case .unknownRequirement(let criterion, let requirement): "O critério \(criterion) cita \(requirement), que não existe."
-        case .blocking(let items): items.count == 1 ? "Pendência bloqueante: \(items[0])" : "Pendências bloqueantes: \(items.joined(separator: "; "))"
+        case .missingSection(let section): AppText("domain.theTitleSectionIsMissing", "Falta a seção “\(section.title)”.", section.title)
+        case .emptySection(let section): AppText("domain.theTitleSectionIsEmpty", "A seção “\(section.title)” está vazia.", section.title)
+        case .duplicatedSection(let section): AppText("domain.theTitleSectionAppearsMoreThan", "A seção “\(section.title)” aparece mais de uma vez.", section.title)
+        case .outOfOrder(let section): AppText("domain.theTitleSectionIsOutOf", "A seção “\(section.title)” está fora de ordem.", section.title)
+        case .noRequirements: AppText("domain.noFunctionalRequirementHasAnRf", "Nenhum requisito funcional tem identificador RF.")
+        case .noCriteria: AppText("domain.noAcceptanceCriterionHasACa", "Nenhum critério de aceite tem identificador CA.")
+        case .duplicatedID(let id): AppText("domain.theIdentifierIdIsRepeated", "O identificador \(id) se repete.", id)
+        case .unlinkedCriterion(let id): AppText("domain.criterionIdDoesntReferenceAnyRf", "O critério \(id) não cita nenhum requisito RF.", id)
+        case .unknownRequirement(let criterion, let requirement): AppText("domain.criterionCriterionReferencesRequirementWhichDoesnt", "O critério \(criterion) cita \(requirement), que não existe.", criterion, requirement)
+        case .blocking(let items): items.count == 1 ? AppText("domain.blockingItemItems", "Pendência bloqueante: \(items[0])", items[0]) : AppText("domain.blockingItemsJoined", "Pendências bloqueantes: \(items.joined(separator: "; "))", items.joined(separator: "; "))
         }
     }
 

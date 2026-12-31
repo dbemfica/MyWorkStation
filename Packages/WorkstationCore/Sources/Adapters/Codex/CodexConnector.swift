@@ -72,9 +72,9 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Agent
     // MARK: Configuração
 
     public var configurationFields: [ConnectorConfigurationField] {
-        [ConnectorConfigurationField(key: "executablePath", label: "Caminho do executável codex",
-                                     help: "Opcional. Use quando o Codex não for encontrado automaticamente (o app aberto pelo Finder não herda o PATH do terminal).",
-                                     placeholder: "/opt/homebrew/bin/codex", kind: .executablePath)]
+        [ConnectorConfigurationField(key: "executablePath", label: AppText("adapters.pathToTheCodexExecutable", "Caminho do executável codex"),
+                                     help: AppText("adapters.optionalUseItWhenCodexIsnt", "Opcional. Use quando o Codex não for encontrado automaticamente (o app aberto pelo Finder não herda o PATH do terminal)."),
+                                     placeholder: .verbatim("/opt/homebrew/bin/codex"), kind: .executablePath)]
     }
 
     public func apply(configuration: [String: String]) async {
@@ -93,11 +93,11 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Agent
         guard let found = await locator.locate("codex", manualPath: manual) else { return .toolMissing(tool: "codex") }
         guard let result = try? await runner.run(found.path, ["--version"], workingDirectory: nil, timeout: 10),
               result.exitCode == 0, let version = SemanticVersion(result.stdout) else {
-            return .error(NormalizedError(code: "version-unreadable", message: "Não foi possível ler a versão do Codex em \(found.path).",
-                                          recovery: "Confira a instalação ou indique outro caminho."))
+            return .error(NormalizedError(code: "version-unreadable", message: AppText("adapters.couldntReadTheCodexVersionAt", "Não foi possível ler a versão do Codex em \(found.path).", found.path),
+                                          recovery: AppText("adapters.checkTheInstallationOrEnterAnother", "Confira a instalação ou indique outro caminho.")))
         }
         guard version >= Self.minimumVersion else {
-            return .incompatibleVersion(found: version.description, required: "\(Self.minimumVersion) ou mais recente")
+            return .incompatibleVersion(found: version.description, required: AppText("adapters.minimumVersionOrLater", "\(Self.minimumVersion) ou mais recente", "\(Self.minimumVersion)"))
         }
         lock.withLock { resolved = (found.path, version) }
         return .checking
@@ -131,8 +131,8 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Agent
             let response = try await client.request("account/login/start", ["type": "chatgpt"])
             guard let urlString = response["authUrl"]?.string, let url = URL(string: urlString),
                   url.scheme == "https" else {
-                return .error(NormalizedError(code: "login-unavailable", message: "O Codex não ofereceu o login ChatGPT.",
-                                              recovery: "Execute `codex login` no Terminal e teste a conexão."))
+                return .error(NormalizedError(code: "login-unavailable", message: AppText("adapters.codexDidntOfferTheChatGptSign", "O Codex não ofereceu o login ChatGPT."),
+                                              recovery: AppText("adapters.runCodexLoginInTerminalAnd", "Execute `codex login` no Terminal e teste a conexão.")))
             }
             let loginID = response["loginId"]?.string
             openURL(url)
@@ -140,10 +140,10 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Agent
             switch outcome {
             case .success: return try await readAccount(client)
             case .failure(let message):
-                return .error(NormalizedError(code: "login-failed", message: "O login no Codex não foi concluído.",
-                                              recovery: message.map { "Detalhe: \(DiagnosticRedactor.redact($0))" }))
+                return .error(NormalizedError(code: "login-failed", message: AppText("adapters.theCodexSignInWasntCompleted", "O login no Codex não foi concluído."),
+                                              recovery: message.map { AppText("error.detail", "Detalhe: \($0)", $0) }))
             case .timeout:
-                return .error(NormalizedError(code: "login-timeout", message: "O login no Codex expirou.", recovery: "Use Conectar para tentar novamente."))
+                return .error(NormalizedError(code: "login-timeout", message: AppText("adapters.theCodexSignInTimedOut", "O login no Codex expirou."), recovery: AppText("adapters.useConnectToTryAgain", "Use Conectar para tentar novamente.")))
             }
         } catch let state as StateError {
             return state.state
@@ -324,12 +324,12 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Agent
             case .failed(let error): throw error
             case .completed, .cancelled:
                 let result = text.isEmpty ? streamed : text
-                guard !result.isEmpty else { throw NormalizedError(code: "codex-empty", message: "O Codex não devolveu texto.") }
+                guard !result.isEmpty else { throw NormalizedError(code: "codex-empty", message: AppText("adapters.codexReturnedNoText", "O Codex não devolveu texto.")) }
                 return result
             default: break
             }
         }
-        throw NormalizedError(code: "codex-closed", message: "O Codex encerrou antes de responder.")
+        throw NormalizedError(code: "codex-closed", message: AppText("adapters.codexQuitBeforeResponding", "O Codex encerrou antes de responder."))
     }
 
     public func cancelTurn(runID: RunID) async {
@@ -355,7 +355,7 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Agent
     /// Injeta a mensagem no turno em andamento com `turn/steer`.
     public func steer(runID: RunID, request: AgentTurnRequest) async throws {
         guard let threadID = await server.thread(forTurn: runID.rawValue), let client = await server.client else {
-            throw NormalizedError(code: "codex-steer", message: "O turno do Codex já terminou.")
+            throw NormalizedError(code: "codex-steer", message: AppText("adapters.theCodexTurnHasAlreadyFinished", "O turno do Codex já terminou."))
         }
         do {
             _ = try await client.request("turn/steer", ["threadId": .string(threadID), "expectedTurnId": .string(runID.rawValue),
@@ -477,7 +477,7 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Agent
         let path = lock.withLock { resolved?.path }
         guard let account = response["account"], !account.isNull else {
             return response["requiresOpenaiAuth"]?.bool == false
-                ? .unavailable(reason: "O Codex está configurado com um provedor que não usa conta OpenAI. O My Workstation aceita somente o login ChatGPT.")
+                ? .unavailable(reason: AppText("adapters.codexIsConfiguredWithAProvider", "O Codex está configurado com um provedor que não usa conta OpenAI. O My Workstation aceita somente o login ChatGPT."))
                 : .loginRequired
         }
         switch account["type"]?.string {
@@ -487,13 +487,13 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Agent
             return .ready(ConnectionDetails(account: email + plan, identity: account["email"]?.string, host: account["workspaceName"]?.string,
                                             toolPath: path, toolVersion: version))
         case "apiKey":
-            return .unavailable(reason: "O Codex está autenticado com chave de API. O My Workstation não usa chaves: faça login com ChatGPT (`codex logout` e depois Conectar).")
+            return .unavailable(reason: AppText("adapters.codexIsAuthenticatedWithAnApi", "O Codex está autenticado com chave de API. O My Workstation não usa chaves: faça login com ChatGPT (`codex logout` e depois Conectar)."))
         default:
-            return .unavailable(reason: "O método de login atual do Codex não é compatível. Use o login com ChatGPT.")
+            return .unavailable(reason: AppText("adapters.theCurrentCodexSignInMethod", "O método de login atual do Codex não é compatível. Use o login com ChatGPT."))
         }
     }
 
-    private enum LoginOutcome { case success, failure(String?), timeout }
+    private enum LoginOutcome { case success, failure(AppText?), timeout }
 
     private func waitForLogin(_ messages: AsyncStream<ServerMessage>, loginID: String?, timeout: Double) async -> LoginOutcome {
         await withTaskGroup(of: LoginOutcome.self) { group in
@@ -501,9 +501,9 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Agent
                 for await message in messages {
                     guard case .notification("account/login/completed", let params) = message else { continue }
                     if let loginID, let got = params["loginId"]?.string, got != loginID { continue }
-                    return params["success"]?.bool == true ? .success : .failure(params["error"]?.string)
+                    return params["success"]?.bool == true ? .success : .failure(params["error"]?.string.map { .verbatim(DiagnosticRedactor.redact($0)) })
                 }
-                return .failure("O processo do Codex encerrou durante o login.")
+                return .failure(AppText("adapters.theCodexProcessQuitDuringSign", "O processo do Codex encerrou durante o login."))
             }
             group.addTask {
                 try? await Task.sleep(for: .seconds(timeout))
@@ -520,22 +520,22 @@ public final class CodexConnector: WorkstationConnector, AgentRuntimePort, Agent
             return NormalizedError(code: "codex-unavailable", message: guidance)
         }
         if let rpc = error as? JSONRPCError {
-            if rpc == .closed { return NormalizedError(code: "codex-closed", message: "O processo do Codex foi encerrado.", recovery: "Teste a conexão em Configurações.") }
-            if rpc == .timeout { return NormalizedError(code: "codex-timeout", message: "O Codex não respondeu a tempo.", recovery: "Tente novamente.") }
-            return NormalizedError(code: "codex-\(rpc.code)", message: DiagnosticRedactor.redact(rpc.message))
+            if rpc == .closed { return NormalizedError(code: "codex-closed", message: AppText("adapters.theCodexProcessQuit", "O processo do Codex foi encerrado."), recovery: AppText("adapters.testTheConnectionInSettings", "Teste a conexão em Configurações.")) }
+            if rpc == .timeout { return NormalizedError(code: "codex-timeout", message: AppText("adapters.codexDidntRespondInTime", "O Codex não respondeu a tempo."), recovery: AppText("adapters.tryAgain", "Tente novamente.")) }
+            return NormalizedError(code: "codex-\(rpc.code)", message: rpc.text)
         }
-        return NormalizedError(code: "codex-error", message: DiagnosticRedactor.redact(String(describing: error)))
+        return NormalizedError(code: "codex-error", message: .verbatim(DiagnosticRedactor.redact(String(describing: error))))
     }
 }
 
 extension ConnectionState {
-    var guidanceText: String? {
+    var guidanceText: AppText? {
         switch self {
-        case .toolMissing(let tool): "\(tool) não encontrado."
-        case .incompatibleVersion(let found, let required): "Versão \(found) incompatível; requer \(required)."
-        case .loginRequired: "Login necessário."
+        case .toolMissing(let tool): AppText("adapters.toolNotFound", "\(tool) não encontrado.", tool)
+        case .incompatibleVersion(let found, let required): AppText("adapters.versionFoundIsIncompatibleRequiredIs", "Versão \(found) incompatível; requer \(required).", found, required)
+        case .loginRequired: AppText("adapters.signInRequired", "Login necessário.")
         case .unavailable(let reason): reason
-        case .error(let e): e.message
+        case .error(let e): e.shownMessage
         default: nil
         }
     }
@@ -607,8 +607,8 @@ actor CodexServer {
         lacksInjection = false
         listener = Task { [weak self] in
             for await message in messages { await self?.handle(message) }
-            await self?.failAll(NormalizedError(code: "codex-closed", message: "O processo do Codex foi encerrado.",
-                                                recovery: "Teste a conexão em Configurações."))
+            await self?.failAll(NormalizedError(code: "codex-closed", message: AppText("adapters.theCodexProcessQuit", "O processo do Codex foi encerrado."),
+                                                recovery: AppText("adapters.testTheConnectionInSettings", "Teste a conexão em Configurações.")))
         }
         // `collaborationMode` (planejamento) só existe na API experimental.
         let info = Bundle.main.infoDictionary
@@ -626,7 +626,7 @@ actor CodexServer {
         listener = nil
         await client?.close()
         client = nil
-        failAll(NormalizedError(code: "codex-stopped", message: "A conexão com o Codex foi encerrada."))
+        failAll(NormalizedError(code: "codex-stopped", message: AppText("adapters.theConnectionToCodexWasClosed", "A conexão com o Codex foi encerrada.")))
     }
 
     func prepareThread(_ client: JSONRPCClient, request: AgentTurnRequest, cliVersion: String? = nil) async throws -> String {
@@ -1025,18 +1025,18 @@ actor CodexServer {
                 turn.contextWindow = (usage["modelContextWindow"]?.number).map { Int($0) }
                 route.yield(.usageUpdated(turn))
             case "model/rerouted":
-                let from = params["fromModel"]?.string ?? "modelo pedido"
-                let to = params["toModel"]?.string ?? "outro modelo"
-                route.yield(.providerNotice(ProviderNotice(level: .warning, text: "O Codex trocou \(from) por \(to) neste turno.")))
+                let from = params["fromModel"]?.string.map { AppText.verbatim($0) } ?? AppText("codex.requestedModel", "modelo pedido")
+                let to = params["toModel"]?.string.map { AppText.verbatim($0) } ?? AppText("codex.otherModel", "outro modelo")
+                route.yield(.providerNotice(ProviderNotice(level: .warning, text: AppText("codex.rerouted", "O Codex trocou \(from) por \(to) neste turno.", from, to))))
                 route.yield(.sessionInfo(RuntimeSessionInfo(model: params["toModel"]?.string)))
             case "thread/compacted":
-                route.yield(.providerNotice(ProviderNotice(level: .info, text: "Contexto compactado.")))
+                route.yield(.providerNotice(ProviderNotice(level: .info, text: AppText("adapters.contextCompacted", "Contexto compactado."))))
             case "thread/goal/updated":
                 route.yield(.goalUpdated(CodexMapping.goal(params["goal"] ?? .null)))
             case "thread/goal/cleared":
                 route.yield(.goalUpdated(nil))
             case "warning":
-                if let message = params["message"]?.string { route.yield(.providerNotice(ProviderNotice(level: .warning, text: message))) }
+                if let message = params["message"]?.string { route.yield(.providerNotice(ProviderNotice(level: .warning, text: .verbatim(message)))) }
             case "turn/completed":
                 let turn = params["turn"] ?? .null
                 if finishWait(threadID: threadID, interrupted: turn["status"]?.string == "interrupted") { return }
@@ -1045,15 +1045,15 @@ actor CodexServer {
                 case "interrupted": route.yield(.cancelled)
                 case "failed":
                     route.yield(.failed(NormalizedError(code: "codex-turn-failed",
-                                                        message: turn["error"]?["message"]?.string ?? "A execução falhou.",
-                                                        recovery: turn["error"]?["additionalDetails"]?.string)))
+                                                        message: turn["error"]?["message"]?.string.map { .verbatim($0) } ?? AppText("adapters.theRunFailed", "A execução falhou."),
+                                                        recovery: turn["error"]?["additionalDetails"]?.string.map { .verbatim($0) })))
                 default: route.yield(.completed)
                 }
                 endTurn(threadID: threadID)
             case "error":
                 if params["willRetry"]?.bool == false, let message = params["error"]?["message"]?.string {
                     if finishWait(threadID: threadID, interrupted: false) { return }
-                    route.yield(.failed(NormalizedError(code: "codex-error", message: message)))
+                    route.yield(.failed(NormalizedError(code: "codex-error", message: .verbatim(message))))
                     endTurn(threadID: threadID)
                 }
             default: break
@@ -1071,18 +1071,22 @@ actor CodexServer {
             case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
                 let key = UUID().uuidString
                 approvals[key] = (id, threadID)
-                let summary: String
+                let summary: AppText
                 if method == "item/commandExecution/requestApproval" {
-                    summary = "Executar `\(params["command"]?.string ?? "comando")`" + (params["cwd"]?.string.map { " em \($0)" } ?? "")
+                    let command = params["command"]?.string ?? "comando"
+                    summary = params["cwd"]?.string
+                        .map { AppText("approval.runCommandIn", "Executar `\(command)` em \($0)", command, $0) } ?? .runCommand(command)
                 } else {
-                    summary = "Aplicar alterações de arquivos" + (params["grantRoot"]?.string.map { " em \($0)" } ?? "")
+                    summary = params["grantRoot"]?.string
+                        .map { AppText("approval.applyChangesIn", "Aplicar alterações de arquivos em \($0)", $0) }
+                        ?? AppText("approval.applyChanges", "Aplicar alterações de arquivos")
                 }
                 route.yield(.approvalRequested(ApprovalRequest(id: key, runID: RunID(params["turnId"]?.string ?? ""),
                                                                summary: summary, detail: params["reason"]?.string)))
             case "item/tool/requestUserInput":
                 guard let question = CodexMapping.question(params, id: UUID().uuidString) else {
                     // A resposta fica na conversa gravada, então um segredo não pode passar pelo cartão.
-                    route.yield(.providerNotice(ProviderNotice(level: .warning, text: "O Codex pediu um dado que o app não pode receber com segurança; a pergunta foi recusada.")))
+                    route.yield(.providerNotice(ProviderNotice(level: .warning, text: AppText("adapters.codexAskedForDataTheApp", "O Codex pediu um dado que o app não pode receber com segurança; a pergunta foi recusada."))))
                     try? await client?.respond(to: id, result: ["answers": [:]])
                     return
                 }
@@ -1235,25 +1239,27 @@ enum CodexMapping {
     static func activity(_ item: JSONValue, runID: RunID?) -> ActivityItem? {
         guard let id = item["id"]?.string else { return nil }
         let started = (item["startedAtMs"]?.number).map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date()
-        func make(_ kind: ActivityItem.Kind, _ title: String, _ input: String?, _ output: String = "") -> ActivityItem {
-            ActivityItem(id: id, runID: runID, kind: kind, title: title, input: input, output: output, startedAt: started)
+        func make(_ kind: ActivityItem.Kind, _ title: AppText, _ input: String?, _ output: String = "") -> ActivityItem {
+            var item = ActivityItem(id: id, runID: runID, kind: kind, title: title, input: input)
+            (item.output, item.startedAt) = (output, started)
+            return item
         }
         switch item["type"]?.string {
         case "commandExecution":
-            return make(.command, item["command"]?.string ?? "comando", item["cwd"]?.string)
+            return make(.command, item["command"]?.string.map { .verbatim($0) } ?? .command, item["cwd"]?.string)
         case "fileChange":
             let paths = (item["changes"]?.array ?? []).compactMap { $0["path"]?.string }
             return make(.fileChange, fileTitle(paths), paths.joined(separator: "\n"), diff(item))
         case "mcpToolCall":
-            return make(.mcpToolCall, "\(item["server"]?.string ?? "mcp") · \(item["tool"]?.string ?? "ferramenta")", compact(item["arguments"]))
+            return make(.mcpToolCall, .joined([.verbatim(item["server"]?.string ?? "mcp"), item["tool"]?.string.map { .verbatim($0) } ?? .tool], separator: " · "), compact(item["arguments"]))
         case "dynamicToolCall":
-            return make(.toolCall, item["tool"]?.string ?? "ferramenta", compact(item["arguments"]))
+            return make(.toolCall, item["tool"]?.string.map { .verbatim($0) } ?? .tool, compact(item["arguments"]))
         case "webSearch":
-            return make(.webSearch, item["query"]?.string ?? item["action"]?["url"]?.string ?? "Busca na web", nil)
+            return make(.webSearch, (item["query"]?.string ?? item["action"]?["url"]?.string).map { .verbatim($0) } ?? .webSearch, nil)
         case "imageGeneration":
-            return make(.imageGeneration, "Gerador de imagens", item["revisedPrompt"]?.string)
+            return make(.imageGeneration, AppText("adapters.imageGenerator", "Gerador de imagens"), item["revisedPrompt"]?.string)
         case "reasoning":
-            return make(.reasoning, "Raciocínio", nil)
+            return make(.reasoning, AppText("adapters.reasoning", "Raciocínio"), nil)
         default:
             return nil
         }
@@ -1332,10 +1338,10 @@ enum CodexMapping {
             // Hoje e os 29 dias anteriores. A data "AAAA-MM-DD" se compara como texto.
             let first = now.addingTimeInterval(-29 * 86_400).formatted(format)
             let recent = buckets.filter { ($0["startDate"]?.string ?? "") >= first }
-            totals.append(AccountTokenTotal(label: "Últimos 30 dias", tokens: recent.reduce(0) { $0 + Int($1["tokens"]?.number ?? 0) }))
+            totals.append(AccountTokenTotal(label: AppText("adapters.last30Days", "Últimos 30 dias"), tokens: recent.reduce(0) { $0 + Int($1["tokens"]?.number ?? 0) }))
         }
         if let lifetime = response["summary"]?["lifetimeTokens"]?.number {
-            totals.append(AccountTokenTotal(label: "Total", tokens: Int(lifetime)))
+            totals.append(AccountTokenTotal(label: AppText("adapters.total", "Total"), tokens: Int(lifetime)))
         }
         return totals
     }
@@ -1345,15 +1351,15 @@ enum CodexMapping {
         return [("primary", snapshot["primary"]), ("secondary", snapshot["secondary"])].compactMap { key, window in
             guard let window, let used = window["usedPercent"]?.number else { return nil }
             let minutes = window["windowDurationMins"]?.number.map { Int($0) }
-            return UsageLimitWindow(id: "\(prefix).\(key)", label: minutes.map(windowLabel) ?? (key == "primary" ? "Janela principal" : "Janela secundária"),
+            return UsageLimitWindow(id: "\(prefix).\(key)", label: minutes.map(windowLabel) ?? (key == "primary" ? AppText("adapters.mainWindow", "Janela principal") : AppText("adapters.secondaryWindow", "Janela secundária")),
                                     usedFraction: used / 100, resetsAt: window["resetsAt"]?.number.map { Date(timeIntervalSince1970: $0) })
         }
     }
 
-    static func windowLabel(_ minutes: Int) -> String {
-        if minutes % 1440 == 0 { let d = minutes / 1440; return d == 1 ? "1 dia" : "\(d) dias" }
-        if minutes % 60 == 0 { let h = minutes / 60; return h == 1 ? "1 hora" : "\(h) horas" }
-        return "\(minutes) min"
+    static func windowLabel(_ minutes: Int) -> AppText {
+        if minutes % 1440 == 0 { return .days(minutes / 1440) }
+        if minutes % 60 == 0 { return .hours(minutes / 60) }
+        return .verbatim("\(minutes) min")
     }
 
     /// A imagem vem embutida em base64 ou, sem ela, no arquivo que a CLI gravou. A sessão guarda só a prévia reduzida.
@@ -1414,9 +1420,10 @@ enum CodexMapping {
     }
 
     /// Nome do primeiro arquivo e quantos mais mudaram.
-    static func fileTitle(_ paths: [String]) -> String {
-        let first = paths.first.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "arquivos"
-        return paths.count > 1 ? "\(first) e mais \(paths.count - 1) \(paths.count == 2 ? "arquivo" : "arquivos")" : first
+    static func fileTitle(_ paths: [String]) -> AppText {
+        guard let first = paths.first.map({ URL(fileURLWithPath: $0).lastPathComponent }) else { return AppText("activity.files", "arquivos") }
+        let more = paths.count - 1
+        return more > 0 ? AppText("activity.fileAndMore", "\(first) e mais \(more) \(more == 1 ? "arquivo" : "arquivos")", more, first) : .verbatim(first)
     }
 
     static func textContent(_ value: JSONValue?) -> String? {

@@ -15,33 +15,33 @@ struct AgentAccountsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space3) {
             HStack {
-                Text("Contas").type(Typo.label).foregroundStyle(Palette.textSecondary).accessibilityAddTraits(.isHeader)
+                Text(UIText(.settingsAccounts)).type(Typo.label).foregroundStyle(Palette.textSecondary).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Size.space2)
                 AddAccountButton(descriptor: descriptor)
             }
             GroupedList { ForEach(accounts) { row($0) } }
         }
-        .alert("Renomear conta", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("Nome da conta", text: $newName)
-            Button("Cancelar", role: .cancel) {}
-            Button("Renomear") { if let renaming { model.renameAccount(renaming, to: newName) } }
+        .alert(UIText(.settingsRenameAccount), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField(UIText(.settingsAccountName), text: $newName)
+            Button(UIText(.commonCancel), role: .cancel) {}
+            Button(UIText(.settingsRename)) { if let renaming { model.renameAccount(renaming, to: newName) } }
         }
-        .confirmationDialog("Remover a conta “\(removing.map(model.accounts.name) ?? "")”?",
+        .confirmationDialog(UIText { [name = removing.map { model.accounts.nameText(of: $0) }] text in .settingsRemoveAccountQuestion(name: name.map { text(UIText($0)) } ?? "") },
                             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
-            Button("Remover", role: .destructive) {
+            Button(UIText(.settingsRemove), role: .destructive) {
                 if let ref = removing { Task { await model.removeAccount(ref) } }
                 removing = nil
             }
-            Button("Cancelar", role: .cancel) { removing = nil }
-        } message: { Text(removing.map(removalNote) ?? "") }
+            Button(UIText(.commonCancel), role: .cancel) { removing = nil }
+        } message: { Text(removing.map(removalNote) ?? .verbatim("")) }
     }
 
-    private func removalNote(_ ref: AgentAccountRef) -> String {
+    private func removalNote(_ ref: AgentAccountRef) -> UIText {
         let count = model.conversations(using: ref)
-        let used = count == 0 ? "" : count == 1 ? " Uma conversa usa esta conta e deixa de enviar mensagens."
-            : " \(count) conversas usam esta conta e deixam de enviar mensagens."
-        return "Só o vínculo com o app é desfeito: o login na CLI continua ativo e a pasta da conta não é apagada.\(used) O histórico de uso continua com o nome dela."
+        return count == 0 ? UIText(.settingsRemoveAccountNoteUnused) : UIText(.settingsRemoveAccountNoteUsed(count: count))
     }
+
+    private func actionTitle(_ action: ConnectorAction) -> UIText { action == .reconnect ? UIText(.settingsSignInAgain) : action.label }
 
     private func row(_ account: AgentAccount) -> some View {
         let ref = account.ref
@@ -49,21 +49,21 @@ struct AgentAccountsSection: View {
         let isDefault = model.accounts.defaultAccount(of: descriptor.id) == account.id
         return VStack(alignment: .leading, spacing: Size.space2) {
             HStack(spacing: Size.space2) {
-                Text(account.name).type(Typo.bodyEmphasis).foregroundStyle(Palette.text)
-                if isDefault { Pill(text: "Padrão", symbol: "checkmark", tone: .neutral) }
+                Text(account.nameText).type(Typo.bodyEmphasis).foregroundStyle(Palette.text)
+                if isDefault { Pill(text: UIText(.commonDefault), symbol: "checkmark", tone: .neutral) }
                 Spacer(minLength: Size.space2)
-                if model.accounts.isBusy(ref) { ProgressView().controlSize(.small).accessibilityLabel("Verificando") }
+                if model.accounts.isBusy(ref) { ProgressView().controlSize(.small).accessibilityLabel(UIText(.settingsChecking)) }
                 HStack(spacing: Size.space1) {
                     StatusGlyph(symbol: state.symbol, tone: state.tone)
                     Text(state.label).type(Typo.metadata).foregroundStyle(state.tone.foreground)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Estado de \(account.name): \(state.label)")
+                .accessibilityLabel(UIText { [name = account.nameText, label = state.label] text in .settingsAccountState(name: text(UIText(name)), state: text(label)) })
             }
             if let details = state.details {
                 ConnectionDetailsGrid(details: details)
             } else {
-                Text(ref.isMain ? "Perfil padrão da CLI" : "Pasta própria").type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+                Text(ref.isMain ? UIText(.settingsDefaultCliProfile) : UIText(.settingsOwnFolder)).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
             }
             if case .identityChanged = model.accounts.block(ref) {
                 IdentityChangeNotice(ref: ref)
@@ -73,22 +73,24 @@ struct AgentAccountsSection: View {
             }
             FlowLayout(spacing: Size.space2) {
                 ForEach(state.availableActions, id: \.self) { action in
-                    Button(action == .reconnect ? "Reautenticar" : action.label) { Task { await model.runAccount(action, on: ref) } }
+                    Button(actionTitle(action)) { Task { await model.runAccount(action, on: ref) } }
                         .buttonStyle(WSButtonStyle())
                         .disabled(model.accounts.isBusy(ref))
-                        .accessibilityLabel("\(action == .reconnect ? "Reautenticar" : action.label) \(account.name)")
+                        .accessibilityLabel(UIText { [title = actionTitle(action), name = account.nameText] text in
+                            .settingsActionOnAccount(action: text(title), name: text(UIText(name)))
+                        })
                 }
                 if !isDefault {
-                    Button("Definir como padrão") { model.accounts.setDefault(ref) }.buttonStyle(WSButtonStyle(variant: .quiet))
-                        .accessibilityLabel("Definir \(account.name) como padrão")
+                    Button(UIText(.settingsSetAsDefault)) { model.accounts.setDefault(ref) }.buttonStyle(WSButtonStyle(variant: .quiet))
+                        .accessibilityLabel(UIText { [name = account.nameText] text in .settingsSetAccountAsDefault(name: text(UIText(name))) })
                 }
-                Button("Renomear…") {
+                Button(UIText(.settingsRename19)) {
                     newName = account.name
                     renaming = ref
                 }
-                .buttonStyle(WSButtonStyle(variant: .quiet)).accessibilityLabel("Renomear \(account.name)")
+                .buttonStyle(WSButtonStyle(variant: .quiet)).accessibilityLabel(UIText { [name = account.nameText] text in .settingsRenameNamed(name: text(UIText(name))) })
                 if !ref.isMain {
-                    Button("Remover…") { removing = ref }.buttonStyle(WSButtonStyle(variant: .quiet)).accessibilityLabel("Remover \(account.name)")
+                    Button(UIText(.settingsRemove21)) { removing = ref }.buttonStyle(WSButtonStyle(variant: .quiet)).accessibilityLabel(UIText { [name = account.nameText] text in .settingsRemoveNamed(name: text(UIText(name))) })
                 }
             }
         }
@@ -106,8 +108,8 @@ struct IdentityChangeNotice: View {
 
     var body: some View {
         if case .identityChanged(let from, let to) = model.accounts.block(ref) {
-            InlineNotice(tone: .warning, title: "O login desta conta mudou", detail: "Era \(from) e agora é \(to). As conversas esperam a sua confirmação.") {
-                Button("Usar o login novo") { model.accounts.confirmIdentity(ref) }.buttonStyle(WSButtonStyle())
+            InlineNotice(tone: .warning, title: UIText(.settingsThisAccountsSignInChanged), detail: UIText(.settingsItWasFromAndIsNow(from: from, to: to))) {
+                Button(UIText(.settingsUseTheNewSignIn)) { model.accounts.confirmIdentity(ref) }.buttonStyle(WSButtonStyle())
             }
         }
     }
@@ -119,10 +121,10 @@ struct AddAccountButton: View {
     @State private var adding = false
 
     var body: some View {
-        Button("Adicionar conta", systemImage: "plus") { adding = true }
+        Button(UIText(.settingsAddAccount), systemImage: "plus") { adding = true }
             .buttonStyle(WSButtonStyle())
-            .accessibilityLabel("Adicionar conta ao \(descriptor.displayName)")
-            .sheet(isPresented: $adding) { AddAccountSheet(descriptor: descriptor) }
+            .accessibilityLabel(UIText(.settingsAddAccountToDisplayName(displayName: descriptor.displayName)))
+            .interfaceSheet(isPresented: $adding) { AddAccountSheet(descriptor: descriptor) }
     }
 }
 
@@ -134,26 +136,26 @@ struct AddAccountSheet: View {
     @State private var name = ""
     @State private var folder = ""
     @State private var showsAdvanced = false
-    @State private var error: String?
+    @State private var error: UIText?
     @State private var isAdding = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space4) {
-            Text("Nova conta do \(descriptor.displayName)").type(Typo.sectionTitle)
+            Text(UIText(.settingsNewDisplayNameAccount(displayName: descriptor.displayName))).type(Typo.sectionTitle)
             VStack(alignment: .leading, spacing: Size.space1) {
-                Text("Nome").type(Typo.label).foregroundStyle(Palette.textSecondary)
-                TextField("Ex.: Empresa", text: $name).textFieldStyle(.roundedBorder).accessibilityLabel("Nome da conta")
+                Text(UIText(.settingsName)).type(Typo.label).foregroundStyle(Palette.textSecondary)
+                TextField(UIText(.settingsEGCompany), text: $name).textFieldStyle(.roundedBorder).accessibilityLabel(UIText(.settingsAccountName))
                     .onSubmit(add)
             }
             VStack(alignment: .leading, spacing: Size.space2) {
-                note("person.badge.key", "O login abre no fluxo oficial do \(descriptor.displayName). O app não lê nem guarda a credencial.")
-                note("folder", "A conta usa uma pasta própria e começa sem os skills, servidores MCP, ajustes e histórico da outra.")
-                if let extra = model.accounts.accountNotice(descriptor.id) { note("info.circle", extra) }
+                note("person.badge.key", UIText(.settingsSignInOpensInDisplayNameS(displayName: descriptor.displayName)))
+                note("folder", UIText(.settingsTheAccountUsesItsOwnFolder))
+                if let extra = model.accounts.accountNotice(descriptor.id) { note("info.circle", UIText(extra)) }
             }
-            DisclosureGroup("Avançado", isExpanded: $showsAdvanced) {
+            DisclosureGroup(UIText(.settingsAdvanced), isExpanded: $showsAdvanced) {
                 VStack(alignment: .leading, spacing: Size.space1) {
-                    TextField("Pasta existente (opcional)", text: $folder).textFieldStyle(.roundedBorder).accessibilityLabel("Pasta existente")
-                    SettingsNote(text: "Use uma pasta de perfil que já existe. Deixe vazio para o app criar uma.")
+                    TextField(UIText(.settingsExistingFolderOptional), text: $folder).textFieldStyle(.roundedBorder).accessibilityLabel(UIText(.settingsExistingFolder))
+                    SettingsNote(text: UIText(.settingsUseAProfileFolderThatAlready))
                 }
                 .padding(.top, Size.space2)
             }
@@ -161,8 +163,8 @@ struct AddAccountSheet: View {
             if let error { Text(error).type(Typo.metadata).foregroundStyle(Palette.error) }
             HStack {
                 Spacer()
-                Button("Cancelar") { dismiss() }.buttonStyle(WSButtonStyle(variant: .secondary))
-                Button("Adicionar e entrar", action: add)
+                Button(UIText(.commonCancel)) { dismiss() }.buttonStyle(WSButtonStyle(variant: .secondary))
+                Button(UIText(.settingsAddAndSignIn), action: add)
                     .buttonStyle(WSButtonStyle(variant: .primary))
                     .disabled(isAdding || name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
@@ -172,7 +174,7 @@ struct AddAccountSheet: View {
         .background(Palette.canvas)
     }
 
-    private func note(_ symbol: String, _ text: String) -> some View {
+    private func note(_ symbol: String, _ text: UIText) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Size.space2) {
             Image(systemName: symbol).frame(width: Size.iconSmall).foregroundStyle(Palette.textSecondary).accessibilityHidden(true)
             Text(text).type(Typo.metadata).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)

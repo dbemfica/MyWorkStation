@@ -15,19 +15,19 @@ struct RefinementPanel: View {
             VStack(alignment: .leading, spacing: Size.space4) {
                 if let refinement = projection.refinement {
                     header(refinement)
-                    if !refinement.limits.notices.isEmpty { section("Limites da leitura", refinement.limits.notices) }
-                    if !refinement.dismissedQuestions.isEmpty { section("Perguntas dispensadas", refinement.dismissedQuestions) }
+                    if !refinement.limits.notices.isEmpty { section(UIText(.refinementReadingLimits), refinement.limits.notices.map { UIText($0) }) }
+                    if !refinement.dismissedQuestions.isEmpty { section(UIText(.refinementDismissedQuestions), refinement.dismissedQuestions.map(UIText.verbatim)) }
                     RefinementChanges(changes: refinement.changes)
                     revisions(refinement)
                 } else {
-                    EmptyState(message: "Esta sessão não tem refinamento.", detail: "Cite um card com # e escolha Refinar antes de executar.")
+                    EmptyState(message: UIText(.refinementNone), detail: UIText(.refinementNoneHint))
                 }
             }
             .padding(Size.space4)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Refinamento")
+        .accessibilityLabel(UIText(.refinementName))
         .accessibilityIdentifier("refinement-panel")
     }
 
@@ -37,10 +37,10 @@ struct RefinementPanel: View {
                 .accessibilityAddTraits(.isHeader)
             RefinementCardLink(card: refinement.card)
             if let approval = refinement.approval {
-                caption("Revisão \(approval.revision) aprovada em \(approval.date.formatted(date: .abbreviated, time: .shortened))")
+                caption(UIText { [revision = "\(approval.revision)", date = UIText.dateTime(approval.date)] text in .refinementRevisionApproved(revision: revision, date: text(date)) })
             }
             if let publication = refinement.publication {
-                caption("Revisão \(publication.revision) gravada no card em \(publication.date.formatted(date: .abbreviated, time: .shortened))")
+                caption(UIText { [revision = "\(publication.revision)", date = UIText.dateTime(publication.date)] text in .refinementRevisionSaved(revision: revision, date: text(date)) })
             }
         }
     }
@@ -48,37 +48,37 @@ struct RefinementPanel: View {
     @ViewBuilder private func revisions(_ refinement: RequirementRefinement) -> some View {
         if let revision = refinement.revisions.first(where: { $0.number == chosen }) ?? refinement.latestRevision {
             if refinement.revisions.count > 1 {
-                Picker("Revisão", selection: Binding(get: { revision.number }, set: { chosen = $0 == refinement.latestRevision?.number ? nil : $0 })) {
-                    ForEach(refinement.revisions.reversed()) { Text("Revisão \($0.number)").tag($0.number) }
+                Picker(UIText(.refinementRevision), selection: Binding(get: { revision.number }, set: { chosen = $0 == refinement.latestRevision?.number ? nil : $0 })) {
+                    ForEach(refinement.revisions.reversed()) { Text(UIText(.refinementRevisionNumber(number: "\($0.number)"))).tag($0.number) }
                 }
                 .clickableCursor()
                 .pickerStyle(.menu).fixedSize()
             }
-            caption("Revisão \(revision.number) · \(revision.date.formatted(date: .abbreviated, time: .shortened))")
-            if !revision.isValid { section("O que falta", revision.issues.map(\.message)) }
+            caption(UIText { [number = "\(revision.number)", date = UIText.dateTime(revision.date)] text in .refinementRevisionDate(number: number, date: text(date)) })
+            if !revision.isValid { section(UIText(.refinementMissing), revision.issues.map { UIText($0.message) }) }
             FlowLayout(spacing: Size.space2) {
-                Button("Copiar especificação") { model.copySpecification(revision, in: projection.id) }
+                Button(UIText(.refinementCopySpecification)) { model.copySpecification(revision, in: projection.id) }
                     .buttonStyle(WSButtonStyle(variant: .secondary))
                 if model.canPublishRefinement(projection.id) {
-                    Button("Atualizar card original") { Task { await model.openRefinementPublishing(projection.id) } }
+                    Button(UIText(.refinementUpdateCard)) { Task { await model.openRefinementPublishing(projection.id) } }
                         .buttonStyle(WSButtonStyle(variant: .secondary))
                 }
             }
             RefinementSpecification(sessionID: projection.id, messageID: revision.messageID).id(revision.messageID)
         } else {
-            Text("A especificação aparece aqui quando o agente a entregar.").type(Typo.body).foregroundStyle(Palette.textSecondary)
+            Text(UIText(.refinementSpecificationPlaceholder)).type(Typo.body).foregroundStyle(Palette.textSecondary)
         }
     }
 
-    private func section(_ title: String, _ items: [String]) -> some View {
+    private func section(_ title: UIText, _ items: [UIText]) -> some View {
         VStack(alignment: .leading, spacing: Size.space1) {
             Text(title).type(Typo.caption).foregroundStyle(Palette.textSecondary).accessibilityAddTraits(.isHeader)
-            ForEach(Array(items.enumerated()), id: \.offset) { Text("• \($1)").type(Typo.body).textSelection(.enabled) }
+            ForEach(Array(items.enumerated()), id: \.offset) { Text(UIText.joined([.verbatim("•"), $1], separator: " ")).type(Typo.body).textSelection(.enabled) }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func caption(_ text: String) -> some View {
+    private func caption(_ text: UIText) -> some View {
         Text(text).type(Typo.caption).foregroundStyle(Palette.textSecondary)
     }
 }
@@ -92,7 +92,7 @@ private struct RefinementSpecification: View {
 
     var body: some View {
         Group {
-            if let text { RemoteMarkdown(text: text, empty: "A especificação está vazia.") }
+            if let text { RemoteMarkdown(text: text, empty: UIText(.refinementSpecificationEmpty)) }
         }
         .task { text = model.sessions.session(sessionID)?.messages.last { $0.id == messageID }?.text ?? "" }
     }

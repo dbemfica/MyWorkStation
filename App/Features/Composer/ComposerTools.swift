@@ -80,10 +80,10 @@ struct ComposerTools: View {
 
     private var inputActions: some View {
         HStack(spacing: Size.space2) {
-            IconButton(symbol: "paperclip", label: "Anexar arquivos ou imagens") {
+            IconButton(symbol: "paperclip", label: UIText(.composerAttachFilesOrImages)) {
                 model.chooseAttachments(for: session.id)
             }
-            .help("Anexar arquivos ou imagens (também dá para colar ou arrastar para a conversa)")
+            .help(UIText(.composerAttachFilesOrImagesYouCan))
             DictationControls(session: session)
         }
     }
@@ -108,13 +108,13 @@ struct ComposerTools: View {
             Task { await model.sessions.cancel(session.id) }
         } label: {
             HStack(spacing: Size.space2) {
-                Text("Interromper")
+                Text(UIText(.composerInterrupt))
                 Image(systemName: "xmark")
             }
         }
         .buttonStyle(WSButtonStyle(variant: .interrupt))
-        .accessibilityLabel("Interromper")
-        .help(session.isAwaitingBackground ? "Encerrar o que o agente deixou em segundo plano (⌘ + .)" : "Interromper execução (⌘ + .)")
+        .accessibilityLabel(UIText(.composerInterrupt))
+        .help(session.isAwaitingBackground ? UIText(.composerEndWhatTheAgentLeftIn) : UIText(.composerInterruptRun))
     }
 
     private var sendButton: some View {
@@ -122,7 +122,7 @@ struct ComposerTools: View {
             model.send()
         } label: {
             HStack(spacing: Size.space2) {
-                Text(isShell ? "Executar" : "Enviar")
+                Text(isShell ? UIText(.composerRun) : UIText(.composerSend))
                 Image(systemName: isShell ? "terminal" : "arrow.right")
             }
         }
@@ -132,8 +132,8 @@ struct ComposerTools: View {
         .accessibilityHint(sendHelp)
     }
 
-    private var sendHelp: String {
-        if isShell { return "Executar no terminal, sem chamar o agente (Enter)" }
-        return model.sessions.refinementOffer(session.id) == nil ? "Enviar (Enter)" : "Executar diretamente, sem refinar (Enter)"
+    private var sendHelp: UIText {
+        if isShell { return UIText(.composerRunInTheTerminalWithoutCalling) }
+        return model.sessions.refinementOffer(session.id) == nil ? UIText(.composerSendEnter) : UIText(.composerRunDirectlyWithoutRefiningEnter)
     }
 }

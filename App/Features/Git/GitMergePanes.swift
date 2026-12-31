@@ -44,8 +44,8 @@ struct GitMergePanes: View {
                     .onEnded { screen.mergeShare += $0.translation.height / height }))
             .zIndex(1)
             .accessibilityElement()
-            .accessibilityLabel("Altura das versões")
-            .accessibilityValue("\(Int(screen.mergeShare * 100)) por cento")
+            .accessibilityLabel(UIText(.gitVersionsHeight))
+            .accessibilityValue(UIText(.gitPercent(int: "\(Int(screen.mergeShare * 100))")))
             .accessibilityAdjustableAction { screen.mergeShare += $0 == .increment ? 0.05 : -0.05 }
     }
 }
@@ -64,8 +64,8 @@ private enum MergeMetrics {
 }
 
 private struct PaneTitle: View {
-    let title: String
-    let detail: String?
+    let title: UIText
+    let detail: UIText?
     var body: some View {
         HStack(spacing: Size.space2) {
             Text(title).type(Typo.label).foregroundStyle(Palette.text).fixedSize()
@@ -109,7 +109,7 @@ private struct CodeLine: View {
 
 /// Faixa que abre um trecho. Fica presa à largura visível, para os botões não sumirem à direita.
 private struct ChunkBar<Actions: View>: View {
-    let title: String
+    let title: UIText
     let color: Color
     let viewport: CGFloat
     @ViewBuilder let actions: Actions
@@ -141,7 +141,7 @@ private struct GitMergeSidePane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PaneTitle(title: names.title(side), detail: origin)
+            PaneTitle(title: names.title(side), detail: origin.map(UIText.verbatim))
             GeometryReader { area in
                 ScrollView([.horizontal, .vertical]) {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -170,7 +170,7 @@ private struct GitMergeSidePane: View {
             CodeLine(number: (document.starts[side]?[id] ?? 1) + offset, text: document.lines[side]?[id][offset] ?? "",
                      tint: chunk.sides.contains(side) ? MergeMetrics.color(chunk).opacity(chunk.decisions[side] == nil ? 0.12 : 0.05) : .clear)
         case .removed(let id):
-            Text("Linhas removidas neste lado").type(Typo.caption).foregroundStyle(Palette.textTertiary)
+            Text(UIText(.gitLinesRemovedHere)).type(Typo.caption).foregroundStyle(Palette.textTertiary)
                 .padding(.leading, MergeMetrics.numberWidth + Size.space2)
                 .frame(maxWidth: .infinity, minHeight: MergeMetrics.rowHeight, alignment: .leading)
                 .background(MergeMetrics.color(chunk(id)).opacity(0.05))
@@ -180,23 +180,28 @@ private struct GitMergeSidePane: View {
     }
 
     private func bar(_ chunk: GitMerge.Chunk, viewport: CGFloat) -> some View {
-        let name = document.numbers[chunk.id].map { "Conflito \($0)" } ?? (chunk.base.isEmpty ? "Adição sem conflito" : "Alteração sem conflito")
-        let place = "\(name.prefix(1).lowercased() + name.dropFirst()), \(names.inline(side))"
+        let name = document.numbers[chunk.id].map { UIText(.gitConflictNumber(value: "\($0)")) } ?? (chunk.base.isEmpty ? UIText(.gitAdditionNoConflict) : UIText(.gitChangeNoConflict))
+        let number = document.numbers[chunk.id], isAddition = chunk.base.isEmpty, sideName = names.inline(side)
+        let place = UIText { text in
+            if let number { .gitPlaceConflict(number: "\(number)", side: text(sideName)) }
+            else if isAddition { .gitPlaceAddition(side: text(sideName)) }
+            else { .gitPlaceChange(side: text(sideName)) }
+        }
         return ChunkBar(title: name, color: chunk.decisions[side] == nil ? MergeMetrics.color(chunk) : Palette.textSecondary, viewport: viewport) {
             if session.freeText == nil {
                 switch chunk.decisions[side] {
                 case nil:
-                    Button("Aplicar", systemImage: "arrow.down") { session.merge?.apply(side, to: chunk.id) }
+                    Button(UIText(.gitApply), systemImage: "arrow.down") { session.merge?.apply(side, to: chunk.id) }
                         .clickableCursor()
                         .buttonStyle(GitSmallButtonStyle(color: Palette.accent, height: 20))
-                        .accessibilityLabel("Aplicar \(place)")
+                        .accessibilityLabel(UIText { [place = place] text in .gitApplyPlace(place: text(place)) })
                     Button { session.merge?.ignore(side, in: chunk.id) } label: { Image(systemName: "xmark") }
                         .clickableCursor()
                         .buttonStyle(GitSmallButtonStyle(color: Palette.textSecondary, height: 20))
-                        .help("Ignorar este lado")
-                        .accessibilityLabel("Ignorar \(place)")
-                case .applied: Label("Aplicado", systemImage: "checkmark").foregroundStyle(Palette.success).fixedSize()
-                case .ignored: Text("Ignorado").foregroundStyle(Palette.textSecondary).fixedSize()
+                        .help(UIText(.gitIgnoreSide))
+                        .accessibilityLabel(UIText { [place = place] text in .gitIgnorePlace(place: text(place)) })
+                case .applied: Label(UIText(.gitApplied), systemImage: "checkmark").foregroundStyle(Palette.success).fixedSize()
+                case .ignored: Text(UIText(.gitIgnored)).foregroundStyle(Palette.textSecondary).fixedSize()
                 }
             }
         }
@@ -211,12 +216,12 @@ private struct GitMergeResultPane: View {
     var body: some View {
         VStack(spacing: 0) {
             if let text = session.freeText {
-                PaneTitle(title: "Resultado", detail: "Texto atual do arquivo")
-                GitCodeEditor(text: text, label: "Resultado", language: document.language, scrolls: true) { session.freeText = $0 }
+                PaneTitle(title: UIText(.gitResult), detail: UIText(.gitCurrentFileText))
+                GitCodeEditor(text: text, label: UIText(.gitResult), language: document.language, scrolls: true) { session.freeText = $0 }
             } else if let merge = session.merge {
                 let starts = merge.resultStarts
                 let count = (starts.last ?? 1) - 1 + (merge.chunks.last?.result.count ?? 0)
-                PaneTitle(title: "Resultado", detail: count == 1 ? "1 linha" : "\(count) linhas")
+                PaneTitle(title: UIText(.gitResult), detail: UIText(.gitLines(count: count)))
                 GeometryReader { area in
                     ScrollView([.horizontal, .vertical]) {
                         LazyVStack(alignment: .leading, spacing: 0) {
@@ -231,7 +236,7 @@ private struct GitMergeResultPane: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Resultado")
+        .accessibilityLabel(UIText(.gitResult))
     }
 
     @ViewBuilder private func row(_ row: GitMergeDocument.Row, merge: GitMerge, starts: [Int], viewport: CGFloat) -> some View {
@@ -244,7 +249,7 @@ private struct GitMergeResultPane: View {
             let count = max(1, chunk.result.count)
             HStack(alignment: .top, spacing: 0) {
                 VStack(spacing: 0) { ForEach(0..<count, id: \.self) { LineNumber(value: starts[id] + $0).opacity(chunk.result.isEmpty ? 0 : 1) } }
-                GitCodeEditor(text: merge.editableText(id), label: "Resultado, \(name(chunk))", language: document.language) { session.merge?.edit(id, text: $0) }
+                GitCodeEditor(text: merge.editableText(id), label: UIText { [name = name(chunk)] text in .gitResultNamed(name: text(name)) }, language: document.language) { session.merge?.edit(id, text: $0) }
                     .frame(maxWidth: .infinity)
             }
             .frame(height: CGFloat(count) * MergeMetrics.rowHeight)
@@ -253,19 +258,19 @@ private struct GitMergeResultPane: View {
         }
     }
 
-    private func name(_ chunk: GitMerge.Chunk) -> String { document.numbers[chunk.id].map { "conflito \($0)" } ?? "mudança sem conflito" }
+    private func name(_ chunk: GitMerge.Chunk) -> UIText { document.numbers[chunk.id].map { UIText(.gitInlineConflict(number: "\($0)")) } ?? UIText(.gitInlineMutation) }
     private func color(_ chunk: GitMerge.Chunk) -> Color { chunk.isResolved ? Palette.success : MergeMetrics.color(chunk) }
 
     private func bar(_ chunk: GitMerge.Chunk, viewport: CGFloat) -> some View {
         let name = name(chunk)
-        return ChunkBar(title: name.prefix(1).uppercased() + name.dropFirst(), color: color(chunk), viewport: viewport) {
-            if chunk.isResolved { Label("Pronto", systemImage: "checkmark").foregroundStyle(Palette.success).fixedSize() }
+        return ChunkBar(title: document.numbers[chunk.id].map { UIText(.gitConflictNumber(value: "\($0)")) } ?? UIText(.gitMutationNoConflict), color: color(chunk), viewport: viewport) {
+            if chunk.isResolved { Label(UIText(.gitReady), systemImage: "checkmark").foregroundStyle(Palette.success).fixedSize() }
             else if chunk.isEdited {
-                Button("Usar este texto") { session.merge?.confirm(chunk.id) }
+                Button(UIText(.gitUseThisText)) { session.merge?.confirm(chunk.id) }
                     .clickableCursor()
                     .buttonStyle(GitSmallButtonStyle(color: Palette.accent, height: 20))
-                    .accessibilityLabel("Usar este texto, \(name)")
-            } else { Text("Pendente").foregroundStyle(Palette.textSecondary).fixedSize() }
+                    .accessibilityLabel(UIText { [name = name] text in .gitUseThisTextNamed(name: text(name)) })
+            } else { Text(UIText(.gitPending)).foregroundStyle(Palette.textSecondary).fixedSize() }
         }
     }
 }

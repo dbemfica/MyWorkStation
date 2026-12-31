@@ -33,9 +33,14 @@ public struct StashedDraft: Hashable, Sendable, Codable, Identifiable {
     public var text: String
     public var context: [ContextItem]
     public var sessionTitle: String
+    /// Como em `AgentSession.titleOrigin`: o título padrão acompanha o idioma.
+    public var sessionTitleOrigin: SessionTitleOrigin?
+    public var sessionTitleText: AppText { SessionTitleOrigin.text(sessionTitle, sessionTitleOrigin) }
     public var createdAt: Date
 
-    public init(id: UUID = UUID(), text: String, context: [ContextItem], sessionTitle: String, createdAt: Date = Date()) {
+    public init(id: UUID = UUID(), text: String, context: [ContextItem], sessionTitle: String, createdAt: Date = Date(),
+                sessionTitleOrigin: SessionTitleOrigin? = nil) {
+        self.sessionTitleOrigin = sessionTitleOrigin
         self.id = id
         self.text = text
         self.context = context

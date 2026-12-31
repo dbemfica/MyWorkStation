@@ -33,11 +33,11 @@ struct DashboardView: View {
                     } else {
                         overview(summary, scroll: scroll)
                         DashboardBoard(summary: summary, open: { sheet = $0 }).padding(.top, Size.space6).id(Anchor.plan)
-                        DashboardGrid(title: "Aguardando minha revisão", items: summary.reviews, section: .reviews, today: summary.today,
-                                      empty: "Nenhuma revisão pendente.", open: { sheet = $0 })
+                        DashboardGrid(title: UIText(.dashboardAwaitingMyReview), items: summary.reviews, section: .reviews, today: summary.today,
+                                      empty: UIText(.dashboardNoReviews), open: { sheet = $0 })
                             .padding(.top, Size.space6).id(Anchor.reviews)
-                        DashboardGrid(title: "Entregas da semana anterior", items: summary.delivered, section: .delivered, today: summary.today,
-                                      empty: summary.hasHistory ? "Nenhuma entrega na semana anterior." : "Ainda sem dados da semana anterior.",
+                        DashboardGrid(title: UIText(.dashboardPreviousDeliveries), items: summary.delivered, section: .delivered, today: summary.today,
+                                      empty: summary.hasHistory ? UIText(.dashboardNoDeliveries) : UIText(.dashboardNoHistoryYet),
                                       open: { sheet = $0 })
                             .padding(.top, Size.space6)
                     }
@@ -47,7 +47,7 @@ struct DashboardView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .sheet(item: $sheet) { sheet in
+        .interfaceSheet(item: $sheet) { sheet in
             switch sheet {
             case .item(let item, let section, let isActive): DashboardItemSheet(item: item, section: section, isActive: isActive, today: summary.today)
             case .metric(let metric): DashboardMetricSheet(metric: metric, week: summary.previousWeek, records: metric.records(in: summary))
@@ -59,20 +59,20 @@ struct DashboardView: View {
     private func header(_ summary: DashboardSummary) -> some View {
         @Bindable var dashboard = model.dashboard
         return VStack(alignment: .leading, spacing: 0) {
-            ViewHeader(title: "Meu trabalho", subtitle: "Organize suas entregas e acompanhe o que precisa da sua revisão.") {
+            ViewHeader(title: UIText(.dashboardMyWork), subtitle: UIText(.dashboardSubtitle)) {
                 DashboardAge()
-                Button(dashboard.isRefreshing ? "Atualizando…" : "Atualizar", systemImage: "arrow.clockwise") {
+                Button(dashboard.isRefreshing ? UIText(.usageUpdating) : UIText(.panelRefresh), systemImage: "arrow.clockwise") {
                     Task { await dashboard.refresh(force: true) }
                 }
                 .buttonStyle(WSButtonStyle())
                 .disabled(dashboard.isRefreshing || model.dashboardSources.isEmpty)
-                .help("Consultar os serviços agora")
+                .help(UIText(.dashboardRefreshHint))
             }
             // Com uma origem só, não há o que filtrar.
             if summary.sources.count > 1 {
-                SegmentedFilters(options: [(nil, "Todas as origens")] + summary.sources.map { ($0, model.displayName($0)) }, selection: $dashboard.filter)
+                SegmentedFilters(options: [(nil, UIText(.dashboardAllSources))] + summary.sources.map { ($0, .verbatim(model.displayName($0))) }, selection: $dashboard.filter)
                     .accessibilityElement(children: .contain)
-                    .accessibilityLabel("Filtrar por origem")
+                    .accessibilityLabel(UIText(.dashboardFilterBySource))
                     .padding(.bottom, Size.space2)
             }
         }
@@ -93,14 +93,14 @@ struct DashboardView: View {
     @ViewBuilder private var placeholder: some View {
         if model.dashboardSources.isEmpty {
             VStack(alignment: .leading, spacing: Size.space2) {
-                EmptyState(message: "Nenhuma origem conectada.", detail: "Conecte o GitHub ou o Azure DevOps para ver suas entregas e revisões.",
+                EmptyState(message: UIText(.dashboardNoSources), detail: UIText(.dashboardNoSourcesHint),
                            symbol: "square.grid.2x2")
-                Button("Abrir Configurações") { model.openConnectorSettings() }.buttonStyle(WSButtonStyle(variant: .primary))
+                Button(UIText(.dashboardOpenSettings)) { model.openConnectorSettings() }.buttonStyle(WSButtonStyle(variant: .primary))
             }
         } else if model.dashboard.errors.isEmpty {
             HStack(spacing: Size.space2) {
                 ProgressView().controlSize(.small)
-                Text("Carregando seu trabalho…").type(Typo.body).foregroundStyle(Palette.textSecondary)
+                Text(UIText(.dashboardLoading)).type(Typo.body).foregroundStyle(Palette.textSecondary)
             }
             .accessibilityElement(children: .combine)
         }
@@ -145,18 +145,17 @@ private struct DashboardNotices: View {
         if !failed.isEmpty || !disconnected.isEmpty || dashboard.summary.isTruncated {
             VStack(spacing: Size.space2) {
                 ForEach(failed, id: \.self) { id in
-                    InlineNotice(tone: .warning, title: "Não foi possível atualizar \(model.displayName(id))",
-                                 detail: [dashboard.errors[id], dashboard.summary.sources.contains(id) ? "Os últimos dados lidos continuam na tela." : nil]
-                                    .compactMap(\.self).joined(separator: " "))
+                    InlineNotice(tone: .warning, title: UIText(.dashboardUpdateFailed(displayName: model.displayName(id))),
+                                 detail: UIText.joined([dashboard.errors[id].map { UIText($0) }, dashboard.summary.sources.contains(id) ? UIText(.dashboardLastDataKept) : nil], separator: " "))
                 }
                 ForEach(disconnected, id: \.self) { id in
-                    InlineNotice(tone: .warning, title: "\(model.displayName(id)) sem conexão", detail: "Mostrando os últimos dados lidos.") {
-                        Button("Abrir Configurações") { model.openConnectorSettings() }.buttonStyle(WSButtonStyle(variant: .link))
+                    InlineNotice(tone: .warning, title: UIText(.dashboardSourceOffline(displayName: model.displayName(id))), detail: UIText(.dashboardShowingLastData)) {
+                        Button(UIText(.dashboardOpenSettings)) { model.openConnectorSettings() }.buttonStyle(WSButtonStyle(variant: .link))
                     }
                 }
                 if dashboard.summary.isTruncated {
-                    InlineNotice(tone: .neutral, title: "Alguns itens ficaram de fora",
-                                 detail: "Há mais registros do que o Dashboard lê por vez, ou uma organização sem acesso. As contagens podem ser menores que as reais.")
+                    InlineNotice(tone: .neutral, title: UIText(.dashboardTruncated),
+                                 detail: UIText(.dashboardTruncatedHint))
                 }
             }
             .padding(.bottom, Size.space4)

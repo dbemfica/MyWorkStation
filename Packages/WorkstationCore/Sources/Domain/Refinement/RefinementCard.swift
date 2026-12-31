@@ -61,12 +61,12 @@ public struct RefinementCard: Hashable, Sendable {
         public var commentsUnavailable = false
         public init() {}
 
-        public var notices: [String] {
-            var notices: [String] = []
-            if textWasCut { notices.append("O texto do card passou de \(RefinementCard.textLimit / 1024) KB e foi cortado.") }
-            if commentsUnavailable { notices.append("Os comentários não puderam ser lidos.") }
-            if omittedComments > 0 { notices.append("\(omittedComments) comentário(s) ficaram de fora.") }
-            if omittedAttachments > 0 { notices.append("\(omittedAttachments) anexo(s) ficaram fora da lista.") }
+        public var notices: [AppText] {
+            var notices: [AppText] = []
+            if textWasCut { notices.append(AppText("domain.theCardTextExceededTextLimitKb", "O texto do card passou de \(RefinementCard.textLimit / 1024) KB e foi cortado.", RefinementCard.textLimit / 1024)) }
+            if commentsUnavailable { notices.append(AppText("domain.theCommentsCouldntBeRead", "Os comentários não puderam ser lidos.")) }
+            if omittedComments > 0 { notices.append(AppText("domain.omittedCommentsCommentsWereLeftOut", "\(omittedComments) comentário(s) ficaram de fora.", omittedComments)) }
+            if omittedAttachments > 0 { notices.append(AppText("domain.omittedAttachmentsAttachmentsWereLeftOffThe", "\(omittedAttachments) anexo(s) ficaram fora da lista.", omittedAttachments)) }
             return notices
         }
     }
@@ -162,12 +162,12 @@ extension String {
 public struct RefinementCardSnapshot: Hashable, Sendable, Codable {
     public enum Field: String, Hashable, Sendable, Codable, CaseIterable {
         case title, text, criteria, state
-        public var label: String {
+        public var label: AppText {
             switch self {
-            case .title: "Título"
-            case .text: "Descrição"
-            case .criteria: "Critérios de aceite"
-            case .state: "Estado"
+            case .title: AppText("domain.title", "Título")
+            case .text: AppText("domain.description", "Descrição")
+            case .criteria: AppText("domain.acceptanceCriteria", "Critérios de aceite")
+            case .state: AppText("domain.state", "Estado")
             }
         }
     }

@@ -71,15 +71,15 @@ enum CopilotQuota {
 
     /// Só as cotas medidas; as ilimitadas não têm o que mostrar.
     static func limits(_ response: JSONValue) -> [UsageLimitWindow] {
-        let labels = ["premium_interactions": "Premium", "chat": "Chat", "completions": "Completações"]
+        let labels: [String: AppText] = ["premium_interactions": .verbatim("Premium"), "chat": .verbatim("Chat"), "completions": AppText("quota.completions", "Completações")]
         guard let snapshots = response["quotaSnapshots"]?.objectValues else { return [] }
         return snapshots.keys.sorted().compactMap { key in
             guard let quota = snapshots[key], quota["isUnlimitedEntitlement"]?.bool != true,
                   let remaining = quota["remainingPercentage"]?.number else { return nil }
             let detail = quota["usedRequests"]?.number.flatMap { used in
-                quota["entitlementRequests"]?.number.map { "\(Int(used)) de \(Int($0))" }
+                quota["entitlementRequests"]?.number.map { AppText("quota.usedOfTotal", "\(Int(used)) de \(Int($0))", "\(Int(used))", "\(Int($0))") }
             }
-            return UsageLimitWindow(id: "copilot.\(key)", label: labels[key] ?? key, usedFraction: 1 - remaining / 100,
+            return UsageLimitWindow(id: "copilot.\(key)", label: labels[key] ?? .verbatim(key), usedFraction: 1 - remaining / 100,
                                     resetsAt: quota["resetDate"]?.string.flatMap(ISO8601DateFormatter.date(flexible:)), detail: detail)
         }
     }

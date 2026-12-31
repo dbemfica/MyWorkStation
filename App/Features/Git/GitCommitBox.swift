@@ -30,7 +30,7 @@ struct GitCommitBox: View {
         return VStack(spacing: 0) {
             ZStack(alignment: .topLeading) {
                 if git.draft.isEmpty {
-                    Text(screen.isAmending(root) ? "Vazio mantém a mensagem atual" : "Mensagem (⌘↵ para fazer commit)")
+                    Text(screen.isAmending(root) ? UIText(.gitEmptyKeepsMessage) : UIText(.gitMessagePlaceholder))
                         .type(Typo.body)
                         .foregroundStyle(Palette.textTertiary)
                         .padding(.leading, 5)
@@ -42,7 +42,7 @@ struct GitCommitBox: View {
                     .foregroundStyle(Palette.text)
                     .scrollContentBackground(.hidden)
                     .focused($isFocused)
-                    .accessibilityLabel("Mensagem do commit")
+                    .accessibilityLabel(UIText(.gitCommitMessage))
                     .onChange(of: git.draft) { if screen.isMessageMissing { screen.isMessageMissing = false } }
             }
             .frame(height: 52)
@@ -52,8 +52,8 @@ struct GitCommitBox: View {
                 Text("\(message.subjectLength) / \(GitCommitMessage.subjectLimit)")
                     .type(Typo.caption).monospacedDigit()
                     .foregroundStyle(message.isSubjectTooLong ? Palette.warning : Palette.textTertiary)
-                    .help(message.isSubjectTooLong ? "A primeira linha passou de 72 caracteres" : "Tamanho da primeira linha")
-                    .accessibilityLabel("Primeira linha: \(message.subjectLength) de 72 caracteres")
+                    .help(message.isSubjectTooLong ? UIText(.gitSubjectTooLong) : UIText(.gitSubjectLength))
+                    .accessibilityLabel(UIText(.gitSubjectLengthSpoken(subjectLength: "\(message.subjectLength)")))
             }
             .frame(height: 18)
         }
@@ -63,8 +63,8 @@ struct GitCommitBox: View {
 
     private var amendTag: some View {
         HStack(spacing: Size.space1) {
-            Text("Emendando \(git.details[root]?.head?.shortID ?? "")")
-            Button("Cancelar emenda", systemImage: "xmark") { screen.setAmending(false, at: root) }
+            Text(UIText(.gitAmendingCommit(shortID: git.details[root]?.head?.shortID ?? "")))
+            Button(UIText(.gitCancelAmend), systemImage: "xmark") { screen.setAmending(false, at: root) }
                 .clickableCursor()
                 .labelStyle(.iconOnly)
                 .buttonStyle(PressFeedbackStyle())
@@ -79,7 +79,7 @@ struct GitCommitBox: View {
 
     private func commitButton(staged: Int) -> some View {
         let isDisabled = git.busy.contains(root) || git.activeOperation != nil
-        let title = screen.isAmending(root) ? "Emendar commit" : staged > 0 ? "Fazer commit (\(staged))" : "Fazer commit"
+        let title = screen.isAmending(root) ? UIText(.gitAmendCommit) : staged > 0 ? UIText(.gitCommitCount(staged: "\(staged)")) : UIText(.gitCommit)
         return HStack(spacing: 0) {
             Button { Task { await git.requestCommit() } } label: {
                 Label(title, systemImage: "checkmark").labelStyle(WSLabelStyle())
@@ -89,15 +89,15 @@ struct GitCommitBox: View {
             .clickableCursor()
             .buttonStyle(PressFeedbackStyle())
             .keyboardShortcut(isFocused ? KeyboardShortcut(.return, modifiers: .command) : nil)
-            .help("Fazer commit das alterações preparadas (⌘↵ no campo de mensagem)")
+            .help(UIText(.gitCommitHelp))
             Rectangle().fill(Palette.onAccent.opacity(0.25)).frame(width: 1)
             Menu {
-                Button("Fazer commit") { Task { await git.requestCommit() } }
-                Button("Commit e push") { Task { await git.requestCommit(then: .push) } }
-                Button("Commit e sincronizar") { Task { await git.requestCommit(then: .synchronize) } }
+                Button(UIText(.gitCommit)) { Task { await git.requestCommit() } }
+                Button(UIText(.gitCommitAndPush)) { Task { await git.requestCommit(then: .push) } }
+                Button(UIText(.gitCommitAndSync)) { Task { await git.requestCommit(then: .synchronize) } }
                 Divider()
-                Button("Emendar último commit") { screen.setAmending(true, at: root) }.disabled(git.details[root]?.head == nil)
-                Button("Guardar em stash…") { screen.sheet = .newStash }
+                Button(UIText(.gitAmendLast)) { screen.setAmending(true, at: root) }.disabled(git.details[root]?.head == nil)
+                Button(UIText(.gitStashMenu)) { screen.sheet = .newStash }
             } label: {
                 Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Palette.onAccent)
@@ -110,7 +110,7 @@ struct GitCommitBox: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize(horizontal: true, vertical: false)
-            .accessibilityLabel("Opções de commit")
+            .accessibilityLabel(UIText(.gitCommitOptions))
         }
         .type(Typo.label)
         .foregroundStyle(Palette.onAccent)
@@ -122,22 +122,23 @@ struct GitCommitBox: View {
 
     private func hint(_ status: GitStatus?, staged: Int) -> some View {
         let conflicts = status?.changes.count { $0.group == .conflict } ?? 0
-        let text: String
+        let text: UIText
         var isError = false
         if screen.isMessageMissing {
-            text = "Escreva uma mensagem para o commit."
+            text = UIText(.gitMessageMissing)
             isError = true
         } else if conflicts > 0 {
-            text = conflicts == 1 ? "1 conflito pendente antes do commit." : "\(conflicts) conflitos pendentes antes do commit."
+            text = UIText(.gitConflictsBeforeCommit(count: conflicts))
             isError = true
         } else if let operation = git.activeOperation {
-            text = "Conclua o \(operation.rawValue) em Continuar."
+            text = UIText(.gitFinishOperation(rawValue: operation.rawValue))
         } else if staged > 0 {
-            text = "\(staged) \(staged == 1 ? "arquivo preparado" : "arquivos preparados") em \(status?.branch == "(detached)" ? "HEAD destacado" : status?.branch ?? "")."
+            let branch: UIText = status?.branch == "(detached)" ? UIText(.gitDetachedHead) : .verbatim(status?.branch ?? "")
+            text = UIText { text in .gitStagedIn(count: staged, branch: text(branch)) }
         } else if status?.changes.isEmpty == false {
-            text = "Nenhuma alteração preparada."
+            text = UIText(.gitNothingStaged)
         } else {
-            text = "Árvore de trabalho limpa."
+            text = UIText(.gitCleanTreePeriod)
         }
         return Text(text).type(Typo.metadata).foregroundStyle(isError ? Palette.error : Palette.textSecondary)
             .lineLimit(2)

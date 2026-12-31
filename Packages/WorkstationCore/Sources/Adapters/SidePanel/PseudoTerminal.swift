@@ -14,13 +14,13 @@ public struct PseudoTerminal: TerminalPort {
 
     public func start(directory: String, shell: String, columns: Int, rows: Int) async throws -> any TerminalProcess {
         guard FileManager.default.isExecutableFile(atPath: shell) else {
-            throw NormalizedError(code: "terminal-shell", message: "Shell não encontrado: \(shell).",
-                                  recovery: "Confira a variável SHELL.")
+            throw NormalizedError(code: "terminal-shell", message: AppText("adapters.shellNotFoundShell", "Shell não encontrado: \(shell).", shell),
+                                  recovery: AppText("adapters.checkTheShellVariable", "Confira a variável SHELL."))
         }
         var master: Int32 = -1, slave: Int32 = -1
         var size = winsize(ws_row: UInt16(clamping: rows), ws_col: UInt16(clamping: columns), ws_xpixel: 0, ws_ypixel: 0)
         guard openpty(&master, &slave, nil, nil, &size) == 0 else {
-            throw NormalizedError(code: "terminal-pty", message: "Não foi possível abrir um pseudo-terminal.")
+            throw NormalizedError(code: "terminal-pty", message: AppText("adapters.couldntOpenAPseudoTerminal", "Não foi possível abrir um pseudo-terminal."))
         }
         let slaveName = String(cString: ptsname(master))
 
@@ -55,7 +55,7 @@ public struct PseudoTerminal: TerminalPort {
         close(slave)
         guard status == 0 else {
             close(master)
-            throw NormalizedError(code: "terminal-spawn", message: "Não foi possível iniciar \(shell) (erro \(status)).")
+            throw NormalizedError(code: "terminal-spawn", message: AppText("adapters.couldntStartShellErrorStatus", "Não foi possível iniciar \(shell) (erro \(status)).", shell, "\(status)"))
         }
         return PseudoTerminalProcess(master: master, pid: pid)
     }

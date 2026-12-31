@@ -25,23 +25,23 @@ struct DictationControls: View {
             .clickableCursor()
             .buttonStyle(.plain)
             .disabled(phase == .preparing || phase == .processing)
-            .help(listening ? "Parar ditado e inserir o texto para revisão" : "Ditar em \(DictationLanguages.name(model.preferences.dictationLocale))")
-            .accessibilityLabel(listening ? "Parar ditado" : "Ditar")
+            .help(listening ? UIText(.composerStopDictationAndInsertTheText) : UIText { [name = DictationLanguages.name(model.preferences.dictationLocale)] text in .composerDictateIn(language: text(UIText(name))) })
+            .accessibilityLabel(listening ? UIText(.composerStopDictation) : UIText(.composerDictate))
             .accessibilityIdentifier("dictation-toggle")
 
             status
 
             if listening {
-                Button("Cancelar") { Task { await model.dictation.cancel() } }
+                Button(UIText(.commonCancel)) { Task { await model.dictation.cancel() } }
                     .buttonStyle(WSButtonStyle(variant: .link))
                     .keyboardShortcut(.cancelAction)
-                    .help("Cancelar e descartar a captura (Esc)")
-                    .accessibilityHint("Descarta o áudio sem inserir texto")
+                    .help(UIText(.composerCancelAndDiscardTheRecordingEsc))
+                    .accessibilityHint(UIText(.composerDiscardsTheAudioWithoutInsertingText))
             }
             if case .modelMissing = phase {
-                Button("Baixar modelo") { Task { await model.dictation.installModel() } }
+                Button(UIText(.composerDownloadModel)) { Task { await model.dictation.installModel() } }
                     .buttonStyle(WSButtonStyle(variant: .secondary))
-                    .help("Baixa o modelo de fala da Apple pelo sistema. Depois de instalado, funciona sem rede.")
+                    .help(UIText(.composerDownloadsApplesSpeechModelThroughThe))
             }
         }
     }
@@ -52,26 +52,26 @@ struct DictationControls: View {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 HStack(spacing: Size.space1) {
                     Image(systemName: "waveform").foregroundStyle(Palette.recording)
-                    Text("Ouvindo… \(duration(at: context.date))")
+                    Text(UIText(.composerListeningDuration(duration: duration(at: context.date))))
                 }
                 .type(Typo.metadata).foregroundStyle(Palette.text)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Gravando")
-        case .preparing: label("Preparando…")
-        case .processing: label("Processando…")
+            .accessibilityLabel(UIText(.composerRecording))
+        case .preparing: label(UIText(.composerPreparing))
+        case .processing: label(UIText(.composerProcessing))
         case .installingModel(let p):
             HStack(spacing: Size.space2) {
                 ProgressView(value: p).frame(width: 80)
                 Text("\(Int(p * 100))%").type(Typo.metadata).foregroundStyle(Palette.textSecondary)
             }
-            .accessibilityLabel("Baixando modelo de fala, \(Int(p * 100)) por cento")
+            .accessibilityLabel(UIText(.composerDownloadingSpeechModelIntPercent(int: "\(Int(p * 100))")))
         default:
             EmptyView()
         }
     }
 
-    private func label(_ text: String) -> some View {
+    private func label(_ text: UIText) -> some View {
         Text(text).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
     }
 

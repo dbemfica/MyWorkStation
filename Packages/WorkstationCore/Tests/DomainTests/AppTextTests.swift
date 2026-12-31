@@ -52,3 +52,18 @@ struct AppTextTests {
         #expect(outer.arguments == [.nested(inner)])
     }
 }
+
+@Suite struct AppTextRedactionTests {
+    /// O parâmetro também vai para a tela e para o estado salvo: ocultar só o texto fonte deixaria o dado escapar.
+    @Test func mappingReachesEveryParameter() throws {
+        let inner = AppText("error.detail", "Detalhe: pasta-secreta", "pasta-secreta")
+        let error = NormalizedError(code: "x", message: AppText("a.b", "Falhou em pasta-secreta", "pasta-secreta"),
+                                    recovery: .joined([AppText("c.d", "Tente de novo."), inner]))
+        let clean = error.mapping { $0.replacingOccurrences(of: "pasta-secreta", with: "…") }
+        #expect(clean.message == "Falhou em …")
+        #expect(clean.recovery == "Tente de novo. Detalhe: …")
+        let saved = String(decoding: try JSONEncoder().encode(clean), as: UTF8.self)
+        #expect(!saved.contains("pasta-secreta"))
+        #expect(clean.shownMessage.key == "a.b")
+    }
+}

@@ -19,14 +19,14 @@ public struct LocalShellCommand: ShellCommandPort {
 
     public func start(_ command: String, directory: String, shell: String) async throws -> any ShellExecution {
         guard FileManager.default.isExecutableFile(atPath: shell) else {
-            throw NormalizedError(code: "shell-missing", message: "Shell não encontrado: \(shell).", recovery: "Confira a variável SHELL.")
+            throw NormalizedError(code: "shell-missing", message: AppText("adapters.shellNotFoundShell", "Shell não encontrado: \(shell).", shell), recovery: AppText("adapters.checkTheShellVariable", "Confira a variável SHELL."))
         }
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: directory, isDirectory: &isDirectory), isDirectory.boolValue else {
-            throw NormalizedError(code: "shell-folder", message: "Pasta não encontrada: \(directory).")
+            throw NormalizedError(code: "shell-folder", message: AppText("adapters.folderNotFoundDirectory", "Pasta não encontrada: \(directory).", directory))
         }
         var ends: [Int32] = [-1, -1]
-        guard pipe(&ends) == 0 else { throw NormalizedError(code: "shell-pipe", message: "Não foi possível abrir a saída do comando.") }
+        guard pipe(&ends) == 0 else { throw NormalizedError(code: "shell-pipe", message: AppText("adapters.couldntOpenTheCommandOutput", "Não foi possível abrir a saída do comando.")) }
         // Outro processo aberto pelo app não pode herdar a saída e mantê-la aberta.
         for end in ends { _ = fcntl(end, F_SETFD, FD_CLOEXEC) }
 
@@ -59,7 +59,7 @@ public struct LocalShellCommand: ShellCommandPort {
         close(ends[1])
         guard status == 0 else {
             close(ends[0])
-            throw NormalizedError(code: "shell-spawn", message: "Não foi possível iniciar \(shell) (erro \(status)).")
+            throw NormalizedError(code: "shell-spawn", message: AppText("adapters.couldntStartShellErrorStatus", "Não foi possível iniciar \(shell) (erro \(status)).", shell, "\(status)"))
         }
         return LocalShellExecution(pid: pid, descriptor: ends[0])
     }

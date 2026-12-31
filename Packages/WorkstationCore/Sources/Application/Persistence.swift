@@ -126,7 +126,7 @@ public struct PersistedState: Hashable, Sendable, Codable {
                     if m.state == .sending || m.state == .streaming { m.state = .cancelled }
                     return m
                 }
-                s.messages.append(Message(role: .system, text: "A execução foi interrompida quando o app fechou. Revise e envie novamente se necessário."))
+                s.messages.append(Message(notice: AppText("core.theRunWasInterruptedWhenThe", "A execução foi interrompida quando o app fechou. Revise e envie novamente se necessário.")))
             }
             s.settleInterruptedDeliveries()
             s.refinement?.interrupt()

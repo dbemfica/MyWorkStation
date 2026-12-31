@@ -15,7 +15,7 @@ struct GitSplitHunkEditor: NSViewRepresentable {
     let content: Content
     let source: GitDiff.Hunk
     let language: String
-    let labels: (old: String, new: String)
+    let labels: (old: UIText, new: UIText)
     let isEditable: Bool
     /// Texto já digitado antes, quando a tela volta a este bloco.
     let text: () -> String
@@ -30,8 +30,8 @@ struct GitSplitHunkEditor: NSViewRepresentable {
         view.onChange = onChange
         view.old.onLetter = onLetter
         view.new.onEscape = onEscape
-        view.old.setAccessibilityLabel(labels.old)
-        view.new.setAccessibilityLabel(labels.new)
+        view.old.setAccessibilityLabel(labels.old.resolved(in: context.environment.locale))
+        view.new.setAccessibilityLabel(labels.new.resolved(in: context.environment.locale))
         if view.new.isEditable != isEditable { view.new.isEditable = isEditable }
         guard view.content != content else { return }
         view.show(content, source: source, text: text(), language: language)

@@ -18,19 +18,19 @@ struct EditProjectSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space4) {
-            Text("Editar projeto").type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
+            Text(UIText(.sessionEditProject)).type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
             ProjectForm(draft: $draft, onCommit: save)
             if isBlocked {
-                InlineNotice(tone: .error, title: "A pasta não foi trocada.",
-                             detail: "Há uma sessão deste projeto em execução ou aguardando ação. Espere ela terminar ou interrompa-a e salve de novo.") {}
+                InlineNotice(tone: .error, title: UIText(.sessionTheFolderWasntChanged),
+                             detail: UIText(.sessionASessionOfThisProjectIs)) {}
             } else if movesFolder {
-                Text("As sessões deste projeto passam a trabalhar na pasta nova. Nas que já têm conversa, o agente começa outra e recebe um resumo do histórico.")
+                Text(UIText(.sessionThisProjectsSessionsWillWorkIn))
                     .type(Typo.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
-                Button("Cancelar") { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction)
-                Button("Salvar", action: save).buttonStyle(WSButtonStyle(variant: .primary)).disabled(!draft.isComplete)
+                Button(UIText(.commonCancel)) { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction)
+                Button(UIText(.sessionSave), action: save).buttonStyle(WSButtonStyle(variant: .primary)).disabled(!draft.isComplete)
             }
         }
         .padding(Size.space6).frame(width: 440).background(Palette.overlay)

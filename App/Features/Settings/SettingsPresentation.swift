@@ -6,17 +6,17 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
-    var title: String {
+    var title: UIText {
         switch self {
-        case .connectors: "Conectores"
-        case .projects: "Projetos"
-        case .appearance: "Aparência"
-        case .chat: "Chat"
-        case .workspace: "Sessão e Git"
-        case .tools: "Ferramentas"
-        case .dictation: "Ditado"
-        case .development: "Desenvolvimento"
-        case .application: "Aplicativo"
+        case .connectors: UIText(.settingsConnectors)
+        case .projects: UIText(.settingsProjects)
+        case .appearance: UIText(.settingsAppearance)
+        case .chat: UIText(.settingsChat)
+        case .workspace: UIText(.settingsSessionAndGit)
+        case .tools: UIText(.settingsTools)
+        case .dictation: UIText(.settingsDictation)
+        case .development: UIText(.settingsDevelopment)
+        case .application: UIText(.settingsApplication)
         }
     }
 
@@ -53,6 +53,26 @@ extension ConnectionState {
         switch self {
         case .ready, .checking, .disconnected: false
         default: true
+        }
+    }
+}
+
+extension EffectiveLanguage {
+    /// Cada idioma aparece com o próprio nome, igual nos dois idiomas da interface.
+    var name: String {
+        switch self {
+        case .portuguese: "Português (Brasil)"
+        case .english: "English (United States)"
+        }
+    }
+}
+
+extension InterfaceLanguage {
+    var label: UIText {
+        switch self {
+        case .system: UIText(.settingsLanguageSystem)
+        case .portuguese: .verbatim(EffectiveLanguage.portuguese.name)
+        case .english: .verbatim(EffectiveLanguage.english.name)
         }
     }
 }

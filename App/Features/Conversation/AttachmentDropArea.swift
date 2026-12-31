@@ -4,26 +4,24 @@ import Domain
 
 /// O que o aviso diz sobre os itens arrastados.
 enum AttachmentDropSummary {
-    static func text(for item: ComposerPaste) -> String {
+    static func text(for item: ComposerPaste) -> UIText {
         switch item {
-        case .image: return "1 imagem"
-        case .largeText: return "1 texto"
+        case .image: return UIText(.conversationDropImage)
+        case .largeText: return UIText(.conversationDropText)
         case .files(let urls):
             let folders = urls.filter(\.hasDirectoryPath).count
-            if folders == urls.count { return count(folders, "pasta", "pastas") }
-            if folders > 0 { return count(urls.count, "item", "itens") }
+            if folders == urls.count { return UIText(.conversationDropFolders(count: folders)) }
+            if folders > 0 { return UIText(.conversationDropItems(count: urls.count)) }
             let onlyImages = urls.allSatisfy { AttachmentPolicy.imageMediaType(forExtension: $0.pathExtension) != nil }
-            return onlyImages ? count(urls.count, "imagem", "imagens") : count(urls.count, "arquivo", "arquivos")
+            return UIText(onlyImages ? .conversationDropImages(count: urls.count) : .conversationDropFiles(count: urls.count))
         }
     }
-
-    private static func count(_ total: Int, _ one: String, _ many: String) -> String { "\(total) \(total == 1 ? one : many)" }
 }
 
 /// Destino de arquivos e imagens arrastados. Fica por cima da conversa e não intercepta cliques nem rolagem.
 final class AttachmentDropView: NSView {
     /// Resumo do que está sobre a conversa; `nil` quando sai, é cancelado ou é solto.
-    var onHover: (String?) -> Void = { _ in }
+    var onSummary: (UIText?) -> Void = { _ in }
     var onDrop: (ComposerPaste) -> Void = { _ in }
     private var isHovering = false
 
@@ -40,7 +38,7 @@ final class AttachmentDropView: NSView {
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
         guard let item = Self.item(in: sender) else { return [] }
         isHovering = true
-        onHover(AttachmentDropSummary.text(for: item))
+        onSummary(AttachmentDropSummary.text(for: item))
         return .copy
     }
 
@@ -63,7 +61,7 @@ final class AttachmentDropView: NSView {
     private func endHover() {
         guard isHovering else { return }
         isHovering = false
-        onHover(nil)
+        onSummary(nil)
     }
 
     /// Texto fica com o campo de texto, mesmo quando é grande.
@@ -77,7 +75,7 @@ final class AttachmentDropView: NSView {
 }
 
 private struct AttachmentDropTarget: NSViewRepresentable {
-    let onHover: (String?) -> Void
+    let onHover: (UIText?) -> Void
     let onDrop: (ComposerPaste) -> Void
 
     func makeNSView(context: Context) -> AttachmentDropView {
@@ -87,7 +85,7 @@ private struct AttachmentDropTarget: NSViewRepresentable {
     }
 
     func updateNSView(_ view: AttachmentDropView, context: Context) {
-        view.onHover = onHover
+        view.onSummary = onHover
         view.onDrop = onDrop
     }
 }
@@ -97,7 +95,7 @@ private struct AttachmentDropTarget: NSViewRepresentable {
 struct AttachmentDropArea: ViewModifier {
     let onDrop: (ComposerPaste) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var summary: String?
+    @State private var summary: UIText?
 
     func body(content: Content) -> some View {
         content
@@ -115,7 +113,7 @@ struct AttachmentDropArea: ViewModifier {
 /// Aviso de que soltar ali anexa os itens à mensagem.
 private struct AttachmentDropOverlay: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    let summary: String
+    let summary: UIText
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Size.radiusBubble)
@@ -131,7 +129,7 @@ private struct AttachmentDropOverlay: View {
                     .frame(width: 64, height: 64)
                     .background(Circle().fill(Palette.accent.opacity(0.14)))
                     .padding(.bottom, Size.space2)
-                Text("Solte para anexar").type(Typo.sectionTitle).foregroundStyle(Palette.textEmphasis)
+                Text(UIText(.conversationDropToAttach)).type(Typo.sectionTitle).foregroundStyle(Palette.textEmphasis)
                 Text(summary).type(Typo.body).foregroundStyle(Palette.textSecondary)
             }
             // Fundo opaco: numa janela estreita, o texto da conversa passaria por trás do aviso.
@@ -141,7 +139,7 @@ private struct AttachmentDropOverlay: View {
             .overlay(RoundedRectangle(cornerRadius: Size.radiusCard).strokeBorder(Palette.componentBorder))
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Solte para anexar, \(summary)")
+        .accessibilityLabel(UIText { [summary = summary] text in .conversationDropToAttachSummary(summary: text(summary)) })
         .accessibilityIdentifier("attachment-drop-overlay")
     }
 }

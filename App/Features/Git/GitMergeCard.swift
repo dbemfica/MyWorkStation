@@ -33,6 +33,6 @@ struct GitMergeCard: View {
 }
 
 extension GitMergeOffer {
-    var title: String { "\(commits) \(commits == 1 ? "commit" : "commits") fora da \(destination)" }
-    var actionLabel: String { "Merge na \(destination)…" }
+    var title: UIText { UIText(.gitCommitsOutside(count: commits, destination: destination)) }
+    var actionLabel: UIText { UIText(.gitMergeIntoMenu(destination: destination)) }
 }

@@ -30,7 +30,7 @@ final class RefinementPublisher: Identifiable {
     fileprivate(set) var isBusy = false
     /// A última gravação ficou sem resposta.
     fileprivate(set) var isUncertain = false
-    fileprivate(set) var message: String?
+    fileprivate(set) var message: AppText?
     private var preview: Preview?
 
     fileprivate init(sessionID: SessionID, refinement: RequirementRefinement, revision: Int, content: String, others: [RefinementCardReference]) {
@@ -48,16 +48,16 @@ final class RefinementPublisher: Identifiable {
     var proposed: String? { preview?.text }
 
     /// Por que este texto não pode ser gravado.
-    var problem: String? {
+    var problem: AppText? {
         guard let current else { return nil }
         guard let text = current.text else {
-            return "A descrição tem um marcador do refinamento faltando ou repetido. Corrija ou apague os marcadores no card; nada foi alterado."
+            return AppText("app.theDescriptionHasAMissingOr", "A descrição tem um marcador do refinamento faltando ou repetido. Corrija ou apague os marcadores no card; nada foi alterado.")
         }
-        if current.clean.allSatisfy(\.isWhitespace) { return "Escreva o texto que vai para o card." }
+        if current.clean.allSatisfy(\.isWhitespace) { return AppText("app.writeTheTextThatGoesInto", "Escreva o texto que vai para o card.") }
         if !current.mentions.isEmpty {
-            return "O texto traz dados de outro card (\(current.mentions.map(\.label).joined(separator: ", "))). Tire o título ou o link dele."
+            return AppText("app.theTextIncludesDataFromAnother", "O texto traz dados de outro card (\(current.mentions.map(\.label).joined(separator: ", "))). Tire o título ou o link dele.", current.mentions.map(\.label).joined(separator: ", "))
         }
-        return text == current.source.original ? "O card já tem este texto." : nil
+        return text == current.source.original ? AppText("app.theCardAlreadyHasThisText", "O card já tem este texto.") : nil
     }
 
     var canConfirm: Bool { !isBusy && !isUncertain && current != nil && problem == nil }
@@ -136,7 +136,7 @@ extension AppModel {
     func confirmRefinementPublishing() async {
         guard let publisher = refinementPublisher, let sent = publisher.confirmed, let port = writer(publisher.card) else { return }
         guard sessions.session(publisher.sessionID)?.refinement?.id == publisher.refinementID else {
-            publisher.message = "O refinamento desta sessão mudou. Feche e abra a atualização de novo."
+            publisher.message = AppText("app.thisSessionsRefinementChangedCloseAnd", "O refinamento desta sessão mudou. Feche e abra a atualização de novo.")
             return
         }
         if let issue = sessions.refinementAccountIssue(publisher.sessionID) {
@@ -147,7 +147,7 @@ extension AppModel {
         uncertainPublications[target] = UncertainPublication(content: sent.clean, sessionID: publisher.sessionID, refinementID: publisher.refinementID,
                                                              revision: publisher.revision)
         var failure: Error?
-        let request = OperationRequest(kind: Self.publishing, title: "Atualizar \(publisher.card.label)", target: target, account: publisher.account,
+        let request = OperationRequest(kind: Self.publishing, title: AppText("app.updateLabel", "Atualizar \(publisher.card.label)", publisher.card.label), target: target, account: publisher.account,
                                        reconcile: { [weak self] in self?.uncertainPublications[target]?.wasFound ?? false }) {
             do {
                 try await port.write(sent.text, to: sent.source)
@@ -169,12 +169,12 @@ extension AppModel {
         case .confirmed: finishPublishing(target)
         case .unknown:
             publisher.isUncertain = true
-            publisher.message = "O serviço não respondeu. Verifique no card antes de tentar de novo."
+            publisher.message = AppText("app.theServiceDidntRespondCheckThe", "O serviço não respondeu. Verifique no card antes de tentar de novo.")
         default:
             uncertainPublications[target] = nil
             if case WorkError.conflict? = failure {
                 await loadCard(for: publisher)
-                if publisher.message == nil { publisher.message = "O card mudou e nada foi gravado. Confira a nova diferença e confirme outra vez." }
+                if publisher.message == nil { publisher.message = AppText("app.theCardChangedAndNothingWas", "O card mudou e nada foi gravado. Confira a nova diferença e confirme outra vez.") }
             } else {
                 publisher.message = failure.map(WorkErrorText.describe)
             }
@@ -195,7 +195,7 @@ extension AppModel {
             finishPublishing(target)
         } else {
             uncertainPublications[target] = nil
-            publisher.message = "O bloco não está no card: a gravação não aconteceu. Confira a diferença e confirme de novo."
+            publisher.message = AppText("app.theBlockIsntInTheCard", "O bloco não está no card: a gravação não aconteceu. Confira a diferença e confirme de novo.")
         }
     }
 
@@ -203,7 +203,7 @@ extension AppModel {
         guard let sent = uncertainPublications.removeValue(forKey: target) else { return }
         sessions.notePublication(sent.sessionID, refinement: sent.refinementID, revision: sent.revision)
         refinementPublisher = nil
-        showToast("Card atualizado com a revisão \(sent.revision).")
+        showToast(AppText("app.cardUpdatedWithRevisionRevision", "Card atualizado com a revisão \(sent.revision).", "\(sent.revision)"))
         workRefreshToken += 1
     }
 }

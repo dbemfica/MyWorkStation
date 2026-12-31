@@ -87,13 +87,24 @@ public struct SessionGoal: Hashable, Sendable, Codable {
     public enum Status: String, Hashable, Sendable, Codable {
         case active, paused, blocked, limited, complete
 
-        public var label: String {
+        /// Rótulo no meio de uma frase.
+        public var inlineLabel: AppText {
             switch self {
-            case .active: "Ativo"
-            case .paused: "Pausado"
-            case .blocked: "Bloqueado"
-            case .limited: "Limite atingido"
-            case .complete: "Cumprido"
+            case .active: AppText("goal.inlineActive", "ativo")
+            case .paused: AppText("goal.inlinePaused", "pausado")
+            case .blocked: AppText("goal.inlineBlocked", "bloqueado")
+            case .limited: AppText("goal.inlineLimited", "limite atingido")
+            case .complete: AppText("goal.inlineComplete", "cumprido")
+            }
+        }
+
+        public var label: AppText {
+            switch self {
+            case .active: AppText("domain.active", "Ativo")
+            case .paused: AppText("domain.paused", "Pausado")
+            case .blocked: AppText("domain.blocked", "Bloqueado")
+            case .limited: AppText("domain.limitReached", "Limite atingido")
+            case .complete: AppText("domain.achieved", "Cumprido")
             }
         }
     }

@@ -82,10 +82,10 @@ public actor ACPAgentConnector: WorkstationConnector, AgentRuntimePort, AgentAcc
         provider == .openCode ? AgentProfile.defaultFolder("XDG_DATA_HOME", ".local/share") : nil
     }
 
-    public nonisolated var accountNotice: String? {
+    public nonisolated var accountNotice: AppText? {
         guard provider == .openCode else { return nil }
-        return "No OpenCode, a conta é um perfil: ele pode reunir logins de vários provedores, e a CLI não informa de quem são. "
-            + "Regras, skills e servidores MCP continuam os mesmos. Os comandos que o agente rodar também recebem as pastas de dados do perfil."
+        return AppText("settings.openCodeAccountNotice", "No OpenCode, a conta é um perfil: ele pode reunir logins de vários provedores, e a CLI não informa de quem são. "
+            + "Regras, skills e servidores MCP continuam os mesmos. Os comandos que o agente rodar também recebem as pastas de dados do perfil.")
     }
 
     public func apply(configuration: [String: String]) async {

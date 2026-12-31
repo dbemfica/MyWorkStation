@@ -87,7 +87,7 @@ extension AppModel {
     func implementIssue(_ issue: RepositoryIssue, folder: URL) async -> ImplementationStart {
         let path = folder.standardizedFileURL.path
         if let remote = await workspace.remoteRepository(at: path), remote.scope.lowercased() != issue.repository.lowercased() {
-            showToast("A pasta escolhida é do repositório \(remote.scope), não de \(issue.repository).")
+            showToast(AppText("app.theChosenFolderBelongsToThe", "A pasta escolhida é do repositório \(remote.scope), não de \(issue.repository).", remote.scope, issue.repository))
             return .failed
         }
         let project = sessions.projects.first { $0.workingDirectory == path } ?? sessions.createProject(directory: folder)
@@ -114,8 +114,8 @@ extension AppModel {
     func requestIssueCreation() {
         guard let draft = gitHub.draft, let port = composition.port(Self.gitHubID, (any RepositoryWorkPort).self) else { return }
         let start = Date().addingTimeInterval(-60)
-        let labels = draft.labels.isEmpty ? "" : "\nLabels: \(draft.labels.joined(separator: ", "))"
-        requestWork("create-issue", "Criar issue", target: draft.repository, on: Self.gitHubID, detail: "“\(draft.title)”" + labels,
+        let labels = draft.labels.isEmpty ? nil : AppText("app.issueLabels", "Labels: \(draft.labels.joined(separator: ", "))", draft.labels.joined(separator: ", "))
+        requestWork("create-issue", AppText("app.createIssue", "Criar issue"), target: draft.repository, on: Self.gitHubID, detail: .joined([.verbatim("“\(draft.title)”"), labels], separator: "\n"),
                     reconcile: { [gitHub] in
                         let listing = try? await port.listIssues(repository: draft.repository)
                         let found = listing?.issues.contains { $0.title == draft.title && ($0.createdAt ?? .distantPast) >= start } ?? false
@@ -131,7 +131,7 @@ extension AppModel {
     func requestIssueUpdate() {
         guard let base = gitHub.editBase, let edit = gitHub.edit,
               let port = composition.port(Self.gitHubID, (any RepositoryWorkPort).self) else { return }
-        requestWork("edit-issue", "Editar issue #\(base.number)", target: base.id, on: Self.gitHubID, detail: "“\(edit.title)”") { [gitHub] in
+        requestWork("edit-issue", AppText("app.editIssueNumber", "Editar issue #\(base.number)", "\(base.number)"), target: base.id, on: Self.gitHubID, detail: .verbatim("“\(edit.title)”")) { [gitHub] in
             do {
                 try await port.updateIssue(base, edit)
                 if gitHub.edit == edit { gitHub.cancelEdit() }
@@ -145,16 +145,17 @@ extension AppModel {
     /// Fecha a issue aberta ou reabre a fechada.
     func requestIssueState(_ issue: RepositoryIssue) {
         guard let port = composition.port(Self.gitHubID, (any WorkItemsPort).self) else { return }
-        requestWork(issue.isOpen ? "close" : "reopen", "\(issue.isOpen ? "Fechar" : "Reabrir") issue #\(issue.number)", target: issue.id,
-                    on: Self.gitHubID, detail: "“\(issue.title)”") {
+        requestWork(issue.isOpen ? "close" : "reopen", issue.isOpen ? AppText("app.closeIssue", "Fechar issue #\(issue.number)", "\(issue.number)")
+                    : AppText("app.reopenIssue", "Reabrir issue #\(issue.number)", "\(issue.number)"), target: issue.id,
+                    on: Self.gitHubID, detail: .verbatim("“\(issue.title)”")) {
             _ = try await port.change(issue.workItem, issue.isOpen ? .close : .reopen)
         }
     }
 
     func requestIssueDeletion(_ issue: RepositoryIssue) {
         guard let port = composition.port(Self.gitHubID, (any RepositoryWorkPort).self) else { return }
-        requestWork("delete-issue", "Excluir issue #\(issue.number)", target: issue.id, on: Self.gitHubID,
-                    detail: "Exclui “\(issue.title)” e os comentários do GitHub. Não é possível desfazer.", destructive: true) { [gitHub] in
+        requestWork("delete-issue", AppText("app.deleteIssueNumber", "Excluir issue #\(issue.number)", "\(issue.number)"), target: issue.id, on: Self.gitHubID,
+                    detail: AppText("app.deletesTitleAndItsCommentsFrom", "Exclui “\(issue.title)” e os comentários do GitHub. Não é possível desfazer.", issue.title), destructive: true) { [gitHub] in
             try await port.deleteIssue(repository: issue.repository, number: issue.number)
             if gitHub.page == .issue(issue.number) { gitHub.open(.issues) }
         }
@@ -164,8 +165,8 @@ extension AppModel {
         guard let port = composition.port(connector, (any PullRequestsPort).self) else { return }
         let text = comment.trimmingCharacters(in: .whitespacesAndNewlines)
         let body = !text.isEmpty ? text : action == .approve ? "" : "Revisado no My Workstation."
-        requestWork("review-\(action.rawValue)", "\(action.label) PR #\(pr.number)", target: pr.id, on: connector,
-                    detail: "Publica uma revisão em \(pr.repository) com a sua conta." + (text.isEmpty ? "" : "\n“\(text)”")) {
+        requestWork("review-\(action.rawValue)", AppText("app.reviewPR", "\(action.label) PR #\(pr.number)", action.label, "\(pr.number)"), target: pr.id, on: connector,
+                    detail: .joined([AppText("app.publishesAReviewInRepositoryWith", "Publica uma revisão em \(pr.repository) com a sua conta.", pr.repository), .verbatim(text.isEmpty ? "" : "“\(text)”")], separator: "\n")) {
             try await port.review(pr, action: action, body: body)
             onPublished()
         }
@@ -173,8 +174,8 @@ extension AppModel {
 
     func requestMerge(_ pr: PullRequest, _ method: MergeMethod, on connector: ConnectorID) {
         guard let port = composition.port(connector, (any PullRequestsPort).self) else { return }
-        requestWork("merge", "Mesclar PR #\(pr.number)", target: pr.id, on: connector,
-                    detail: "Mescla \(pr.sourceBranch ?? "a branch") em \(pr.targetBranch ?? "destino") usando \(method.label.lowercased()). Esta ação não pode ser desfeita no app.",
+        requestWork("merge", AppText("app.mergePrNumber", "Mesclar PR #\(pr.number)", "\(pr.number)"), target: pr.id, on: connector,
+                    detail: AppText("app.mergeDetail", "Mescla \(pr.sourceBranch ?? "a branch") em \(pr.targetBranch ?? "destino") usando \(method.label.lowercased()). Esta ação não pode ser desfeita no app.", pr.sourceBranch.map { .verbatim($0) } ?? AppText("app.theBranch", "a branch"), pr.targetBranch.map { .verbatim($0) } ?? AppText("app.theTarget", "destino"), method.label.lowercased()),
                     destructive: true,
                     reconcile: { (try? await port.pullRequest(repository: pr.repository, number: pr.number))??.state == .merged }) {
             try await port.merge(pr, method: method)
@@ -182,7 +183,7 @@ extension AppModel {
     }
 
     /// Apresenta a confirmação. Se o resultado anterior da mesma operação é desconhecido, consulta o serviço antes.
-    private func requestWork(_ kind: String, _ title: String, target: String, on connector: ConnectorID, detail: String? = nil,
+    private func requestWork(_ kind: String, _ title: AppText, target: String, on connector: ConnectorID, detail: AppText? = nil,
                              destructive: Bool = false, reconcile: (@MainActor @Sendable () async -> Bool)? = nil,
                              _ perform: @escaping @MainActor @Sendable () async throws -> Void) {
         let request = OperationRequest(kind: kind, title: title, target: target, account: account(connector), detail: detail,
@@ -192,13 +193,13 @@ extension AppModel {
             catch { return .recoverableFailure(WorkErrorText.describe(error)) }
         }
         guard operations.state(for: kind, target: target) == .unknown else {
-            if !operations.request(request) { showToast("Já existe uma operação igual em andamento.") }
+            if !operations.request(request) { showToast(AppText("app.anIdenticalOperationIsAlreadyIn", "Já existe uma operação igual em andamento.")) }
             return
         }
         Task {
             await operations.reconcile(kind: kind, target: target)
             if operations.state(for: kind, target: target) == .confirmed {
-                showToast("\(title): já estava concluído no serviço.")
+                showToast(AppText("app.titleAlreadyCompletedOnTheService", "\(title): já estava concluído no serviço.", title))
                 workRefreshToken += 1
             } else {
                 operations.request(request)

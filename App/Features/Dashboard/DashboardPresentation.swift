@@ -9,12 +9,12 @@ enum DashboardMetric: String, CaseIterable, Identifiable {
     case commits, merged, completed, reviewed
     var id: Self { self }
 
-    var title: String {
+    var title: UIText {
         switch self {
-        case .commits: "Commits"
-        case .merged: "PRs mesclados"
-        case .completed: "Itens concluídos"
-        case .reviewed: "PRs revisados"
+        case .commits: UIText(.dashboardCommits)
+        case .merged: UIText(.dashboardMergedPullRequests)
+        case .completed: UIText(.dashboardCompletedItems)
+        case .reviewed: UIText(.dashboardReviewedPullRequests)
         }
     }
 
@@ -31,7 +31,7 @@ enum DashboardMetric: String, CaseIterable, Identifiable {
         switch self {
         case .commits:
             summary.commits.map { commit in
-                DashboardRecord(title: commit.title, metadata: "\(commit.service) · \(commit.project) · \(commit.id.prefix(7))", date: commit.date, url: commit.url)
+                DashboardRecord(title: commit.titleText, metadata: .verbatim("\(commit.service) · \(commit.project) · \(commit.id.prefix(7))"), date: commit.date, url: commit.url)
             }
         case .merged: summary.merged.map(DashboardRecord.init)
         case .completed: summary.completed.map(DashboardRecord.init)
@@ -41,78 +41,85 @@ enum DashboardMetric: String, CaseIterable, Identifiable {
 }
 
 struct DashboardRecord {
-    let title: String
-    let metadata: String
+    let title: UIText
+    let metadata: UIText
     let date: Date?
     let url: URL?
 }
 
 extension DashboardRecord {
     init(_ item: DashboardItem) {
-        self.init(title: item.title, metadata: DashboardLabels.metadata(item), date: item.date, url: item.url)
+        self.init(title: .verbatim(item.title), metadata: DashboardLabels.metadata(item), date: item.date, url: item.url)
     }
 }
 
 struct DashboardChip: Hashable {
-    let text: String
+    let label: UIText
     let tone: Tone
 }
 
 /// Textos do Dashboard, fora das views para serem testados.
 enum DashboardLabels {
-    static let planTitle = "Minhas tarefas e PRs"
-    static let planHint = "Ir para \(planTitle)"
+    static let planTitle = UIText(.dashboardPlanTitle)
+    static let planHint = UIText { [planTitle] text in .dashboardGoTo(section: text(planTitle)) }
 
     /// Legenda do total da semana, sem o número.
-    static func workload(_ count: Int) -> String { count == 1 ? "tarefa ou PR" : "tarefas e PRs" }
+    static func workload(_ count: Int) -> UIText { UIText(count == 1 ? .dashboardWorkloadOne : .dashboardWorkloadMany) }
 
-    private static let locale = Locale(identifier: "pt_BR")
+    private static func style(_ timeZone: TimeZone, _ locale: Locale) -> Date.FormatStyle { Date.FormatStyle(locale: locale, timeZone: timeZone) }
 
-    private static func style(_ timeZone: TimeZone) -> Date.FormatStyle { Date.FormatStyle(locale: locale, timeZone: timeZone) }
+    private static func day(_ date: Date, _ timeZone: TimeZone, _ locale: Locale) -> String {
+        date.formatted(style(timeZone, locale).day().month(.wide))
+    }
 
-    static func day(_ date: Date, timeZone: TimeZone = .current) -> String { date.formatted(style(timeZone).day().month(.wide)) }
+    static func day(_ date: Date, timeZone: TimeZone = .current) -> UIText { .formatted { day(date, timeZone, $0) } }
 
-    static func weekday(_ date: Date, timeZone: TimeZone = .current) -> String {
-        let name = date.formatted(style(timeZone).weekday(.wide)).replacingOccurrences(of: "-feira", with: "")
+    private static func weekday(_ date: Date, _ timeZone: TimeZone, _ locale: Locale) -> String {
+        let name = date.formatted(style(timeZone, locale).weekday(.wide)).replacingOccurrences(of: "-feira", with: "")
         return name.prefix(1).uppercased() + name.dropFirst()
     }
 
-    static func week(_ week: DashboardWeek, timeZone: TimeZone = .current) -> String {
-        let last = week.days(timeZone: timeZone).last ?? week.start
-        let month = style(timeZone).month(.wide)
-        guard week.start.formatted(month) == last.formatted(month) else {
-            return "\(day(week.start, timeZone: timeZone)) – \(day(last, timeZone: timeZone))"
+    static func weekday(_ date: Date, timeZone: TimeZone = .current) -> UIText { .formatted { weekday(date, timeZone, $0) } }
+    static func shortWeekday(_ date: Date, timeZone: TimeZone = .current) -> UIText { .formatted { String(weekday(date, timeZone, $0).prefix(3)) } }
+
+    static func week(_ week: DashboardWeek, timeZone: TimeZone = .current) -> UIText {
+        let start = week.start, last = week.days(timeZone: timeZone).last ?? week.start
+        return .formatted { locale in
+            let style = style(timeZone, locale), end = day(last, timeZone, locale)
+            guard start.formatted(style.month(.wide)) == last.formatted(style.month(.wide)) else { return "\(day(start, timeZone, locale)) – \(end)" }
+            // O mês pode vir antes do dia, como em inglês.
+            let isMonthFirst = !(end.first?.isNumber ?? true)
+            return isMonthFirst ? "\(day(start, timeZone, locale))–\(last.formatted(style.day()))" : "\(start.formatted(style.day()))–\(end)"
         }
-        return "\(week.start.formatted(style(timeZone).day()))–\(day(last, timeZone: timeZone))"
     }
 
-    static func updated(_ date: Date, now: Date, timeZone: TimeZone = .current) -> String {
+    static func updated(_ date: Date, now: Date, timeZone: TimeZone = .current) -> UIText {
         let minutes = Int(now.timeIntervalSince(date) / 60)
         return switch minutes {
-        case ..<1: "Atualizado agora"
-        case ..<60: "Atualizado há \(minutes) min"
-        case ..<(24 * 60): "Atualizado há \(minutes / 60) h"
-        default: "Atualizado em \(day(date, timeZone: timeZone))"
+        case ..<1: UIText(.dashboardUpdatedNow)
+        case ..<60: UIText(.dashboardUpdatedMinutes(minutes: "\(minutes)"))
+        case ..<(24 * 60): UIText(.dashboardUpdatedHours(hours: "\(minutes / 60)"))
+        default: UIText { text in .dashboardUpdatedOn(day: text(day(date, timeZone: timeZone))) }
         }
     }
 
-    static func metadata(_ item: DashboardItem) -> String { "\(item.service) · \(item.project) · \(item.kindLabel) \(item.reference)" }
+    static func metadata(_ item: DashboardItem) -> UIText { .verbatim("\(item.service) · \(item.project) · \(item.kindLabel) \(item.reference)") }
 
     static func chips(_ item: DashboardItem, in section: DashboardSection, isActive: Bool = false, today: Date,
                       timeZone: TimeZone = .current) -> [DashboardChip] {
         switch section {
-        case .reviews: return [DashboardChip(text: item.status ?? "Revisão pedida", tone: .approval)]
-        case .delivered: return [DashboardChip(text: item.kind == .pullRequest ? "Mesclado" : "Concluído", tone: .good)]
+        case .reviews: return [DashboardChip(label: item.statusText ?? UIText(.dashboardReviewRequested), tone: .approval)]
+        case .delivered: return [DashboardChip(label: item.kind == .pullRequest ? UIText(.dashboardMerged) : UIText(.activityStateCompleted), tone: .good)]
         case .plan:
-            if item.kind == .pullRequest { return [DashboardChip(text: item.status ?? "PR aberto", tone: .approval)] }
+            if item.kind == .pullRequest { return [DashboardChip(label: item.statusText ?? UIText(.dashboardOpenPullRequest), tone: .approval)] }
             var chips: [DashboardChip] = []
-            if isActive || item.phase == .active { chips.append(DashboardChip(text: "Em andamento", tone: .good)) }
+            if isActive || item.phase == .active { chips.append(DashboardChip(label: UIText(.dashboardInProgress), tone: .good)) }
             if let due = item.dueDay(timeZone: timeZone) {
-                let short = due.formatted(style(timeZone).day().month(.abbreviated))
+                let short = UIText.formatted { due.formatted(style(timeZone, $0).day().month(.abbreviated)) }
                 switch item.dueState(now: today, timeZone: timeZone) {
-                case .overdue: chips.append(DashboardChip(text: "Atrasado · \(short)", tone: .error))
-                case .today: chips.append(DashboardChip(text: "Hoje", tone: .warning))
-                default: chips.append(DashboardChip(text: short, tone: .neutral))
+                case .overdue: chips.append(DashboardChip(label: UIText { text in .dashboardOverdue(day: text(short)) }, tone: .error))
+                case .today: chips.append(DashboardChip(label: UIText(.dashboardToday), tone: .warning))
+                default: chips.append(DashboardChip(label: short, tone: .neutral))
                 }
             }
             return chips

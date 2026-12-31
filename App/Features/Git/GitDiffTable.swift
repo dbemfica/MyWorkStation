@@ -5,8 +5,8 @@ import Domain
 /// Linhas do diff, lado a lado ou em linha, com as ações de cada bloco.
 struct GitDiffTable: View {
     struct Actions {
-        /// "Preparar" ou "Retirar".
-        let label: String
+        /// O arquivo está preparado: as ações retiram em vez de preparar.
+        let isStaged: Bool
         let apply: (Int, Set<Int>) -> Void
         let revert: ((Int, Set<Int>) -> Void)?
     }
@@ -25,7 +25,7 @@ struct GitDiffTable: View {
     @Environment(AppModel.self) private var model
     let document: GitDiffDocument
     let isSplit: Bool
-    let sides: (old: String, new: String)
+    let sides: (old: UIText, new: UIText)
     let blame: GitBlame?
     let actions: Actions?
     var editing: Editing?
@@ -79,7 +79,7 @@ struct GitDiffTable: View {
         }
         .onChange(of: document.patch) { selectedLines = [:] }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Diferenças")
+        .accessibilityLabel(UIText(.gitDifferences))
     }
 
     private var sideTitles: some View {
@@ -115,10 +115,14 @@ struct GitDiffTable: View {
     private func editor(_ hunk: Int, _ editing: Editing) -> some View {
         GitSplitHunkEditor(content: .init(patch: document.patch, hunk: hunk, revision: editing.revision),
                            source: document.hunks[hunk].source, language: document.language,
-                           labels: ("\(sides.old), bloco \(hunk + 1)", "\(sides.new), bloco \(hunk + 1)"), isEditable: editing.isEnabled,
+                           labels: (sideLabel(sides.old, hunk), sideLabel(sides.new, hunk)), isEditable: editing.isEnabled,
                            text: { editing.text(hunk) }, onChange: { editing.change(hunk, $0) },
                            onLetter: editing.onLetter, onEscape: editing.onEscape)
             .frame(maxWidth: .infinity)
+    }
+
+    private func sideLabel(_ side: UIText, _ hunk: Int) -> UIText {
+        UIText { text in .gitSideHunk(side: text(side), number: "\(hunk + 1)") }
     }
 
     // MARK: - Bloco
@@ -128,7 +132,7 @@ struct GitDiffTable: View {
         let isCurrent = model.git.screen.currentHunk == index && document.hunks.count > 1
         let isNarrow = viewport < 480
         let selection = selectedLines[index, default: []]
-        let object = isSplit || selection.isEmpty ? "bloco" : "linhas"
+        let wholeHunk = isSplit || selection.isEmpty
         return HStack(spacing: Size.space2) {
             Text(hunk.range).foregroundStyle(Palette.info).lineLimit(1).fixedSize()
             if !isNarrow { Text(hunk.context).foregroundStyle(Palette.textSecondary).lineLimit(1).truncationMode(.tail) }
@@ -136,13 +140,15 @@ struct GitDiffTable: View {
             if let actions {
                 let lines = isSplit ? [] : selection
                 if let revert = actions.revert {
-                    Button(isNarrow ? "Reverter…" : "Reverter \(object)…") { revert(index, lines) }.clickableCursor().buttonStyle(GitSmallButtonStyle(color: Palette.error, height: 22))
-                        .accessibilityLabel("Reverter \(object)…")
+                    let title = UIText(wholeHunk ? .gitRevertHunkMenu : .gitRevertLinesMenu)
+                    Button(isNarrow ? UIText(.gitRevertMenu) : title) { revert(index, lines) }.clickableCursor().buttonStyle(GitSmallButtonStyle(color: Palette.error, height: 22))
+                        .accessibilityLabel(title)
                 }
-                Button(isNarrow ? actions.label : "\(actions.label) \(object)") { actions.apply(index, lines) }
+                let title = actions.isStaged ? UIText(wholeHunk ? .gitUnstageHunk : .gitUnstageLines) : UIText(wholeHunk ? .gitStageHunk : .gitStageLines)
+                Button(isNarrow ? UIText(actions.isStaged ? .gitUnstageShort : .gitStage) : title) { actions.apply(index, lines) }
                     .clickableCursor()
                     .buttonStyle(GitSmallButtonStyle(color: Palette.accent, height: 22))
-                    .accessibilityLabel("\(actions.label) \(object)")
+                    .accessibilityLabel(title)
             }
         }
         .font(.system(size: 11, design: .monospaced))
@@ -154,7 +160,7 @@ struct GitDiffTable: View {
         .overlay(alignment: .leading) { if isCurrent { Rectangle().fill(Palette.accent).frame(width: 3) } }
         .overlay(alignment: .top) { if index > 0 { Rectangle().fill(Palette.separator).frame(height: 1) } }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Bloco \(index + 1) de \(document.hunks.count)")
+        .accessibilityLabel(UIText(.gitHunkOf(index: "\(index + 1)", hunksCount: "\(document.hunks.count)")))
     }
 
     // MARK: - Linhas
@@ -175,7 +181,7 @@ struct GitDiffTable: View {
                         }
                         .clickableCursor()
                         .buttonStyle(.plain)
-                        .accessibilityLabel(isPicked ? "Desmarcar linha" : "Selecionar linha")
+                        .accessibilityLabel(isPicked ? UIText(.gitDeselectLine) : UIText(.gitSelectLine))
                     } else { Color.clear }
                 }
                 .frame(width: 24)
@@ -186,7 +192,7 @@ struct GitDiffTable: View {
             Text(kind == .added ? "+" : kind == .removed ? "−" : " ")
                 .foregroundStyle(kind == .added ? Palette.success : Palette.error)
                 .frame(width: 20, height: Self.rowHeight)
-                .accessibilityLabel(kind == .added ? "Adição" : kind == .removed ? "Remoção" : "")
+                .accessibilityLabel(kind == .added ? UIText(.gitAddition) : kind == .removed ? UIText(.gitRemoval) : "")
             code(line)
         }
         .background(isPicked ? Palette.accent.opacity(0.22) : background(kind))
@@ -239,9 +245,9 @@ struct GitDiffTable: View {
         Group {
             switch origin {
             case .commit(let line):
-                Text("\(Text(line.author).foregroundStyle(Palette.textSecondary)) · \(GitDates.relative(line.date)) · \(String((line.commit ?? "").prefix(7)))")
+                Text("\(Text(line.author).foregroundStyle(Palette.textSecondary)) · \(Text(GitDates.relative(line.date))) · \(String((line.commit ?? "").prefix(7)))")
                     .help(line.summary)
-            case .uncommitted: Text("Sem commit")
+            case .uncommitted: Text(UIText(.gitUncommitted))
             case nil: Text("")
             }
         }

@@ -27,7 +27,7 @@ public enum SpeechPermission: Sendable, Equatable {
 public enum SpeechFailure: Error, Sendable, Equatable {
     case deviceLost
     case modelUnavailable
-    case engine(String)
+    case engine(AppText)
 }
 
 /// Porta de reconhecimento de fala executado no Mac. O áudio nunca sai do adaptador.
@@ -57,7 +57,7 @@ public enum DictationPhase: Sendable, Equatable {
     case modelMissing(localeID: String)
     case unsupported(localeID: String)
     case cancelled
-    case failed(String)
+    case failed(AppText)
 
     public var isCapturing: Bool {
         switch self {
@@ -67,29 +67,29 @@ public enum DictationPhase: Sendable, Equatable {
     }
 
     /// Texto curto para o rodapé do compositor e anúncios de acessibilidade.
-    public var message: String {
+    public var message: AppText {
         switch self {
-        case .idle: ""
-        case .preparing: "Preparando o ditado…"
-        case .installingModel(let p): "Baixando o modelo de fala da Apple… \(Int(p * 100))%"
-        case .listening: "Ouvindo… Parar insere o texto para revisão; Esc cancela."
-        case .processing: "Processando a fala…"
-        case .review: "Revise o texto antes de enviar."
+        case .idle: .verbatim("")
+        case .preparing: AppText("core.preparingDictation", "Preparando o ditado…")
+        case .installingModel(let p): AppText("core.downloadingApplesSpeechModelInt", "Baixando o modelo de fala da Apple… \(Int(p * 100))%", Int(p * 100))
+        case .listening: AppText("core.listeningStopInsertsTheTextFor", "Ouvindo… Parar insere o texto para revisão; Esc cancela.")
+        case .processing: AppText("core.processingSpeech", "Processando a fala…")
+        case .review: AppText("core.reviewTheTextBeforeSending", "Revise o texto antes de enviar.")
         case .permissionDenied(.microphone):
-            "Acesso ao microfone negado. Libere em Ajustes do Sistema › Privacidade e Segurança › Microfone. Você pode continuar digitando."
+            AppText("core.microphoneAccessDeniedAllowItIn", "Acesso ao microfone negado. Libere em Ajustes do Sistema › Privacidade e Segurança › Microfone. Você pode continuar digitando.")
         case .permissionDenied(.speech):
-            "Reconhecimento de fala negado. Libere em Ajustes do Sistema › Privacidade e Segurança › Reconhecimento de Fala. Você pode continuar digitando."
-        case .modelMissing(let id): "O modelo de fala local para \(DictationLanguages.name(id)) não está instalado."
-        case .unsupported(let id): "Este Mac não oferece reconhecimento local para \(DictationLanguages.name(id)). Você pode continuar a digitar."
-        case .cancelled: "Ditado cancelado. Nada foi inserido."
+            AppText("core.speechRecognitionDeniedAllowItIn", "Reconhecimento de fala negado. Libere em Ajustes do Sistema › Privacidade e Segurança › Reconhecimento de Fala. Você pode continuar digitando.")
+        case .modelMissing(let id): AppText("core.theLocalSpeechModelForName", "O modelo de fala local para \(DictationLanguages.name(id)) não está instalado.", DictationLanguages.name(id))
+        case .unsupported(let id): AppText("core.thisMacDoesntOfferLocalRecognition", "Este Mac não oferece reconhecimento local para \(DictationLanguages.name(id)). Você pode continuar a digitar.", DictationLanguages.name(id))
+        case .cancelled: AppText("core.dictationCanceledNothingWasInserted", "Ditado cancelado. Nada foi inserido.")
         case .failed(let message): message
         }
     }
 }
 
 public enum DictationLanguages {
-    public static let options: [(id: String, name: String)] = [("pt-BR", "Português (Brasil)"), ("en-US", "Inglês (EUA)")]
-    public static func name(_ id: String) -> String { options.first { $0.id == id }?.name ?? id }
+    public static let options: [(id: String, name: AppText)] = [("pt-BR", AppText("core.portugueseBrazil", "Português (Brasil)")), ("en-US", AppText("core.englishUs", "Inglês (EUA)"))]
+    public static func name(_ id: String) -> AppText { options.first { $0.id == id }?.name ?? .verbatim(id) }
 }
 
 /// Coordena a máquina de estados do ditado: ocioso → preparando → ouvindo → processando →
@@ -100,7 +100,7 @@ public enum DictationLanguages {
 public final class DictationController {
     public private(set) var phase: DictationPhase = .idle
     public private(set) var activeSession: SessionID?
-    public private(set) var notice: String?
+    public private(set) var notice: AppText?
     public private(set) var startedAt: Date?
     public private(set) var progressHistory: [Double] = []
     public var engineName: String { speech.engineName }
@@ -173,7 +173,7 @@ public final class DictationController {
         finals = []
         if text.isEmpty {
             phase = .idle
-            notice = "Nenhuma fala reconhecida."
+            notice = AppText("core.noSpeechRecognized", "Nenhuma fala reconhecida.")
         } else if let session = activeSession {
             insert(session, text)
             phase = .review
@@ -200,9 +200,9 @@ public final class DictationController {
             }
             await Task.yield()
             phase = .idle
-            notice = "Modelo instalado. Toque em Ditar para começar."
+            notice = AppText("core.modelInstalledClickDictateToStart", "Modelo instalado. Toque em Ditar para começar.")
         } catch {
-            phase = .failed("Não foi possível instalar o modelo de fala. Verifique a rede e tente novamente.")
+            phase = .failed(AppText("core.couldntInstallTheSpeechModelCheck", "Não foi possível instalar o modelo de fala. Verifique a rede e tente novamente."))
         }
     }
 
@@ -245,11 +245,11 @@ public final class DictationController {
         guard phase.isCapturing else { return }
         finals = []
         startedAt = nil
-        let message: String = switch error as? SpeechFailure {
-        case .deviceLost: "O microfone foi desconectado. Conecte um microfone e tente novamente."
-        case .modelUnavailable: "O modelo de fala local ficou indisponível. Reinstale em Configurações › Ditado."
-        case .engine(let detail): "Falha na transcrição: \(detail)"
-        case nil: "Falha na transcrição. Tente novamente."
+        let message: AppText = switch error as? SpeechFailure {
+        case .deviceLost: AppText("core.theMicrophoneWasDisconnectedConnectA", "O microfone foi desconectado. Conecte um microfone e tente novamente.")
+        case .modelUnavailable: AppText("core.theLocalSpeechModelBecameUnavailable", "O modelo de fala local ficou indisponível. Reinstale em Configurações › Ditado.")
+        case .engine(let detail): AppText("core.transcriptionFailedDetail", "Falha na transcrição: \(detail)", detail)
+        case nil: AppText("core.transcriptionFailedTryAgain", "Falha na transcrição. Tente novamente.")
         }
         phase = .failed(message)
     }

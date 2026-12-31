@@ -40,13 +40,15 @@ extension SessionsController {
     }
 
     /// Nome da conta, só quando o agente tem mais de uma (ou a conta não existe mais).
-    public func accountLabel(_ ref: AgentAccountRef) -> String? {
+    public func accountLabel(_ ref: AgentAccountRef) -> AppText? {
         guard let accounts, accounts.hasSeveral(ref.providerID) || !ref.isMain else { return nil }
-        return accounts.name(of: ref)
+        return accounts.nameText(of: ref)
     }
 
     /// ", na conta “Empresa”", ou nada com uma conta só.
-    func accountSuffix(_ ref: AgentAccountRef) -> String { accountLabel(ref).map { ", na conta “\($0)”" } ?? "" }
+    func accountSuffix(_ ref: AgentAccountRef) -> AppText {
+        accountLabel(ref).map { AppText("account.suffix", ", na conta “\($0)”", $0) } ?? .verbatim("")
+    }
 
     /// **Nova conversa com a conta B**: mesmo agente, projeto, pasta e permissão, com o rascunho e sem o histórico.
     @discardableResult

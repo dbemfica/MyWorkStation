@@ -50,6 +50,11 @@ public struct AgentAccount: Hashable, Sendable, Codable, Identifiable {
 
     public var ref: AgentAccountRef { AgentAccountRef(providerID, id) }
 
+    /// Nome para mostrar: só o nome de fábrica da conta principal é texto do app.
+    public var nameText: AppText {
+        id == .main && name == Self.mainName ? AppText("account.mainName", "Principal") : .verbatim(name)
+    }
+
     /// Tira a identidade e a pasta de um texto que vai para a tela, um erro ou um diagnóstico.
     public func redacting(_ text: String) -> String {
         var clean = text
@@ -72,13 +77,13 @@ public struct AgentAccountBook: Hashable, Sendable, Codable {
     public enum Failure: Error, Hashable, Sendable {
         case emptyName, repeatedName, invalidFolder, folderInUse, unknownAccount
 
-        public var message: String {
+        public var message: AppText {
             switch self {
-            case .emptyName: "Dê um nome à conta."
-            case .repeatedName: "Este agente já tem uma conta com esse nome."
-            case .invalidFolder: "Informe o caminho completo da pasta."
-            case .folderInUse: "Outra conta já usa essa pasta."
-            case .unknownAccount: "Essa conta não existe mais."
+            case .emptyName: AppText("domain.giveTheAccountAName", "Dê um nome à conta.")
+            case .repeatedName: AppText("domain.thisAgentAlreadyHasAnAccount", "Este agente já tem uma conta com esse nome.")
+            case .invalidFolder: AppText("domain.enterTheFullFolderPath", "Informe o caminho completo da pasta.")
+            case .folderInUse: AppText("domain.anotherAccountAlreadyUsesThatFolder", "Outra conta já usa essa pasta.")
+            case .unknownAccount: AppText("domain.thatAccountNoLongerExists", "Essa conta não existe mais.")
             }
         }
     }
@@ -106,6 +111,7 @@ public struct AgentAccountBook: Hashable, Sendable, Codable {
     }
 
     public func name(of ref: AgentAccountRef) -> String { account(ref)?.name ?? "Conta removida" }
+    public func nameText(of ref: AgentAccountRef) -> AppText { account(ref)?.nameText ?? AppText("account.removedName", "Conta removida") }
     public func isRemoved(_ ref: AgentAccountRef) -> Bool { account(ref)?.isRemoved ?? true }
 
     public func defaultAccount(of provider: ConnectorID) -> AccountID {

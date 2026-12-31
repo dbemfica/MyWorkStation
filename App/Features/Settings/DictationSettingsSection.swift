@@ -20,38 +20,38 @@ struct DictationSettingsSection: View {
         }()
         switch availability[id] {
         case nil: ProgressView().controlSize(.small)
-        case .ready?: Pill(text: "Instalado", symbol: "checkmark.circle", tone: .good)
-        case .unsupported?: Pill(text: "Sem suporte local", symbol: "minus.circle")
+        case .ready?: Pill(text: UIText(.settingsInstalled), symbol: "checkmark.circle", tone: .good)
+        case .unsupported?: Pill(text: UIText(.settingsNoLocalSupport), symbol: "minus.circle")
         case .modelNotInstalled?:
             if let installing {
                 ProgressView(value: installing).frame(width: 90)
-                    .accessibilityLabel("Baixando modelo, \(Int(installing * 100)) por cento")
+                    .accessibilityLabel(UIText(.settingsDownloadingModelIntPercent(int: Int(installing * 100))))
             } else {
-                Button("Baixar modelo") {
+                Button(UIText(.settingsDownloadModel)) {
                     Task { await model.dictation.prepareModel(localeID: id); await refresh() }
                 }
                 .buttonStyle(WSButtonStyle(variant: .secondary))
-                .help("A preparação inicial usa a rede pelo mecanismo da Apple. Depois funciona offline.")
+                .help(UIText(.settingsTheInitialSetupUsesTheNetwork))
             }
         }
     }
 
     var body: some View {
-        SettingsPage(title: "Ditado", subtitle: "O áudio é transcrito somente neste Mac.", padding: padding) {
+        SettingsPage(title: UIText(.settingsDictation), subtitle: UIText(.settingsAudioIsTranscribedOnlyOnThis), padding: padding) {
             SettingsGroup {
-                SettingsPicker(title: "Idioma falado", detail: "Independe do idioma da interface. Vale a partir da próxima gravação.",
+                SettingsPicker(title: UIText(.settingsSpokenLanguage), detail: UIText(.settingsIndependentOfTheInterfaceLanguageApplies),
                                selection: Binding(get: { model.preferences.dictationLocale }, set: { v in model.updatePreferences { $0.dictationLocale = v } })) {
                     ForEach(DictationLanguages.options, id: \.id) { Text($0.name).tag($0.id) }
                 }
             }
             VStack(alignment: .leading, spacing: Size.space2) {
-                SettingsGroup(title: "Modelos de fala da Apple") {
+                SettingsGroup(title: UIText(.settingsAppleSpeechModels)) {
                     ForEach(DictationLanguages.options, id: \.id) { option in
-                        SettingsRow(title: option.name) { modelStatus(option.id) }
+                        SettingsRow(title: UIText(option.name)) { modelStatus(option.id) }
                             .accessibilityElement(children: .contain)
                     }
                 }
-                Button("Verificar novamente") { Task { await refresh() } }
+                Button(UIText(.settingsCheckAgain)) { Task { await refresh() } }
                     .buttonStyle(WSButtonStyle(variant: .link))
             }
         }

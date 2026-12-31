@@ -12,11 +12,11 @@ struct GitStashSection: View {
         let details = git.details[root]
         let stashes = details?.stashes ?? []
         let isCollapsed = screen.collapsedSections.contains(.stashes)
-        GitSectionHeader(title: "Stashes", count: stashes.count, isCollapsed: isCollapsed, toggle: { screen.toggle(.stashes) }) {
-            GitRowButton(symbol: "plus", label: "Guardar em stash…") { screen.sheet = .newStash }
+        GitSectionHeader(title: UIText(.gitStashes), count: stashes.count, isCollapsed: isCollapsed, toggle: { screen.toggle(.stashes) }) {
+            GitRowButton(symbol: "plus", label: UIText(.gitStashMenu)) { screen.sheet = .newStash }
         }
         if !isCollapsed {
-            if stashes.isEmpty { GitEmptyLine(text: "Nenhum stash guardado.") }
+            if stashes.isEmpty { GitEmptyLine(text: UIText(.gitNoStashes)) }
             ForEach(stashes) { stash in
                 GitStashRow(root: root, stash: stash, date: details?.stashDates[stash.commit])
             }
@@ -38,7 +38,7 @@ private struct GitStashRow: View {
                     Image(systemName: "archivebox").font(.system(size: 12)).foregroundStyle(Palette.info).frame(width: 16)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(stash.message).type(Typo.metadata).foregroundStyle(Palette.text).lineLimit(1)
-                        Text([stash.id, date.map(GitDates.relative)].compactMap(\.self).joined(separator: " · "))
+                        Text(UIText.joined([.verbatim(stash.id), date.map(GitDates.relative)]))
                             .type(Typo.caption).foregroundStyle(Palette.textTertiary).lineLimit(1)
                     }
                     Spacer(minLength: 0)
@@ -47,9 +47,9 @@ private struct GitStashRow: View {
             }
             .clickableCursor()
             .buttonStyle(.plain)
-            .accessibilityLabel("Aplicar stash \(stash.message)")
-            GitRowButton(symbol: "tray.and.arrow.up", label: "Aplicar e remover") { run(.apply(stash, remove: true)) }
-            GitRowButton(symbol: "trash", label: "Excluir stash…", action: drop)
+            .accessibilityLabel(UIText(.gitApplyStashNamed(message: stash.message)))
+            GitRowButton(symbol: "tray.and.arrow.up", label: UIText(.gitApplyAndRemove)) { run(.apply(stash, remove: true)) }
+            GitRowButton(symbol: "trash", label: UIText(.gitDeleteStashMenu), action: drop)
         }
         .disabled(model.git.busy.contains(root))
         .padding(.leading, 18)
@@ -57,13 +57,13 @@ private struct GitStashRow: View {
         .frame(height: 40)
         .background(isHovering ? Palette.hover : .clear)
         .onHover { isHovering = $0 }
-        .help("Aplicar e manter “\(stash.message)”")
+        .help(UIText(.gitApplyAndKeep(message: stash.message)))
         .contextMenu {
-            Button("Aplicar") { run(.apply(stash, remove: false)) }
-            Button("Aplicar e remover") { run(.apply(stash, remove: true)) }
-            Button("Ver conteúdo…") { model.git.screen.sheet = .stashes }
+            Button(UIText(.gitApply)) { run(.apply(stash, remove: false)) }
+            Button(UIText(.gitApplyAndRemove)) { run(.apply(stash, remove: true)) }
+            Button(UIText(.gitViewContentMenu)) { model.git.screen.sheet = .stashes }
             Divider()
-            Button("Excluir…", role: .destructive, action: drop)
+            Button(UIText(.gitDeleteMenu), role: .destructive, action: drop)
         }
     }
 
@@ -81,15 +81,15 @@ struct GitNewStashView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space4) {
-            SectionTitle(text: "Guardar em stash")
-            Text("As alterações saem da pasta e ficam guardadas no Git até você aplicá-las de novo.")
+            SectionTitle(text: UIText(.gitStashTitle))
+            Text(UIText(.gitStashHint))
                 .type(Typo.body).foregroundStyle(Palette.textSecondary)
-            LabeledField(label: "Mensagem (opcional)", placeholder: "O que você estava fazendo", text: $message, onCommit: save)
-            Toggle("Incluir arquivos não rastreados", isOn: $includesUntracked).clickableCursor().type(Typo.body)
+            LabeledField(label: UIText(.gitOptionalMessage), placeholder: UIText(.gitStashPlaceholder), text: $message, onCommit: save)
+            Toggle(UIText(.gitIncludeUntracked), isOn: $includesUntracked).clickableCursor().type(Typo.body)
             HStack {
                 Spacer()
-                Button("Cancelar", role: .cancel) { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction)
-                Button("Guardar", action: save).buttonStyle(WSButtonStyle(variant: .primary))
+                Button(UIText(.commonCancel), role: .cancel) { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction)
+                Button(UIText(.gitStashAction), action: save).buttonStyle(WSButtonStyle(variant: .primary))
                     .disabled(model.git.busy.contains(root))
             }
         }
@@ -106,8 +106,8 @@ struct GitNewStashView: View {
 
 enum GitDates {
     /// "há 2 h": curto, para caber ao lado do nome.
-    static func relative(_ date: Date) -> String {
-        guard date.timeIntervalSinceNow < -60 else { return "agora" }
-        return date.formatted(.relative(presentation: .numeric, unitsStyle: .narrow).locale(Locale(identifier: "pt_BR")))
+    static func relative(_ date: Date) -> UIText {
+        guard date.timeIntervalSinceNow < -60 else { return UIText(.gitJustNow) }
+        return .formatted { date.formatted(.relative(presentation: .numeric, unitsStyle: .narrow).locale($0)) }
     }
 }

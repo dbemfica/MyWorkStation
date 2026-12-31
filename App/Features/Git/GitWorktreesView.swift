@@ -11,7 +11,7 @@ struct GitWorktreesView: View {
     @State private var isLoading = true
     @State private var branch = ""
     @State private var removing: GitWorktreeEntry?
-    @State private var failure: String?
+    @State private var failure: AppText?
 
     private var git: GitController { model.git }
     private var isBusy: Bool { git.busy.contains(root) }
@@ -19,13 +19,13 @@ struct GitWorktreesView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                SectionTitle(text: "Worktrees")
+                SectionTitle(text: UIText(.gitWorktrees))
                 Spacer()
-                IconButton(symbol: "xmark", label: "Fechar", size: Size.scmRowHeight, iconSize: 14) { dismiss() }.keyboardShortcut(.cancelAction)
+                IconButton(symbol: "xmark", label: UIText(.commonClose), size: Size.scmRowHeight, iconSize: 14) { dismiss() }.keyboardShortcut(.cancelAction)
             }
             .padding(Size.space4)
             Divider().overlay(Palette.separator)
-            if let failure = failure ?? git.error { InlineNotice(tone: .error, title: failure).padding(Size.space3) }
+            if let failure = failure ?? git.error { InlineNotice(tone: .error, title: UIText(failure)).padding(Size.space3) }
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(entries) { entry in
@@ -33,25 +33,25 @@ struct GitWorktreesView: View {
                         Divider().overlay(Palette.separator)
                     }
                 }
-                if isLoading { ProgressView().controlSize(.small).padding(Size.space5).accessibilityLabel("Carregando worktrees") }
+                if isLoading { ProgressView().controlSize(.small).padding(Size.space5).accessibilityLabel(UIText(.gitLoadingWorktrees)) }
             }
             Divider().overlay(Palette.separator)
             HStack(spacing: Size.space2) {
-                TextField("Branch da nova worktree", text: $branch, prompt: Text("Branch da nova worktree").foregroundStyle(Palette.textTertiary))
+                TextField(UIText(.gitNewWorktreeBranch), text: $branch, prompt: Text(UIText(.gitNewWorktreeBranch)).foregroundStyle(Palette.textTertiary))
                     .textFieldStyle(.plain).type(Typo.body)
                     .padding(.horizontal, 10)
                     .frame(height: Size.controlMinHeight)
                     .gitField()
-                Button("Criar…") { create() }.clickableCursor().buttonStyle(WSButtonStyle()).disabled(branch.isEmpty || isBusy)
+                Button(UIText(.gitCreateMenu)) { create() }.clickableCursor().buttonStyle(WSButtonStyle()).disabled(branch.isEmpty || isBusy)
             }
             .padding(Size.space3)
         }
         .frame(width: 620, height: 440)
         .background(Palette.surface)
         .task { await reload() }
-        .confirmationDialog("Remover a worktree?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+        .confirmationDialog(UIText(.gitRemoveWorktreeTitle), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             presenting: removing) { entry in
-            Button("Remover", role: .destructive) {
+            Button(UIText(.gitRemove), role: .destructive) {
                 Task { await git.removeWorktree(entry.path, at: root); await reload() }
             }
         } message: { entry in Text(entry.path) }
@@ -63,30 +63,30 @@ struct GitWorktreesView: View {
             Image(systemName: entry.path == entries.first?.path ? "folder" : "arrow.triangle.branch").font(.system(size: 13))
                 .foregroundStyle(isCurrent ? Palette.accent : Palette.textSecondary).frame(width: 16).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.branch ?? "HEAD destacado").type(Typo.body).foregroundStyle(isCurrent ? Palette.accent : Palette.text)
+                Text(entry.branch.map(UIText.verbatim) ?? UIText(.gitDetachedHead)).type(Typo.body).foregroundStyle(isCurrent ? Palette.accent : Palette.text)
                     .lineLimit(1).truncationMode(.middle)
                 HStack(spacing: Size.space1) {
                     Text((entry.path as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.head)
                     if entry.pending > 0 {
-                        Text("· \(entry.pending) sem commit").foregroundStyle(Palette.warning).fixedSize()
+                        Text(UIText(.gitPendingUncommitted(pending: "\(entry.pending)"))).foregroundStyle(Palette.warning).fixedSize()
                     }
                 }
                 .type(Typo.caption).foregroundStyle(Palette.textSecondary)
             }
             .help(entry.path)
             Spacer(minLength: Size.space2)
-            if isCurrent { Text("atual").type(Typo.caption).foregroundStyle(Palette.textSecondary) }
+            if isCurrent { Text(UIText(.gitCurrentWorktree)).type(Typo.caption).foregroundStyle(Palette.textSecondary) }
             merge(entry)
             Menu {
-                Button("Abrir worktree") { Task { await git.open(entry.path); dismiss() } }.disabled(isCurrent)
-                Button("Remover worktree…", role: .destructive) { removing = entry }
+                Button(UIText(.gitOpenWorktree)) { Task { await git.open(entry.path); dismiss() } }.disabled(isCurrent)
+                Button(UIText(.gitRemoveWorktreeMenu), role: .destructive) { removing = entry }
                     .disabled(isCurrent || entry.path == entries.first?.path || isBusy)
             } label: {
                 Image(systemName: "ellipsis").foregroundStyle(Palette.textSecondary).frame(width: 28, height: 28).contentShape(Rectangle())
             }
             .clickableCursor()
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .accessibilityLabel("Ações para \(entry.branch ?? entry.path)")
+            .accessibilityLabel(UIText(.gitActionsFor(name: entry.branch ?? entry.path)))
         }
         .padding(.horizontal, Size.space4)
         .frame(minHeight: 52)
@@ -98,14 +98,14 @@ struct GitWorktreesView: View {
         if let branch = entry.branch, let destination = entry.destination, branch != destination, let commits = entry.commits {
             if commits > 0 {
                 let offer = GitMergeOffer(source: branch, destination: destination, commits: commits)
-                Text("\(commits) \(commits == 1 ? "commit" : "commits")").type(Typo.caption).foregroundStyle(Palette.textSecondary).fixedSize()
+                Text(UIText(.gitCommits(count: commits))).type(Typo.caption).foregroundStyle(Palette.textSecondary).fixedSize()
                 Button(offer.actionLabel) { git.screen.sheet = .merge(source: branch) }
                     .clickableCursor()
                     .buttonStyle(GitSmallButtonStyle(color: Palette.accent))
                     .disabled(isBusy)
-                    .accessibilityLabel("Merge de \(branch) na \(destination)…")
+                    .accessibilityLabel(UIText(.gitMergeBranchInto(branch: branch, destination: destination)))
             } else {
-                Label("já está na \(destination)", systemImage: "checkmark").type(Typo.caption).foregroundStyle(Palette.textSecondary).fixedSize()
+                Label(UIText(.gitAlreadyIn(destination: destination)), systemImage: "checkmark").type(Typo.caption).foregroundStyle(Palette.textSecondary).fixedSize()
             }
         }
     }
@@ -113,7 +113,7 @@ struct GitWorktreesView: View {
     private func create() {
         guard !model.composition.uiTesting else { return }
         let panel = NSSavePanel()
-        panel.title = "Pasta da worktree"
+        panel.title = model.text(UIText(.gitWorktreeFolder))
         guard panel.runModal() == .OK, let path = panel.url?.path else { return }
         let name = branch
         Task {
@@ -125,7 +125,7 @@ struct GitWorktreesView: View {
 
     private func reload() async {
         do { entries = try await git.worktreeEntries(at: root) }
-        catch { failure = error.localizedDescription }
+        catch { failure = WorkspaceErrorText.describe(error) }
         isLoading = false
     }
 }

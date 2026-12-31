@@ -305,8 +305,8 @@ actor ACPRuntime {
         ])
         guard response["protocolVersion"]?.number == 1 else {
             throw NormalizedError(code: "\(provider.code)-acp-version",
-                                  message: "A versão do protocolo ACP do \(provider.name) é incompatível.",
-                                  recovery: "Atualize o \(provider.cliName).")
+                                  message: AppText("adapters.theAcpProtocolVersionOfName", "A versão do protocolo ACP do \(provider.name) é incompatível.", provider.name),
+                                  recovery: AppText("adapters.updateCliName", "Atualize o \(provider.cliName).", provider.cliName))
         }
         return response
     }
@@ -431,14 +431,14 @@ actor ACPRuntime {
 
     private var unavailablePlanning: NormalizedError {
         NormalizedError(code: "\(provider.code)-plan",
-                        message: "O \(provider.name) não aceitou a troca do modo de planejamento.",
-                        recovery: "Atualize o \(provider.cliName) e tente de novo.")
+                        message: AppText("adapters.nameDidntAcceptThePlanningMode", "O \(provider.name) não aceitou a troca do modo de planejamento.", provider.name),
+                        recovery: AppText("adapters.updateCliNameAndTryAgain", "Atualize o \(provider.cliName) e tente de novo.", provider.cliName))
     }
 
     private func unavailablePermission(_ mode: PermissionMode) -> NormalizedError {
         NormalizedError(code: "\(provider.code)-permission",
-                        message: "O \(provider.name) não aceitou o modo de permissão \(mode.label).",
-                        recovery: "Escolha outro modo ou confira as políticas da sua organização.")
+                        message: AppText("adapters.nameDidntAcceptTheLabelPermission", "O \(provider.name) não aceitou o modo de permissão \(mode.label).", provider.name, mode.label),
+                        recovery: AppText("adapters.chooseAnotherModeOrCheckYour", "Escolha outro modo ou confira as políticas da sua organização."))
     }
 
     // MARK: Textos auxiliares
@@ -446,7 +446,7 @@ actor ACPRuntime {
     /// Pedido único, sem ferramentas, numa pasta vazia: nada do projeto entra além do próprio texto.
     func generateText(_ request: TextGenerationRequest, path: String?, timeout: TimeInterval = 120) async throws -> String {
         guard let mode = provider.textOnly else {
-            throw NormalizedError(code: "generation-unsupported", message: "O \(provider.name) não gera textos auxiliares.")
+            throw NormalizedError(code: "generation-unsupported", message: AppText("adapters.nameDoesntGenerateAuxiliaryText", "O \(provider.name) não gera textos auxiliares.", provider.name))
         }
         guard let path else { throw missingTool }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("workstation-texto-\(UUID().uuidString)")
@@ -498,7 +498,7 @@ actor ACPRuntime {
         await client.close()
         let text = await reader.value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard response["stopReason"]?.string == "end_turn", !text.isEmpty else {
-            throw NormalizedError(code: "\(provider.code)-generation", message: "O \(provider.name) não devolveu texto.")
+            throw NormalizedError(code: "\(provider.code)-generation", message: AppText("adapters.nameReturnedNoText", "O \(provider.name) não devolveu texto.", provider.name))
         }
         return text
     }
@@ -655,8 +655,9 @@ actor ACPRuntime {
                         events.yield(.completed)
                     case "cancelled": events.yield(.cancelled)
                     case let reason:
+                        let cause = reason.map { AppText.verbatim($0) } ?? AppText("agent.unknownReason", "motivo desconhecido")
                         events.yield(.failed(NormalizedError(code: "\(provider.code)-stop",
-                            message: "O \(provider.name) encerrou a resposta (\(reason ?? "motivo desconhecido")).")))
+                            message: AppText("agent.stoppedReply", "O \(provider.name) encerrou a resposta (\(cause)).", provider.name, cause))))
                     }
                 }
                 if isKept { release(token) }
@@ -920,7 +921,7 @@ actor ACPRuntime {
                 return
             }
             let approval = ApprovalRequest(id: UUID().uuidString, runID: runID,
-                                           summary: tool?["title"]?.string ?? "Permitir ferramenta do \(provider.name)?",
+                                           summary: tool?["title"]?.string.map { .verbatim($0) } ?? AppText("adapters.allowNameTool", "Permitir ferramenta do \(provider.name)?", provider.name),
                                            detail: Self.approvalDetail(tool).map(DiagnosticRedactor.redact),
                                            allowsSessionApproval: false)
             permissions[runID, default: [:]][approval.id] = Permission(requestID: id, toolID: tool?["toolCallId"]?.string, options: options)
@@ -1072,28 +1073,28 @@ actor ACPRuntime {
         if let normalized = error as? NormalizedError { return normalized }
         if let rpc = error as? JSONRPCError {
             if Self.requiresLogin(rpc) {
-                return NormalizedError(code: "\(provider.code)-login", message: "O \(provider.cliName) precisa de login.",
-                                       recovery: "Use Conectar em Configurações.")
+                return NormalizedError(code: "\(provider.code)-login", message: AppText("adapters.cliNameRequiresSignIn", "O \(provider.cliName) precisa de login.", provider.cliName),
+                                       recovery: AppText("adapters.useConnectInSettings", "Use Conectar em Configurações."))
             }
-            return NormalizedError(code: "\(provider.code)-\(rpc.code)", message: DiagnosticRedactor.redact(rpc.message),
-                                   recovery: "Teste a conexão em Configurações.")
+            return NormalizedError(code: "\(provider.code)-\(rpc.code)", message: rpc.text,
+                                   recovery: AppText("adapters.testTheConnectionInSettings", "Teste a conexão em Configurações."))
         }
-        return NormalizedError(code: "\(provider.code)-error", message: DiagnosticRedactor.redact(error.localizedDescription),
-                               recovery: "Confira a instalação do \(provider.cliName).")
+        return NormalizedError(code: "\(provider.code)-error", message: .verbatim(DiagnosticRedactor.redact(error.localizedDescription)),
+                               recovery: AppText("adapters.checkTheCliNameInstallation", "Confira a instalação do \(provider.cliName).", provider.cliName))
     }
 
     nonisolated var missingTool: NormalizedError {
-        NormalizedError(code: "\(provider.code)-missing", message: "\(provider.cliName) não encontrado.",
-                        recovery: "Confira o caminho do executável em Configurações.")
+        NormalizedError(code: "\(provider.code)-missing", message: AppText("adapters.cliNameNotFound", "\(provider.cliName) não encontrado.", provider.cliName),
+                        recovery: AppText("adapters.checkTheExecutablePathInSettings", "Confira o caminho do executável em Configurações."))
     }
 
     private nonisolated var unsupportedFork: NormalizedError {
-        NormalizedError(code: "\(provider.code)-fork", message: "O \(provider.cliName) instalado não copia sessões.",
-                        recovery: "Atualize a CLI ou comece uma sessão nova com /clear.")
+        NormalizedError(code: "\(provider.code)-fork", message: AppText("adapters.theInstalledCliNameCantCopySessions", "O \(provider.cliName) instalado não copia sessões.", provider.cliName),
+                        recovery: AppText("adapters.updateTheCliOrStartA", "Atualize a CLI ou comece uma sessão nova com /clear."))
     }
 
     private nonisolated var invalidSession: NormalizedError {
-        NormalizedError(code: "\(provider.code)-session", message: "O \(provider.name) não conseguiu abrir a sessão.")
+        NormalizedError(code: "\(provider.code)-session", message: AppText("adapters.nameCouldntOpenTheSession", "O \(provider.name) não conseguiu abrir a sessão.", provider.name))
     }
 }
 

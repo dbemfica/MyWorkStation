@@ -15,10 +15,18 @@ public enum ComposerInput {
 
 /// Texto de ajuda do compositor vazio.
 public enum ComposerPlaceholder {
-    public static func text(suggestion: String?, hasFolder: Bool, hasGitHub: Bool = false, hasAzure: Bool = false) -> String {
-        if let suggestion { return "\(suggestion)   (Tab para usar)" }
-        let sources = [hasGitHub ? "GitHub" : nil, hasAzure ? "Azure" : nil].compactMap { $0 }.joined(separator: " e ")
-        return "Peça qualquer coisa. " + (hasFolder ? "@ arquivos, " : "") + (sources.isEmpty ? "" : "# \(sources), ") + "$ skills, / comandos, ! terminal"
+    public static func text(suggestion: String?, hasFolder: Bool, hasGitHub: Bool = false, hasAzure: Bool = false) -> AppText {
+        if let suggestion { return AppText("composer.suggestion", "\(suggestion)   (Tab para usar)", suggestion) }
+        let sources: AppText? = switch (hasGitHub, hasAzure) {
+        case (true, true): AppText("composer.bothSources", "# GitHub e Azure,")
+        case (true, false): .verbatim("# GitHub,")
+        case (false, true): .verbatim("# Azure,")
+        case (false, false): nil
+        }
+        return .joined([AppText("composer.askAnything", "Peça qualquer coisa."),
+                        hasFolder ? AppText("composer.filesHint", "@ arquivos,") : nil,
+                        sources,
+                        AppText("composer.shortcutsHint", "$ skills, / comandos, ! terminal")])
     }
 }
 

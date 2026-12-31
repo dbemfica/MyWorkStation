@@ -43,13 +43,13 @@ public enum AttachmentRejection: Hashable, Sendable {
     /// O agente da sessão não recebe imagens.
     case imagesUnsupported
 
-    public var message: String {
+    public var message: AppText {
         switch self {
-        case .tooMany: "Cada mensagem aceita até \(AttachmentPolicy.maxPerMessage) anexos."
-        case .imageTooLarge: "A imagem passa de \(AttachmentPolicy.maxImageBytes / 1_048_576) MB."
-        case .unsupportedImage: "Formato de imagem não aceito. Use PNG, JPEG, GIF ou WebP."
-        case .textTooLarge: "O texto colado passa de \(AttachmentPolicy.maxTextBytes / 1024) KB."
-        case .imagesUnsupported: "Este agente não recebe imagens. Troque de agente ou envie só o texto."
+        case .tooMany: AppText("domain.eachMessageAcceptsUpToMaxPerMessage", "Cada mensagem aceita até \(AttachmentPolicy.maxPerMessage) anexos.", AttachmentPolicy.maxPerMessage)
+        case .imageTooLarge: AppText("domain.theImageIsLargerThan048", "A imagem passa de \(AttachmentPolicy.maxImageBytes / 1_048_576) MB.", AttachmentPolicy.maxImageBytes / 1_048_576)
+        case .unsupportedImage: AppText("domain.unsupportedImageFormatUsePngJpeg", "Formato de imagem não aceito. Use PNG, JPEG, GIF ou WebP.")
+        case .textTooLarge: AppText("domain.thePastedTextIsLargerThan", "O texto colado passa de \(AttachmentPolicy.maxTextBytes / 1024) KB.", AttachmentPolicy.maxTextBytes / 1024)
+        case .imagesUnsupported: AppText("domain.thisAgentDoesntAcceptImagesSwitch", "Este agente não recebe imagens. Troque de agente ou envie só o texto.")
         }
     }
 }

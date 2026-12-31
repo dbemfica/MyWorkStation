@@ -6,11 +6,11 @@ import Application
 enum AzureArea: String, CaseIterable, Hashable {
     case boards, repos, pipelines
 
-    var title: String {
+    var title: UIText {
         switch self {
-        case .boards: "Boards"
-        case .repos: "Repos"
-        case .pipelines: "Pipelines"
+        case .boards: UIText(.workBoards)
+        case .repos: UIText(.workRepos)
+        case .pipelines: UIText(.workPipelines)
         }
     }
 
@@ -48,15 +48,15 @@ struct AzureDevOpsView: View {
             case .boards:
                 AzureWorkItemsView(connector: connector)
             case .repos:
-                WorkAreaView(connector: connector, title: "Azure Repos", sections: [.pullRequests, .repositories], vocabulary: .azure, usesCards: true)
+                WorkAreaView(connector: connector, title: .verbatim("Azure Repos"), sections: [.pullRequests, .repositories], vocabulary: .azure, usesCards: true)
                     .id(current)
             case .pipelines:
-                WorkAreaView(connector: connector, title: "Azure Pipelines", sections: [.actions], vocabulary: .azure, usesCards: true)
+                WorkAreaView(connector: connector, title: .verbatim("Azure Pipelines"), sections: [.actions], vocabulary: .azure, usesCards: true)
                     .id(current)
             }
         } else {
-            ViewHeader(title: "Azure DevOps", subtitle: model.displayName(connector))
-            EmptyState(message: "O PAT não alcança Boards, Repos nem Pipelines. Confira os escopos em Configurações.")
+            ViewHeader(title: .verbatim("Azure DevOps"), subtitle: .verbatim(model.displayName(connector)))
+            EmptyState(message: UIText(.workTokenReachesNothing))
         }
     }
 }
@@ -65,17 +65,17 @@ struct AzureDevOpsView: View {
 struct ProjectPicker: View {
     let projects: [String]
     /// Texto da opção que mantém todos; `nil` exige um projeto.
-    var allLabel: String?
+    var allLabel: UIText?
     @Binding var selection: String?
 
     var body: some View {
-        Picker("Projeto", selection: $selection) {
+        Picker(UIText(.workProject), selection: $selection) {
             if let allLabel { Text(allLabel).tag(String?.none) }
             ForEach(projects, id: \.self) { Text($0).tag(Optional($0)) }
         }
         .clickableCursor()
         .frame(maxWidth: 360, alignment: .leading)
-        .accessibilityLabel("Projeto")
+        .accessibilityLabel(UIText(.workProject))
         .padding(.bottom, Size.space3)
     }
 }

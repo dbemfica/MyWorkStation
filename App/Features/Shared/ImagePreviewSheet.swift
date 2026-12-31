@@ -8,7 +8,7 @@ struct ImagePreviewHost: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGSize.self) { $0.size } action: { window = $0 }
-            .sheet(item: Binding(get: { model.imagePreview }, set: { model.imagePreview = $0 })) {
+            .interfaceSheet(item: Binding(get: { model.imagePreview }, set: { model.imagePreview = $0 })) {
                 ImagePreviewSheet(preview: $0, size: ImagePreview.sheetSize(in: window))
             }
     }
@@ -29,7 +29,7 @@ struct ImagePreviewSheet: View {
                 Text(preview.title).type(Typo.sectionTitle).lineLimit(1).truncationMode(.middle).help(preview.title)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                Button("Fechar") { dismiss() }
+                Button(UIText(.commonClose)) { dismiss() }
                     .buttonStyle(WSButtonStyle(variant: .secondary))
                     .keyboardShortcut(.cancelAction)
             }
@@ -68,10 +68,10 @@ struct ImagePreviewSheet: View {
         image.resizable().scaledToFit()
             .accessibilityElement()
             .accessibilityAddTraits(.isImage)
-            .accessibilityLabel("Imagem ampliada: \(preview.title)")
+            .accessibilityLabel(UIText { [title = preview.title] text in .commonEnlargedImageTitle(title: text(title)) })
     }
 
     private var unavailable: some View {
-        Text("Não foi possível abrir a imagem.").type(Typo.body).foregroundStyle(Palette.textSecondary)
+        Text(UIText(.commonCouldntOpenTheImage)).type(Typo.body).foregroundStyle(Palette.textSecondary)
     }
 }

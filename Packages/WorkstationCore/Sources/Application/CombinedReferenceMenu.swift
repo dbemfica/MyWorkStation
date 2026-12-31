@@ -25,9 +25,9 @@ public struct CombinedReferenceMenu: Hashable, Sendable {
         // Cada fonte já limitou a própria lista: aqui só a ordem muda.
         items = ReferenceSearch.results(gitHub.items + azure.items, query: query, limit: .max)
         let failures = [("GitHub", gitHub.status), ("Azure DevOps", azure.status)].compactMap { name, status in
-            if case .failed(let message)? = status { "\(name): \(message)" } else { nil }
+            if case .failed(let message)? = status { AppText.joined([.verbatim(name + ":"), message]) } else { nil }
         }
-        status = if !failures.isEmpty { .failed(failures.joined(separator: "\n")) }
+        status = if !failures.isEmpty { .failed(.joined(failures, separator: "\n")) }
             else if menus.contains(where: { $0.status == .loading }) { .loading }
             else if items.isEmpty { .empty }
             else { nil }

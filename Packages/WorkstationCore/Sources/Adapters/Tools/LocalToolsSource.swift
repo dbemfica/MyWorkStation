@@ -110,23 +110,23 @@ public struct LocalToolsSource: LocalToolsPort {
 
     public func install(provider: ConnectorID, name: String, description: String, body: String) async throws -> SkillInfo {
         guard SkillInfo.isValidName(name), !name.contains(":") else {
-            throw NormalizedError(code: "skill-name", message: "Nome de skill inválido.",
-                                  recovery: "Use letras, números, hífen ou sublinhado.")
+            throw NormalizedError(code: "skill-name", message: AppText("adapters.invalidSkillName", "Nome de skill inválido."),
+                                  recovery: AppText("adapters.useLettersNumbersHyphensOrUnderscores", "Use letras, números, hífen ou sublinhado."))
         }
         guard let layout = Self.layouts[provider] else {
-            throw NormalizedError(code: "skill-provider", message: "Este agente não tem pasta de skills.")
+            throw NormalizedError(code: "skill-provider", message: AppText("adapters.thisAgentDoesntHaveASkills", "Este agente não tem pasta de skills."))
         }
         let folder = user(layout.user[0], provider).appendingPathComponent(name)
         let file = folder.appendingPathComponent("SKILL.md")
         let fm = FileManager.default
         guard !fm.fileExists(atPath: folder.path) else {
-            throw NormalizedError(code: "skill-exists", message: "Já existe um skill chamado \(name).")
+            throw NormalizedError(code: "skill-exists", message: AppText("adapters.aSkillNamedNameAlreadyExists", "Já existe um skill chamado \(name).", name))
         }
         do {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
             try SkillDocument.render(name: name, description: description, body: body).write(to: file, atomically: true, encoding: .utf8)
         } catch {
-            throw NormalizedError(code: "skill-write", message: "Não foi possível gravar o skill.", recovery: error.localizedDescription)
+            throw NormalizedError(code: "skill-write", message: AppText("adapters.couldntSaveTheSkill", "Não foi possível gravar o skill."), recovery: .verbatim(error.localizedDescription))
         }
         return SkillInfo(name: name, description: description, path: file.path, source: "\(layout.name) · usuário")
     }
@@ -138,12 +138,12 @@ public struct LocalToolsSource: LocalToolsPort {
         let userRoots = Self.layouts.keys.flatMap { roots($0, workingDirectory: nil) }.map { $0.url.standardizedFileURL.path }
         let known = userRoots.contains(parent) || Self.layouts.values.flatMap(\.project).contains { parent.hasSuffix("/" + $0) }
         guard file.lastPathComponent == "SKILL.md", known else {
-            throw NormalizedError(code: "skill-path", message: "Este arquivo não está numa pasta de skills conhecida.")
+            throw NormalizedError(code: "skill-path", message: AppText("adapters.thisFileIsntInAKnown", "Este arquivo não está numa pasta de skills conhecida."))
         }
         do {
             try FileManager.default.removeItem(at: folder)
         } catch {
-            throw NormalizedError(code: "skill-remove", message: "Não foi possível remover o skill.", recovery: error.localizedDescription)
+            throw NormalizedError(code: "skill-remove", message: AppText("adapters.couldntRemoveTheSkill", "Não foi possível remover o skill."), recovery: .verbatim(error.localizedDescription))
         }
     }
 

@@ -22,10 +22,10 @@ struct AccountNoticeView: View {
                         .buttonStyle(WSButtonStyle(variant: .primary))
                         .disabled(model.accounts.isBusy(ref))
                     ForEach(others) { account in
-                        Button("Nova conversa com a conta \(account.name)") { model.startConversation(from: session.id, with: account.ref) }
+                        Button(UIText { [name = account.nameText] text in .composerNewConversationWithAccount(name: text(UIText(name))) }) { model.startConversation(from: session.id, with: account.ref) }
                             .buttonStyle(WSButtonStyle())
                     }
-                    if model.accounts.isBusy(ref) { ProgressView().controlSize(.small).accessibilityLabel("Conectando") }
+                    if model.accounts.isBusy(ref) { ProgressView().controlSize(.small).accessibilityLabel(UIText(.composerConnecting)) }
                 }
             }
             .padding(Size.space3)

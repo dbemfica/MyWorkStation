@@ -59,7 +59,7 @@ enum RefinementInstructions {
 
     private static func limits(_ limits: RefinementCard.Limits) -> String? {
         limits.notices.isEmpty ? nil : "Limites da leitura do card (registre em “\(SpecificationSection.evidence.title)”):\n"
-            + limits.notices.map { "- " + $0 }.joined(separator: "\n")
+            + limits.notices.map { "- " + $0.source }.joined(separator: "\n")
     }
 
     private static func dismissed(_ refinement: RequirementRefinement) -> String? {

@@ -49,7 +49,7 @@ public enum WorkItemChange: Sendable, Hashable {
 public enum WorkError: Error, Sendable, Equatable {
     /// O item mudou no serviço desde a leitura; recarregue antes de editar.
     case conflict
-    case notPermitted(String)
+    case notPermitted(AppText)
     case failed(NormalizedError)
 }
 

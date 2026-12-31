@@ -1,4 +1,5 @@
 import Foundation
+import Domain
 
 /// Canal de linhas JSON (JSON-RPC sobre stdio, uma mensagem por linha).
 public protocol LineTransport: AnyObject, Sendable {
@@ -17,6 +18,15 @@ public struct JSONRPCError: Error, Equatable, Sendable {
     }
     public static let closed = JSONRPCError(code: -32000, message: "O processo encerrou a conexão.")
     public static let timeout = JSONRPCError(code: -32001, message: "Tempo esgotado aguardando a resposta.")
+
+    /// Mensagem para mostrar: a do app nas falhas daqui, a do servidor nas respostas dele.
+    var text: AppText {
+        switch self {
+        case .closed: AppText("rpc.closed", "O processo encerrou a conexão.")
+        case .timeout: AppText("rpc.timeout", "Tempo esgotado aguardando a resposta.")
+        default: .verbatim(DiagnosticRedactor.redact(message))
+        }
+    }
 
     /// O servidor respondeu ao pedido. Queda e tempo esgotado são falhas daqui: não dizem se ele chegou.
     var isAnswer: Bool { self != .closed && self != .timeout }

@@ -8,7 +8,7 @@ struct GitBranchPicker: View {
     let root: String
     @State private var references: [GitReference] = []
     @State private var query = ""
-    @State private var failure: String?
+    @State private var failure: AppText?
     @State private var isLoading = true
     @State private var prompt: Prompt?
     @State private var name = ""
@@ -17,10 +17,10 @@ struct GitBranchPicker: View {
     private enum Prompt {
         case rename(GitReference), tag
 
-        var title: String {
+        var title: UIText {
             switch self {
-            case .rename(let branch): "Renomear \(branch.name)"
-            case .tag: "Criar tag no commit atual"
+            case .rename(let branch): UIText(.gitRenameNamed(name: branch.name))
+            case .tag: UIText(.gitTagCurrentCommit)
             }
         }
     }
@@ -32,28 +32,28 @@ struct GitBranchPicker: View {
         VStack(spacing: 0) {
             HStack(spacing: Size.space2) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Palette.textSecondary).accessibilityHidden(true)
-                TextField("Buscar branch ou tag, ou digitar um nome novo…", text: $query,
-                          prompt: Text("Buscar branch ou tag, ou digitar um nome novo…").foregroundStyle(Palette.textTertiary))
+                TextField(UIText(.gitBranchSearchPlaceholder), text: $query,
+                          prompt: Text(UIText(.gitBranchSearchPlaceholder)).foregroundStyle(Palette.textTertiary))
                     .textFieldStyle(.plain).type(Typo.body)
                     .focused($isSearching)
                     .accessibilityIdentifier("git-branch-search")
                     .onSubmit { if let first = found.branches.first ?? found.remotes.first ?? found.tags.first { checkout(first) } else if let name = found.newBranch { create(name) } }
-                Button("Criar tag…") { name = ""; prompt = .tag }.buttonStyle(WSButtonStyle(variant: .link))
-                IconButton(symbol: "xmark", label: "Fechar", size: Size.scmRowHeight) { dismiss() }
+                Button(UIText(.gitCreateTagMenu)) { name = ""; prompt = .tag }.buttonStyle(WSButtonStyle(variant: .link))
+                IconButton(symbol: "xmark", label: UIText(.commonClose), size: Size.scmRowHeight) { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
             .padding(Size.space3)
             Divider().overlay(Palette.separator)
-            if let failure { InlineNotice(tone: .error, title: failure).padding(Size.space3) }
+            if let failure { InlineNotice(tone: .error, title: UIText(failure)).padding(Size.space3) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if let name = found.newBranch {
-                        row(symbol: "plus", title: "Criar branch \(name)", meta: "de \(current)", isCurrent: false) { create(name) }
+                        row(symbol: "plus", title: UIText(.gitCreateBranchNamed(name: name)), meta: UIText(.gitFromBranch(name: current)), isCurrent: false) { create(name) }
                     }
-                    section("Branches locais", found.branches)
-                    section("Remotas", found.remotes)
-                    section("Tags", found.tags)
-                    if found.isEmpty, !isLoading { EmptyState(message: "Nenhuma branch encontrada.").padding(.horizontal, Size.space3) }
+                    section(UIText(.gitLocalBranches), found.branches)
+                    section(UIText(.gitRemoteBranches), found.remotes)
+                    section(UIText(.gitTags), found.tags)
+                    if found.isEmpty, !isLoading { EmptyState(message: UIText(.gitNoBranchFound)).padding(.horizontal, Size.space3) }
                 }
                 .padding(Size.space2)
             }
@@ -62,10 +62,10 @@ struct GitBranchPicker: View {
         .background(Palette.surface)
         .task { await load() }
         .onAppear { isSearching = true }
-        .alert(prompt?.title ?? "", isPresented: Binding(get: { prompt != nil }, set: { if !$0 { prompt = nil } }), presenting: prompt) { prompt in
-            TextField("Nome", text: $name)
-            Button("Cancelar", role: .cancel) {}
-            Button("Confirmar") {
+        .alert(prompt?.title ?? .verbatim(""), isPresented: Binding(get: { prompt != nil }, set: { if !$0 { prompt = nil } }), presenting: prompt) { prompt in
+            TextField(UIText(.gitName), text: $name)
+            Button(UIText(.commonCancel), role: .cancel) {}
+            Button(UIText(.gitConfirm)) {
                 switch prompt {
                 case .rename(let branch): run(.renameBranch(branch.name, to: name))
                 case .tag: run(.createTag(name))
@@ -76,22 +76,22 @@ struct GitBranchPicker: View {
 
     private var current: String { git.statuses[root]?.branch ?? "" }
 
-    @ViewBuilder private func section(_ title: String, _ items: [GitReference]) -> some View {
+    @ViewBuilder private func section(_ title: UIText, _ items: [GitReference]) -> some View {
         if !items.isEmpty {
             Text(title).type(Typo.caption).foregroundStyle(Palette.textSecondary)
                 .padding(.horizontal, Size.space2).padding(.top, Size.space2)
                 .accessibilityAddTraits(.isHeader)
             ForEach(items) { reference in
                 let isCurrent = reference.kind == .branch && reference.name == current
-                row(symbol: reference.kind == .tag ? "tag" : "arrow.triangle.branch", title: reference.name,
-                    meta: isCurrent ? "atual" : reference.date.map(GitDates.relative) ?? "", isCurrent: isCurrent) { checkout(reference) }
+                row(symbol: reference.kind == .tag ? "tag" : "arrow.triangle.branch", title: .verbatim(reference.name),
+                    meta: isCurrent ? UIText(.gitCurrentWorktree) : reference.date.map(GitDates.relative) ?? .verbatim(""), isCurrent: isCurrent) { checkout(reference) }
                     .contextMenu { actions(reference, isCurrent: isCurrent) }
                     .overlay(alignment: .trailing) { menu(reference, isCurrent: isCurrent) }
             }
         }
     }
 
-    private func row(symbol: String, title: String, meta: String, isCurrent: Bool, action: @escaping () -> Void) -> some View {
+    private func row(symbol: String, title: UIText, meta: UIText, isCurrent: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: Size.space2) {
                 Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(isCurrent ? Palette.accent : Palette.textSecondary).frame(width: 16)
@@ -118,20 +118,20 @@ struct GitBranchPicker: View {
         .clickableCursor()
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .padding(.trailing, 2)
-        .accessibilityLabel("Ações para \(reference.name)")
+        .accessibilityLabel(UIText(.gitActionsFor(name: reference.name)))
     }
 
     @ViewBuilder private func actions(_ reference: GitReference, isCurrent: Bool) -> some View {
         if !isCurrent {
-            Button("Trocar") { checkout(reference) }.clickableCursor()
-            Button("Comparar com HEAD") { git.screen.sheet = .compare(reference) }.clickableCursor()
-            Button("Merge em \(current)") { run(.merge(reference), closes: true) }.clickableCursor()
-            Button("Rebase de \(current) sobre ela") { run(.rebase(reference), closes: true) }.clickableCursor()
+            Button(UIText(.gitSwitch)) { checkout(reference) }.clickableCursor()
+            Button(UIText(.gitCompareWithHead)) { git.screen.sheet = .compare(reference) }.clickableCursor()
+            Button(UIText(.gitMergeInto(current: current))) { run(.merge(reference), closes: true) }.clickableCursor()
+            Button(UIText(.gitRebaseOnto(current: current))) { run(.rebase(reference), closes: true) }.clickableCursor()
         }
         if reference.kind == .branch {
-            Button("Renomear…") { name = reference.name; prompt = .rename(reference) }.clickableCursor()
+            Button(UIText(.gitRenameMenu)) { name = reference.name; prompt = .rename(reference) }.clickableCursor()
             // O Git recusa excluir uma branch com commits que não foram mesclados.
-            if !isCurrent { Button("Excluir branch", role: .destructive) { run(.deleteBranch(reference.name)) }.clickableCursor() }
+            if !isCurrent { Button(UIText(.gitDeleteBranch), role: .destructive) { run(.deleteBranch(reference.name)) }.clickableCursor() }
         }
     }
 
@@ -154,7 +154,7 @@ struct GitBranchPicker: View {
 
     private func load() async {
         do { references = try await git.references(at: root) }
-        catch { failure = error.localizedDescription }
+        catch { failure = WorkspaceErrorText.describe(error) }
         isLoading = false
     }
 }

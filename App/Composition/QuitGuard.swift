@@ -5,7 +5,7 @@ import AppKit
 final class QuitGuard: NSObject, NSApplicationDelegate {
     var model: AppModel?
     /// Pergunta o que fazer quando não foi possível gravar.
-    var ask: @MainActor () -> AppModel.QuitChoice = QuitGuard.askInAlert
+    lazy var ask: @MainActor () -> AppModel.QuitChoice = { [weak self] in Self.askInAlert(self?.model) }
     /// Resposta ao AppKit quando a gravação termina.
     var reply: (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
     private var isWaiting = false
@@ -24,15 +24,16 @@ final class QuitGuard: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
-    private static func askInAlert() -> AppModel.QuitChoice {
+    private static func askInAlert(_ model: AppModel?) -> AppModel.QuitChoice {
+        func text(_ text: UIText) -> String { model?.text(text) ?? text.resolved(in: Locale(identifier: "pt_BR")) }
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Não foi possível salvar as sessões"
-        alert.informativeText = "As mudanças mais recentes serão perdidas se você sair agora. Confira o espaço em disco e tente de novo."
-        alert.addButton(withTitle: "Tentar de novo")
-        let quit = alert.addButton(withTitle: "Sair sem salvar")
+        alert.messageText = text(UIText(.quitSaveFailed))
+        alert.informativeText = text(UIText(.quitSaveFailedDetail))
+        alert.addButton(withTitle: text(UIText(.quitRetry)))
+        let quit = alert.addButton(withTitle: text(UIText(.quitWithoutSaving)))
         quit.hasDestructiveAction = true
-        alert.addButton(withTitle: "Cancelar")
+        alert.addButton(withTitle: text(UIText(.commonCancel)))
         switch alert.runModal() {
         case .alertFirstButtonReturn: return .retry
         case .alertSecondButtonReturn: return .quitWithoutSaving

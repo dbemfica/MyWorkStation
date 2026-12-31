@@ -40,7 +40,7 @@ final class SessionDetailsLoader {
     enum Git: Equatable {
         case loading, noFolder, noRepository
         case ready(GitLocation)
-        case failed(String)
+        case failed(AppText)
     }
 
     struct Changes: Equatable {

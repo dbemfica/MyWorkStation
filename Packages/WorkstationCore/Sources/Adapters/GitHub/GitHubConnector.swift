@@ -41,12 +41,12 @@ public final class GitHubConnector: WorkstationConnector, ConnectorConfigurable,
     // MARK: Configuração
 
     public var configurationFields: [ConnectorConfigurationField] {
-        [ConnectorConfigurationField(key: "host", label: "Host do GitHub",
-                                     help: "Opcional. Use para GitHub Enterprise Server; o padrão é github.com.",
-                                     placeholder: "github.com", kind: .text),
-         ConnectorConfigurationField(key: "executablePath", label: "Caminho do executável gh",
-                                     help: "Opcional. Use quando o gh não for encontrado automaticamente.",
-                                     placeholder: "/opt/homebrew/bin/gh", kind: .executablePath)]
+        [ConnectorConfigurationField(key: "host", label: AppText("adapters.gitHubHost", "Host do GitHub"),
+                                     help: AppText("adapters.optionalUseItForGitHubEnterprise", "Opcional. Use para GitHub Enterprise Server; o padrão é github.com."),
+                                     placeholder: .verbatim("github.com"), kind: .text),
+         ConnectorConfigurationField(key: "executablePath", label: AppText("adapters.pathToTheGhExecutable", "Caminho do executável gh"),
+                                     help: AppText("adapters.optionalUseItWhenGhIsnt", "Opcional. Use quando o gh não for encontrado automaticamente."),
+                                     placeholder: .verbatim("/opt/homebrew/bin/gh"), kind: .executablePath)]
     }
 
     public func apply(configuration: [String: String]) async {
@@ -70,10 +70,10 @@ public final class GitHubConnector: WorkstationConnector, ConnectorConfigurable,
         guard let found = await locator.locate("gh", manualPath: manual) else { return .toolMissing(tool: "gh") }
         guard let result = try? await runnerFactory(currentHost).run(found.path, ["--version"], workingDirectory: nil, timeout: 10),
               result.exitCode == 0, let version = SemanticVersion(result.stdout) else {
-            return .error(NormalizedError(code: "version-unreadable", message: "Não foi possível ler a versão do gh em \(found.path)."))
+            return .error(NormalizedError(code: "version-unreadable", message: AppText("adapters.couldntReadTheGhVersionAt", "Não foi possível ler a versão do gh em \(found.path).", found.path)))
         }
         guard version >= Self.minimumVersion else {
-            return .incompatibleVersion(found: version.description, required: "\(Self.minimumVersion) ou mais recente")
+            return .incompatibleVersion(found: version.description, required: AppText("adapters.minimumVersionOrLater", "\(Self.minimumVersion) ou mais recente", "\(Self.minimumVersion)"))
         }
         lock.withLock { resolved = (found.path, version) }
         return .checking
@@ -84,7 +84,7 @@ public final class GitHubConnector: WorkstationConnector, ConnectorConfigurable,
     public func currentState() async -> ConnectionState {
         let host = currentHost
         guard Self.isValidHost(host) else {
-            return .error(NormalizedError(code: "invalid-host", message: "Host inválido: use somente o nome, como github.com."))
+            return .error(NormalizedError(code: "invalid-host", message: AppText("adapters.invalidHostUseOnlyTheName", "Host inválido: use somente o nome, como github.com.")))
         }
         do {
             // Sem --show-token: a sessão é verificada sem exibir credenciais.
@@ -123,7 +123,7 @@ public final class GitHubConnector: WorkstationConnector, ConnectorConfigurable,
     public func connect() async -> ConnectionState {
         let host = currentHost
         guard Self.isValidHost(host) else {
-            return .error(NormalizedError(code: "invalid-host", message: "Host inválido: use somente o nome, como github.com."))
+            return .error(NormalizedError(code: "invalid-host", message: AppText("adapters.invalidHostUseOnlyTheName", "Host inválido: use somente o nome, como github.com.")))
         }
         let state = await currentState()
         guard state == .loginRequired || state == .sessionExpired else { return state }
@@ -252,7 +252,7 @@ public final class GitHubConnector: WorkstationConnector, ConnectorConfigurable,
             updated.state = "open"
             updated.isOpen = true
         case .setState(let other):
-            throw WorkError.notPermitted("Estado \(other) não existe em Issues do GitHub.")
+            throw WorkError.notPermitted(AppText("adapters.theOtherStateDoesntExistIn", "Estado \(other) não existe em Issues do GitHub.", other))
         case .edit(let title, let body):
             var args = ["issue", "edit", n, "-R", item.scope, "--title", title]
             if let body { args += ["--body", body] }
@@ -293,7 +293,7 @@ public final class GitHubConnector: WorkstationConnector, ConnectorConfigurable,
 
     public func dispatch(_ pipeline: Pipeline, ref: String) async throws {
         guard pipeline.canDispatch == true else {
-            throw WorkError.notPermitted("O workflow \(pipeline.name) não aceita disparo manual (workflow_dispatch).")
+            throw WorkError.notPermitted(AppText("adapters.theNameWorkflowDoesntAcceptManual", "O workflow \(pipeline.name) não aceita disparo manual (workflow_dispatch).", pipeline.name))
         }
         try Self.checkScope(pipeline.scope)
         _ = try await gh(["workflow", "run", pipeline.id, "-R", pipeline.scope, "--ref", ref], scope: pipeline.scope)
@@ -325,12 +325,12 @@ public final class GitHubConnector: WorkstationConnector, ConnectorConfigurable,
                                     "number,title,repository,updatedAt,url"])
         var items = try await issues.map { i in
             InboxItem(id: "github:issue:\(i.id)", source: descriptor.id, kind: .assignment, title: i.title,
-                      detail: "Issue atribuída · \(i.id)", url: i.url, date: i.updatedAt)
+                      detail: AppText("adapters.issueAssignedId", "Issue atribuída · \(i.id)", i.id), url: i.url, date: i.updatedAt)
         }
         for p in try await reviews.array ?? [] {
             guard let n = p["number"]?.number.map(Int.init), let repo = p["repository"]?["nameWithOwner"]?.string else { continue }
             items.append(InboxItem(id: "github:review:\(repo)#\(n)", source: descriptor.id, kind: .reviewRequest,
-                                   title: p["title"]?.string ?? "", detail: "Revisão solicitada · \(repo)#\(n)",
+                                   title: p["title"]?.string ?? "", detail: AppText("adapters.reviewRequestedRepoN", "Revisão solicitada · \(repo)#\(n)", repo, "\(n)"),
                                    url: p["url"]?.string.flatMap(URL.init(string:)), date: Self.date(p["updatedAt"])))
         }
         return items
@@ -358,7 +358,7 @@ public final class GitHubConnector: WorkstationConnector, ConnectorConfigurable,
     func ghJSON(_ args: [String], scope: String? = nil) async throws -> JSONValue {
         let out = try await gh(args, scope: scope).stdout
         guard let data = out.data(using: .utf8), let json = try? JSONValue.parse(data) else {
-            throw WorkError.failed(NormalizedError(code: "github-parse", message: "Resposta inesperada do gh."))
+            throw WorkError.failed(NormalizedError(code: "github-parse", message: AppText("adapters.unexpectedResponseFromGh", "Resposta inesperada do gh.")))
         }
         return json
     }
@@ -366,29 +366,29 @@ public final class GitHubConnector: WorkstationConnector, ConnectorConfigurable,
     static func classify(_ stderr: String, scope: String?) -> WorkError {
         let text = stderr.lowercased()
         if text.contains("disabled issues") {
-            return .failed(NormalizedError(code: "github-issues-disabled", message: "As issues estão desativadas neste repositório."))
+            return .failed(NormalizedError(code: "github-issues-disabled", message: AppText("adapters.issuesAreDisabledInThisRepository", "As issues estão desativadas neste repositório.")))
         }
         if text.contains("http 406") {
-            return .failed(NormalizedError(code: "github-diff-too-large", message: "O diff é grande demais para o GitHub enviar.",
-                                           recovery: "Abra o pull request no navegador."))
+            return .failed(NormalizedError(code: "github-diff-too-large", message: AppText("adapters.theDiffIsTooLargeFor", "O diff é grande demais para o GitHub enviar."),
+                                           recovery: AppText("adapters.openThePullRequestInThe", "Abra o pull request no navegador.")))
         }
         if text.contains("resource not accessible") || text.contains("http 403") || text.contains("must have admin")
             || text.contains("permission") {
-            return .notPermitted("Sem permissão para esta ação\(scope.map { " em \($0)" } ?? "").")
+            return .notPermitted(scope.map { AppText("github.noPermissionIn", "Sem permissão para esta ação em \($0).", $0) } ?? AppText("github.noPermission", "Sem permissão para esta ação."))
         }
         if text.contains("gh auth login") || text.contains("authentication") || text.contains("http 401") {
-            return .failed(NormalizedError(code: "github-session", message: "A sessão do GitHub expirou.",
-                                           recovery: "Use Reconectar em Configurações."))
+            return .failed(NormalizedError(code: "github-session", message: AppText("adapters.theGitHubSessionExpired", "A sessão do GitHub expirou."),
+                                           recovery: AppText("adapters.useReconnectInSettings", "Use Reconectar em Configurações.")))
         }
         if text.contains("error connecting to") || text.contains("no such host") || text.contains("could not resolve host")
             || text.contains("network is unreachable") {
-            return .failed(NormalizedError(code: "github-offline", message: "Sem conexão com o GitHub.", recovery: "Verifique a rede e tente de novo."))
+            return .failed(NormalizedError(code: "github-offline", message: AppText("adapters.cantConnectToGitHub", "Sem conexão com o GitHub."), recovery: AppText("adapters.checkYourNetworkAndTryAgain", "Verifique a rede e tente de novo.")))
         }
         if text.contains("could not resolve") || text.contains("http 404") {
-            return .failed(NormalizedError(code: "github-not-found", message: "Não encontrado\(scope.map { ": \($0)" } ?? "")."))
+            return .failed(NormalizedError(code: "github-not-found", message: scope.map { AppText("github.notFoundScope", "Não encontrado: \($0).", $0) } ?? AppText("github.notFound", "Não encontrado.")))
         }
-        let line = stderr.split(separator: "\n").first.map(String.init) ?? "Falha no gh."
-        return .failed(NormalizedError(code: "github-error", message: DiagnosticRedactor.redact(line)))
+        let line = stderr.split(separator: "\n").first.map { AppText.verbatim(DiagnosticRedactor.redact(String($0))) }
+        return .failed(NormalizedError(code: "github-error", message: line ?? AppText("github.ghFailed", "Falha no gh.")))
     }
 
     private func normalize(_ error: Error, scope: String?) -> NormalizedError {
@@ -398,7 +398,7 @@ public final class GitHubConnector: WorkstationConnector, ConnectorConfigurable,
 
     static func checkScope(_ scope: String) throws {
         guard scope.wholeMatch(of: /[A-Za-z0-9_.\-]+\/[A-Za-z0-9_.\-]+/) != nil else {
-            throw WorkError.failed(NormalizedError(code: "invalid-repository", message: "Repositório inválido: \(scope)."))
+            throw WorkError.failed(NormalizedError(code: "invalid-repository", message: AppText("adapters.invalidRepositoryScope", "Repositório inválido: \(scope).", scope)))
         }
     }
 

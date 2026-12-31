@@ -51,7 +51,7 @@ final class GitController {
     private(set) var busy: Set<String> = []
     private(set) var activeOperation: GitOperation?
     private(set) var isLoading = false
-    private(set) var error: String?
+    private(set) var error: AppText?
     private(set) var diff: String?
     private(set) var details: [String: GitPanelDetails] = [:]
     /// Fim de linha do arquivo selecionado.
@@ -67,7 +67,7 @@ final class GitController {
     @ObservationIgnored var isUsedBySession: (String) -> Bool = { _ in false }
 
     /// Aviso curto no canto da tela.
-    @ObservationIgnored var notify: (String, Tone) -> Void = { _, _ in }
+    @ObservationIgnored var onNotice: (AppText, Tone) -> Void = { _, _ in }
 
     init(git: any LocalGitPort) { self.git = git }
 
@@ -111,10 +111,10 @@ final class GitController {
                 guard key == workspace, !Task.isCancelled else { return }
                 rootsByWorkspace[key] = discovered
                 repositoryByWorkspace[key] = discovered.first
-                if discovered.isEmpty { error = "A área de trabalho não contém repositórios Git." }
+                if discovered.isEmpty { error = AppText("git.noRepositories", "A área de trabalho não contém repositórios Git.") }
                 else { await refresh() }
             } catch {
-                if key == workspace, !Task.isCancelled { self.error = error.localizedDescription }
+                if key == workspace, !Task.isCancelled { self.error = WorkspaceErrorText.describe(error) }
             }
         } else { await refresh() }
     }
@@ -134,7 +134,7 @@ final class GitController {
             activeOperation = nil
             await refresh()
         } catch {
-            if id == openID, !Task.isCancelled { self.error = error.localizedDescription }
+            if id == openID, !Task.isCancelled { self.error = WorkspaceErrorText.describe(error) }
         }
     }
 
@@ -195,7 +195,7 @@ final class GitController {
             try await operation()
             if key == workspace { await open(directory) }
         } catch {
-            if key == workspace { self.error = error.localizedDescription }
+            if key == workspace { self.error = WorkspaceErrorText.describe(error) }
         }
     }
 
@@ -240,7 +240,7 @@ final class GitController {
             } catch {
                 guard id == refreshID, !Task.isCancelled else { return }
                 if statuses[root] != nil { statuses[root] = nil }
-                if !quietly { self.error = error.localizedDescription }
+                if !quietly { self.error = WorkspaceErrorText.describe(error) }
             }
         }
         if let repository {
@@ -357,7 +357,7 @@ final class GitController {
         for (path, session) in open where !pending.contains(path) && session.phase != .saving {
             edits[root]?[path] = nil
             if session.isDirty, session.phase == .editing {
-                notify("A edição de \(URL(fileURLWithPath: path).lastPathComponent) foi descartada: o arquivo deixou de ter alterações pendentes.", .warning)
+                onNotice(AppText("git.editDropped", "A edição de \(URL(fileURLWithPath: path).lastPathComponent) foi descartada: o arquivo deixou de ter alterações pendentes.", URL(fileURLWithPath: path).lastPathComponent), .warning)
             }
         }
     }
@@ -365,7 +365,7 @@ final class GitController {
     /// Preparar gravaria no índice a versão do disco, sem o que a pessoa acabou de digitar.
     private func isBlockedByEdit(_ changes: [GitChange], at root: String) -> Bool {
         guard let change = changes.first(where: { editSession($0, at: root)?.isDirty == true }) else { return false }
-        notify("Salve ou descarte a edição de \(change.name) antes de preparar.", .warning)
+        onNotice(AppText("git.saveEditFirst", "Salve ou descarte a edição de \(change.name) antes de preparar.", change.name), .warning)
         return true
     }
 
@@ -454,7 +454,8 @@ final class GitController {
     func finishConflict(_ change: GitChange, original: String?, result: String?, at root: String) async {
         let wasSelected = openTabs.selected?.id == .change(change.id)
         guard await mutate(root, operation: { try await git.resolve(change, original: original, with: result, at: root) }) else { return }
-        notify(result == nil ? "\(change.name) removido." : "\(change.name) mesclado e preparado.", .good)
+        onNotice(result == nil ? AppText("git.removed", "\(change.name) removido.", change.name)
+            : AppText("git.mergedAndStaged", "\(change.name) mesclado e preparado.", change.name), .good)
         guard wasSelected, root == repository, let changes = statuses[root]?.changes else { return }
         if let next = changes.first(where: { $0.group == .conflict }) ?? changes.first(where: { $0.path == change.path && $0.group == .staged }) {
             await select(next, at: root)
@@ -537,11 +538,11 @@ final class GitController {
         guard let current = try? await reviewMerge(plan.source, into: plan.destination, at: root),
               current == review, current.canMerge else { return .stale }
 
-        var failure: String?
+        var failure: AppText?
         do {
             if plan.switchesBranch { try await git.updateReference(.switchBranch(plan.destination), at: plan.folder) }
             try await git.updateReference(.mergeCommit(GitReference(name: plan.source, kind: .branch)), at: plan.folder)
-        } catch { failure = error.localizedDescription }
+        } catch { failure = WorkspaceErrorText.describe(error) }
 
         if let failure {
             let stopped = (try? await git.operation(at: plan.folder)) == .merge
@@ -554,7 +555,7 @@ final class GitController {
             guard key == workspace else { return stopped ? .conflicts : .failed }
             if stopped, let first = statuses[plan.folder]?.changes.first(where: { $0.group == .conflict }) {
                 await select(first, at: plan.folder)
-                notify("O merge parou em conflitos. Resolva-os e use Continuar.", .warning)
+                onNotice(AppText("git.mergeStopped", "O merge parou em conflitos. Resolva-os e use Continuar."), .warning)
                 return .conflicts
             }
             error = failure
@@ -563,7 +564,7 @@ final class GitController {
 
         // A partir daqui o merge está feito: uma falha é só do passo seguinte.
         if key == workspace { await open(plan.folder) }
-        var step = "o envio ao remoto"
+        var step = AppText("git.stepPush", "o envio ao remoto")
         do {
             if pushing {
                 if statuses[plan.folder]?.upstream == nil { try await publishBranch(plan.folder) }
@@ -571,23 +572,29 @@ final class GitController {
             }
             if cleaning {
                 if case .worktreeAndBranch(let path) = current.cleanup {
-                    step = "a remoção da worktree"
+                    step = AppText("git.stepWorktree", "a remoção da worktree")
                     try await git.removeWorktree(path, at: plan.folder)
                     forget(path)
                 }
                 switch current.cleanup {
                 case .worktreeAndBranch, .branch:
-                    step = "a exclusão da branch"
+                    step = AppText("git.stepBranch", "a exclusão da branch")
                     try await git.updateReference(.deleteBranch(plan.source), at: plan.folder)
                 case .blockedByChanges, .blockedBySession, nil: break
                 }
             }
-        } catch { failure = "\(plan.source) foi mesclada na \(plan.destination), mas \(step) falhou. \(error.localizedDescription)" }
+        } catch {
+            let reason = WorkspaceErrorText.describe(error)
+            failure = AppText("git.mergedButFailed", "\(plan.source) foi mesclada na \(plan.destination), mas \(step) falhou. \(reason)",
+                              plan.source, plan.destination, step, reason)
+        }
         guard key == workspace else { return .merged }
         if pushing || cleaning { await refresh() }
         guard key == workspace else { return .merged }
         if let failure { error = failure }
-        else { notify("\(plan.source) mesclada na \(plan.destination)\(pushing ? " e enviada" : "").", .good) }
+        else { onNotice(pushing
+            ? AppText("git.mergedAndPushed", "\(plan.source) mesclada na \(plan.destination) e enviada.", plan.source, plan.destination)
+            : AppText("git.mergedInto", "\(plan.source) mesclada na \(plan.destination).", plan.source, plan.destination), .good) }
         return .merged
     }
 
@@ -628,16 +635,16 @@ final class GitController {
     func synchronize(_ root: String) async {
         if statuses[root]?.upstream == nil { return await publish(root) }
         guard !isBlockedByAgent(root) else { return }
-        if await mutate(root, operation: { try await git.synchronize(at: root) }) { notify("Branch sincronizada.", .good) }
+        if await mutate(root, operation: { try await git.synchronize(at: root) }) { onNotice(AppText("git.branchSynced", "Branch sincronizada."), .good) }
     }
 
     func push(_ root: String) async {
         if statuses[root]?.upstream == nil { return await publish(root) }
-        if await mutate(root, operation: { try await git.updateRemote(.push, at: root) }) { notify("Commits enviados.", .good) }
+        if await mutate(root, operation: { try await git.updateRemote(.push, at: root) }) { onNotice(AppText("git.commitsPushed", "Commits enviados."), .good) }
     }
 
     private func publish(_ root: String) async {
-        if await mutate(root, operation: { try await publishBranch(root) }) { notify("Branch publicada.", .good) }
+        if await mutate(root, operation: { try await publishBranch(root) }) { onNotice(AppText("git.branchPublished", "Branch publicada."), .good) }
     }
 
     /// Publica em `origin` ou no único remoto. Com vários sem `origin`, a pessoa escolhe em Remotos.
@@ -668,7 +675,7 @@ final class GitController {
             action = exists ? .switchBranch(reference.localName) : .track(reference)
         }
         await updateReference(action, at: root)
-        if error == nil { notify("Agora em \(reference.localName).", .neutral) }
+        if error == nil { onNotice(AppText("git.nowOn", "Agora em \(reference.localName).", reference.localName), .neutral) }
     }
 
     /// Texto do erro mostrado na tela já foi lido.
@@ -676,7 +683,7 @@ final class GitController {
 
     private func isBlockedByAgent(_ root: String) -> Bool {
         guard isCheckoutBusy(root) else { return false }
-        error = "Uma sessão de agente está trabalhando nesta pasta. Espere o turno terminar ou use uma sessão em worktree."
+        error = AppText("git.agentWorkingHere", "Uma sessão de agente está trabalhando nesta pasta. Espere o turno terminar ou use uma sessão em worktree.")
         return true
     }
 
@@ -692,14 +699,14 @@ final class GitController {
     func requestCommit(then followUp: GitCommitFollowUp = .none) async {
         guard let root = repository, let status = statuses[root], !busy.contains(root) else { return }
         guard activeOperation == nil || status.changes.contains(where: { $0.group == .conflict }) else {
-            notify("Conclua a operação em andamento com Continuar.", .warning)
+            onNotice(AppText("git.finishWithContinue", "Conclua a operação em andamento com Continuar."), .warning)
             return
         }
         let amending = screen.isAmending(root)
         screen.isMessageMissing = false
         switch status.commitStep(message: draft, amending: amending) {
-        case .conflicts: notify("Resolva os conflitos antes de fazer commit.", .error)
-        case .nothingToCommit: notify("Não há alterações para fazer commit.", .neutral)
+        case .conflicts: onNotice(AppText("git.resolveBeforeCommit", "Resolva os conflitos antes de fazer commit."), .error)
+        case .nothingToCommit: onNotice(AppText("git.nothingToCommit", "Não há alterações para fazer commit."), .neutral)
         case .missingMessage: screen.isMessageMissing = true
         case .prepareAll(let changes):
             screen.confirmation = GitConfirmation(root: root, kind: .prepareAndCommit(changes, then: followUp))
@@ -724,10 +731,10 @@ final class GitController {
         case .removeConflict(let change, let original): await finishConflict(change, original: original, result: nil, at: root)
         case .cherryPick(let commit):
             await updateReference(.cherryPick(commit), at: root)
-            report("Commit \(commit.shortID) aplicado.", at: root)
+            report(AppText("git.commitApplied", "Commit \(commit.shortID) aplicado.", commit.shortID), at: root)
         case .revert(let commit):
             await recover(.revert(commit), at: root)
-            report("Commit \(commit.shortID) revertido.", at: root)
+            report(AppText("git.commitReverted", "Commit \(commit.shortID) revertido.", commit.shortID), at: root)
         case .prepareAndCommit(let changes, let followUp):
             await commit(at: root, amending: false, preparing: changes, then: followUp)
         case .dropStash(let stash): await updateStash(.drop(stash), at: root)
@@ -761,16 +768,22 @@ final class GitController {
             }
         }
         guard done else { return }
-        let id = details[root]?.head.map { " " + $0.shortID } ?? ""
-        notify("Commit\(id) \(amending ? "emendado" : "criado")\(followUp == .none ? "" : " e enviado").", .good)
+        let commit = "Commit" + (details[root]?.head.map { " " + $0.shortID } ?? "")
+        let text = switch (amending, followUp == .none) {
+        case (false, true): AppText("git.commitCreated", "\(commit) criado.", commit)
+        case (false, false): AppText("git.commitCreatedPushed", "\(commit) criado e enviado.", commit)
+        case (true, true): AppText("git.commitAmended", "\(commit) emendado.", commit)
+        case (true, false): AppText("git.commitAmendedPushed", "\(commit) emendado e enviado.", commit)
+        }
+        onNotice(text, .good)
     }
 
     /// Parar em conflito é um passo da operação, não uma falha: a faixa e os arquivos mostram como seguir.
-    private func report(_ success: String, at root: String) {
-        guard error != nil else { return notify(success, .good) }
+    private func report(_ success: AppText, at root: String) {
+        guard error != nil else { return onNotice(success, .good) }
         guard !isCheckoutBusy(root), root == repository, activeOperation != nil, hasConflicts else { return }
         error = nil
-        notify("O Git parou em conflitos. Resolva-os e use Continuar.", .warning)
+        onNotice(AppText("git.stoppedOnConflicts", "O Git parou em conflitos. Resolva-os e use Continuar."), .warning)
     }
 
     private func undoCommit(at root: String) async {
@@ -779,7 +792,7 @@ final class GitController {
             try await git.recover(.undoLocalCommit, at: root)
             if let head, drafts[root, default: ""].isEmpty { drafts[root] = head.message }
         }
-        if done { notify("Commit desfeito. As alterações continuam preparadas.", .good) }
+        if done { onNotice(AppText("git.commitUndone", "Commit desfeito. As alterações continuam preparadas."), .good) }
     }
 
     @discardableResult
@@ -787,9 +800,9 @@ final class GitController {
         guard busy.insert(root).inserted else { return false }
         defer { busy.remove(root) }
         let key = workspace
-        var failure: String?
+        var failure: AppText?
         do { try await operation() }
-        catch { failure = error.localizedDescription }
+        catch { failure = WorkspaceErrorText.describe(error) }
         if key == workspace {
             await refresh()
             if key == workspace, let failure { error = failure }
@@ -837,7 +850,7 @@ final class GitController {
                 let loaded = try await git.commitDiff(revision.commit, file: revision.file, at: root)
                 if id == diffID, !Task.isCancelled { diff = loaded }
             } catch {
-                if id == diffID, !Task.isCancelled { self.error = error.localizedDescription }
+                if id == diffID, !Task.isCancelled { self.error = WorkspaceErrorText.describe(error) }
             }
             return
         }
@@ -855,7 +868,7 @@ final class GitController {
             let ending = try? await git.lineEnding(of: change.path, at: root)
             if id == diffID, !Task.isCancelled, lineEnding != ending { lineEnding = ending }
         } catch {
-            if id == diffID, !Task.isCancelled { self.error = error.localizedDescription }
+            if id == diffID, !Task.isCancelled { self.error = WorkspaceErrorText.describe(error) }
         }
     }
 }
@@ -888,14 +901,14 @@ struct GitWorktreeEntry: Identifiable, Equatable {
 /// `stale`: a situação mudou depois da revisão e nada foi executado.
 enum GitMergeOutcome { case merged, conflicts, stale, failed }
 
-enum GitPanelError: LocalizedError {
+enum GitPanelError: AppTextError {
     case noRemote, chooseRemote, detachedHead
 
-    var errorDescription: String? {
+    var text: AppText {
         switch self {
-        case .noRemote: "O repositório não tem remoto. Adicione um em Remotos para publicar a branch."
-        case .chooseRemote: "Há mais de um remoto. Escolha em Remotos onde publicar a branch."
-        case .detachedHead: "O HEAD está destacado. Crie uma branch antes de publicar."
+        case .noRemote: AppText("git.noRemote", "O repositório não tem remoto. Adicione um em Remotos para publicar a branch.")
+        case .chooseRemote: AppText("git.chooseRemote", "Há mais de um remoto. Escolha em Remotos onde publicar a branch.")
+        case .detachedHead: AppText("git.detachedHeadPublish", "O HEAD está destacado. Crie uma branch antes de publicar.")
         }
     }
 }

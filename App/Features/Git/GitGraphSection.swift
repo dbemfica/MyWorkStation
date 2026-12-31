@@ -6,7 +6,7 @@ struct GitGraphSection: View {
     @Environment(AppModel.self) private var model
     let root: String
     @State private var loaded = Loaded(entries: [])
-    @State private var failure: String?
+    @State private var failure: AppText?
 
     private struct Request: Equatable {
         let root: String
@@ -32,14 +32,14 @@ struct GitGraphSection: View {
         let screen = git.screen
         let isCollapsed = screen.collapsedSections.contains(.graph)
         let all = screen.showsAllBranches
-        GitSectionHeader(title: "Grafo", count: loaded.entries.count, isCollapsed: isCollapsed, toggle: { screen.toggle(.graph) }) {
+        GitSectionHeader(title: UIText(.gitGraph), count: loaded.entries.count, isCollapsed: isCollapsed, toggle: { screen.toggle(.graph) }) {
             GitRowButton(symbol: all ? "arrow.triangle.branch" : "arrow.triangle.pull",
-                         label: all ? "Mostrar só a branch atual" : "Mostrar todas as branches") { screen.showsAllBranches.toggle() }
+                         label: all ? UIText(.gitShowCurrentBranchOnly) : UIText(.gitShowAllBranches)) { screen.showsAllBranches.toggle() }
         }
         .task(id: Request(root: root, revision: git.historyRevision, head: git.details[root]?.head?.id, allBranches: all)) { await load() }
         if !isCollapsed {
-            if let failure { GitEmptyLine(text: failure) }
-            else if loaded.entries.isEmpty { GitEmptyLine(text: "Nenhum commit.") }
+            if let failure { GitEmptyLine(text: UIText(failure)) }
+            else if loaded.entries.isEmpty { GitEmptyLine(text: UIText(.gitNoCommits)) }
             let opened = openedCommit
             ForEach(Array(zip(loaded.entries, loaded.graph.rows)), id: \.0.id) { entry, row in
                 GitGraphRow(root: root, entry: entry, row: row, laneCount: loaded.graph.laneCount, isSelected: opened == entry.id)
@@ -60,7 +60,7 @@ struct GitGraphSection: View {
         } catch {
             guard !Task.isCancelled else { return }
             loaded = Loaded(entries: [])
-            failure = error.localizedDescription
+            failure = WorkspaceErrorText.describe(error)
         }
     }
 }
@@ -106,20 +106,20 @@ private struct GitGraphRow: View {
         .help(help)
         .accessibilityLabel(commit.subject)
         .accessibilityValue(value)
-        .accessibilityHint("Abre o commit numa aba")
+        .accessibilityHint(UIText(.gitOpensCommitTab))
     }
 
-    private var help: String {
-        let origin = "\(entry.author) · \(GitDates.relative(entry.date))"
-        return ([entry.commit.subject, origin] + entry.commit.labels.map(\.name)).joined(separator: "\n")
+    private var help: UIText {
+        let origin = UIText.joined([.verbatim(entry.author), GitDates.relative(entry.date)])
+        return .joined([.verbatim(entry.commit.subject), origin] + entry.commit.labels.map { .verbatim($0.name) }, separator: "\n")
     }
 
-    private var value: String {
-        var parts = [entry.author, GitDates.relative(entry.date)]
-        if entry.commit.isMerge { parts.append("merge") }
-        parts += entry.commit.labels.map(\.name)
-        if isSelected { parts.append("selecionado") }
-        return parts.joined(separator: ", ")
+    private var value: UIText {
+        var parts: [UIText] = [.verbatim(entry.author), GitDates.relative(entry.date)]
+        if entry.commit.isMerge { parts.append(.verbatim("merge")) }
+        parts += entry.commit.labels.map { .verbatim($0.name) }
+        if isSelected { parts.append(UIText(.gitSelected)) }
+        return .joined(parts, separator: ", ")
     }
 }
 

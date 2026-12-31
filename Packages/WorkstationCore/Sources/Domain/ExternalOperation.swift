@@ -7,12 +7,12 @@ public struct ExternalOperation: Hashable, Sendable {
         case awaitingConfirmation
         case pending
         case confirmed
-        case recoverableFailure(String)
+        case recoverableFailure(AppText)
         case unknown
     }
     public enum Outcome: Hashable, Sendable {
         case confirmed
-        case recoverableFailure(String)
+        case recoverableFailure(AppText)
         case unknown
     }
 
@@ -57,6 +57,6 @@ public struct ExternalOperation: Hashable, Sendable {
     /// Após consultar o estado remoto: se encontrado, confirma; senão permite nova tentativa.
     public mutating func reconciled(found: Bool) {
         guard state == .unknown else { return }
-        state = found ? .confirmed : .recoverableFailure("Não confirmado no serviço")
+        state = found ? .confirmed : .recoverableFailure(AppText("domain.notConfirmedByTheService", "Não confirmado no serviço"))
     }
 }

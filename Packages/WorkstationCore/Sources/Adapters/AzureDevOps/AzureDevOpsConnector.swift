@@ -30,15 +30,15 @@ public final class AzureDevOpsConnector: WorkstationConnector, ConnectorConfigur
     // MARK: Configuração
 
     public var configurationFields: [ConnectorConfigurationField] {
-        [ConnectorConfigurationField(key: "organization", label: "Organização",
-                                     help: "URL da organização, como https://dev.azure.com/minha-org.",
-                                     placeholder: "https://dev.azure.com/minha-org", kind: .text),
-         ConnectorConfigurationField(key: "project", label: "Projeto (opcional)",
-                                     help: "Deixe em branco para usar todos os projetos que o PAT alcança.",
-                                     placeholder: "Todos os projetos", kind: .text),
-         ConnectorConfigurationField(key: Self.patKey, label: "Token de acesso pessoal (PAT)",
-                                     help: "Crie o PAT para esta organização, com leitura em Project and Team, Work Items, Code e Build. Para editar, inclua escrita em Work Items e Code e execução em Build. Fica só no Keychain deste Mac.",
-                                     placeholder: "Cole o PAT", kind: .secret)]
+        [ConnectorConfigurationField(key: "organization", label: AppText("adapters.organization", "Organização"),
+                                     help: AppText("adapters.organizationUrlSuchAsHttpsDev", "URL da organização, como https://dev.azure.com/minha-org."),
+                                     placeholder: .verbatim("https://dev.azure.com/minha-org"), kind: .text),
+         ConnectorConfigurationField(key: "project", label: AppText("adapters.projectOptional", "Projeto (opcional)"),
+                                     help: AppText("adapters.leaveBlankToUseEveryProject", "Deixe em branco para usar todos os projetos que o PAT alcança."),
+                                     placeholder: AppText("adapters.allProjects", "Todos os projetos"), kind: .text),
+         ConnectorConfigurationField(key: Self.patKey, label: AppText("adapters.personalAccessTokenPat", "Token de acesso pessoal (PAT)"),
+                                     help: AppText("adapters.createThePatForThisOrganization", "Crie o PAT para esta organização, com leitura em Project and Team, Work Items, Code e Build. Para editar, inclua escrita em Work Items e Code e execução em Build. Fica só no Keychain deste Mac."),
+                                     placeholder: AppText("adapters.pasteThePat", "Cole o PAT"), kind: .secret)]
     }
 
     public func apply(configuration: [String: String]) async {
@@ -67,7 +67,7 @@ public final class AzureDevOpsConnector: WorkstationConnector, ConnectorConfigur
         guard key == Self.patKey else { return }
         let org = target.org
         guard Self.isValidOrganization(org) else {
-            throw WorkError.failed(NormalizedError(code: "azure-configuration", message: "Informe a organização antes do PAT."))
+            throw WorkError.failed(NormalizedError(code: "azure-configuration", message: AppText("adapters.enterTheOrganizationBeforeThePat", "Informe a organização antes do PAT.")))
         }
         let secret = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if secret.isEmpty { try secrets.delete(account: org) } else { try secrets.save(secret, account: org) }
@@ -92,14 +92,14 @@ public final class AzureDevOpsConnector: WorkstationConnector, ConnectorConfigur
     private func configurationError() -> NormalizedError? {
         let (org, project) = target
         if org.isEmpty {
-            return NormalizedError(code: "azure-configuration", message: "Informe a organização.",
-                                   recovery: "Abra os detalhes do Azure DevOps em Configurações.")
+            return NormalizedError(code: "azure-configuration", message: AppText("adapters.enterTheOrganization", "Informe a organização."),
+                                   recovery: AppText("adapters.openTheAzureDevOpsDetailsIn", "Abra os detalhes do Azure DevOps em Configurações."))
         }
         if !Self.isValidOrganization(org) {
-            return NormalizedError(code: "azure-configuration", message: "Organização inválida: use https://dev.azure.com/sua-org.")
+            return NormalizedError(code: "azure-configuration", message: AppText("adapters.invalidOrganizationUseHttpsDevAzure", "Organização inválida: use https://dev.azure.com/sua-org."))
         }
         if !project.isEmpty && !Self.isValidName(project) {
-            return NormalizedError(code: "azure-configuration", message: "Nome de projeto inválido.")
+            return NormalizedError(code: "azure-configuration", message: AppText("adapters.invalidProjectName", "Nome de projeto inválido."))
         }
         return nil
     }
@@ -112,8 +112,8 @@ public final class AzureDevOpsConnector: WorkstationConnector, ConnectorConfigur
             return AzureDevOpsClient(http: http, organization: org, pat: known)
         }
         guard let stored = try secrets.read(account: org), !stored.isEmpty else {
-            throw WorkError.failed(NormalizedError(code: "azure-pat", message: "Informe o token de acesso pessoal (PAT) desta organização.",
-                                                   recovery: "Abra os detalhes do Azure DevOps em Configurações."))
+            throw WorkError.failed(NormalizedError(code: "azure-pat", message: AppText("adapters.enterThisOrganizationsPersonalAccessToken", "Informe o token de acesso pessoal (PAT) desta organização."),
+                                                   recovery: AppText("adapters.openTheAzureDevOpsDetailsIn", "Abra os detalhes do Azure DevOps em Configurações.")))
         }
         lock.withLock { if organization == org { pat = stored } }
         return AzureDevOpsClient(http: http, organization: org, pat: stored)
@@ -123,8 +123,8 @@ public final class AzureDevOpsConnector: WorkstationConnector, ConnectorConfigur
         configurationError().map(ConnectionState.error) ?? .checking
     }
 
-    static let invalidPAT = NormalizedError(code: "azure-pat-invalid", message: "O Azure DevOps não aceitou o PAT: ele pode ter expirado, sido revogado ou ser de outra organização.",
-                                            recovery: "Crie outro PAT e informe-o nos detalhes do Azure DevOps em Configurações.")
+    static let invalidPAT = NormalizedError(code: "azure-pat-invalid", message: AppText("adapters.azureDevOpsDidntAcceptThePat", "O Azure DevOps não aceitou o PAT: ele pode ter expirado, sido revogado ou ser de outra organização."),
+                                            recovery: AppText("adapters.createAnotherPatAndEnterIt", "Crie outro PAT e informe-o nos detalhes do Azure DevOps em Configurações."))
 
     public func currentState() async -> ConnectionState {
         do {
@@ -135,7 +135,7 @@ public final class AzureDevOpsConnector: WorkstationConnector, ConnectorConfigur
                 if project.isEmpty {
                     let first = try await client.json("GET", "_apis/projects", query: [("$top", "1")])
                     if first["value"]?.array?.isEmpty != false {
-                        return .insufficientPermission("O PAT não alcança nenhum projeto desta organização. Confira o escopo \(AzureScope.project.rawValue).")
+                        return .insufficientPermission(AppText("adapters.thePatCantAccessAnyProject", "O PAT não alcança nenhum projeto desta organização. Confira o escopo \(AzureScope.project.rawValue).", AzureScope.project.rawValue))
                     }
                 } else {
                     _ = try await client.json("GET", "_apis/projects/\(AzureDevOpsClient.encode(project))")
@@ -145,7 +145,7 @@ public final class AzureDevOpsConnector: WorkstationConnector, ConnectorConfigur
                 switch Self.workError(e, scope: .project) {
                 case .notPermitted(let m): return .insufficientPermission(m)
                 case .failed(let n): return .error(n)
-                case .conflict: return .error(NormalizedError(code: "azure-error", message: "Falha ao confirmar o projeto."))
+                case .conflict: return .error(NormalizedError(code: "azure-error", message: AppText("adapters.couldntConfirmTheProject", "Falha ao confirmar o projeto.")))
                 }
             }
             return .ready(ConnectionDetails(account: me.account, host: URL(string: org)?.host, organization: org, project: project.isEmpty ? nil : project))
@@ -205,7 +205,7 @@ public final class AzureDevOpsConnector: WorkstationConnector, ConnectorConfigur
         lock.withLock { forget() }
         guard !org.isEmpty else { return .disconnected }
         do { try secrets.delete(account: org) } catch WorkError.failed(let n) { return .error(n) } catch {
-            return .error(NormalizedError(code: "keychain", message: "Não foi possível apagar o PAT do Keychain."))
+            return .error(NormalizedError(code: "keychain", message: AppText("adapters.couldntDeleteThePatFromThe", "Não foi possível apagar o PAT do Keychain.")))
         }
         return .disconnected
     }
@@ -221,9 +221,9 @@ public final class AzureDevOpsConnector: WorkstationConnector, ConnectorConfigur
 
     private func probe<T: Sendable>(_ scope: AzureScope, _ read: @Sendable (AzureDevOpsConnector) async throws -> T) async -> CapabilityStatus {
         do { _ = try await read(self); return .available }
-        catch WorkError.notPermitted { return .absent(reason: "O PAT não tem o escopo \(scope.rawValue).") }
+        catch WorkError.notPermitted { return .absent(reason: AppText("adapters.thePatDoesntHaveTheRawValue", "O PAT não tem o escopo \(scope.rawValue).", scope.rawValue)) }
         catch WorkError.failed(let e) { return .failed(e) }
-        catch { return .failed(NormalizedError(code: "azure-error", message: "Falha ao verificar \(scope.rawValue).")) }
+        catch { return .failed(NormalizedError(code: "azure-error", message: AppText("adapters.couldntVerifyRawValue", "Falha ao verificar \(scope.rawValue).", scope.rawValue))) }
     }
 
     /// Sem projeto configurado, basta um projeto acessível para mostrar Pipelines.
@@ -273,13 +273,13 @@ public final class AzureDevOpsConnector: WorkstationConnector, ConnectorConfigur
         do {
             inbox += try await listAssigned().map { i in
                 InboxItem(id: "azure:item:\(i.id)", source: descriptor.id, kind: .assignment, title: i.title,
-                          detail: "\(i.kind) atribuído · #\(i.number) · \(i.state)", url: i.url, date: i.updatedAt)
+                          detail: AppText("adapters.kindAssignedNumberState", "\(i.kind) atribuído · #\(i.number) · \(i.state)", i.kind, "\(i.number)", i.state), url: i.url, date: i.updatedAt)
             }
         } catch let e as WorkError { if case .notPermitted = e { denied.append(e) } else { throw e } }
         do {
             inbox += try await listReviewRequests().map { pr in
                 InboxItem(id: "azure:review:\(pr.id)", source: descriptor.id, kind: .reviewRequest, title: pr.title,
-                          detail: "Revisão solicitada · \(pr.repository) !\(pr.number)", url: pr.url, date: pr.updatedAt)
+                          detail: AppText("adapters.reviewRequestedRepositoryNumber", "Revisão solicitada · \(pr.repository) !\(pr.number)", pr.repository, "\(pr.number)"), url: pr.url, date: pr.updatedAt)
             }
         } catch let e as WorkError { if case .notPermitted = e { denied.append(e) } else { throw e } }
         if denied.count == 2 { throw denied[0] }
@@ -321,7 +321,7 @@ public final class AzureDevOpsConnector: WorkstationConnector, ConnectorConfigur
     func checkedProject(_ name: String) throws -> String {
         let project = name.isEmpty ? target.project : name
         guard Self.isSafeSegment(project) else {
-            throw WorkError.failed(NormalizedError(code: "azure-project", message: "Escolha o projeto."))
+            throw WorkError.failed(NormalizedError(code: "azure-project", message: AppText("adapters.chooseTheProject", "Escolha o projeto.")))
         }
         return project
     }
@@ -338,27 +338,26 @@ public final class AzureDevOpsConnector: WorkstationConnector, ConnectorConfigur
         return URL(string: "\(org)/\(p)/\(path)")
     }
 
-    static let unexpected = WorkError.failed(NormalizedError(code: "azure-parse", message: "Resposta inesperada do Azure DevOps."))
+    static let unexpected = WorkError.failed(NormalizedError(code: "azure-parse", message: AppText("adapters.unexpectedResponseFromAzureDevOps", "Resposta inesperada do Azure DevOps.")))
 
     static func workError(_ failure: AzureFailure, scope: AzureScope) -> WorkError {
-        let denied = WorkError.notPermitted("Sem permissão para esta ação. Confira se o PAT é válido e tem o escopo \(scope.rawValue).")
+        let denied = WorkError.notPermitted(AppText("adapters.youDontHavePermissionForThis", "Sem permissão para esta ação. Confira se o PAT é válido e tem o escopo \(scope.rawValue).", scope.rawValue))
         switch failure {
         case .signIn: return denied
         case .unreadable: return unexpected
         case .offline:
-            return .failed(NormalizedError(code: "azure-offline", message: "Sem conexão com o Azure DevOps.", recovery: "Verifique a rede e tente de novo."))
+            return .failed(NormalizedError(code: "azure-offline", message: AppText("adapters.cantConnectToAzureDevOps", "Sem conexão com o Azure DevOps."), recovery: AppText("adapters.checkYourNetworkAndTryAgain", "Verifique a rede e tente de novo.")))
         case .http(let status, let message, let retryAfter):
             let text = message.lowercased()
             if status == 412 || text.contains("tf26071") || text.contains("vs403351") { return .conflict }
             switch status {
             case 403: return denied
-            case 404: return .failed(NormalizedError(code: "azure-not-found", message: "Não encontrado no Azure DevOps, ou sem acesso com este PAT."))
+            case 404: return .failed(NormalizedError(code: "azure-not-found", message: AppText("adapters.notFoundInAzureDevOpsOr", "Não encontrado no Azure DevOps, ou sem acesso com este PAT.")))
             case 429, 503:
-                let wait = retryAfter.map { " Tente de novo em \($0) s." } ?? " Tente de novo em instantes."
-                return .failed(NormalizedError(code: "azure-throttled", message: "O Azure DevOps limitou as requisições.\(wait)"))
+                return .failed(NormalizedError(code: "azure-throttled", message: .joined([AppText("azure.throttled", "O Azure DevOps limitou as requisições."), .retryIn(retryAfter)])))
             default:
                 let detail = message.isEmpty ? "HTTP \(status)" : DiagnosticRedactor.redact(message)
-                return .failed(NormalizedError(code: "azure-error", message: "Falha no Azure DevOps: \(detail)"))
+                return .failed(NormalizedError(code: "azure-error", message: AppText("adapters.azureDevOpsErrorDetail", "Falha no Azure DevOps: \(detail)", detail)))
             }
         }
     }
