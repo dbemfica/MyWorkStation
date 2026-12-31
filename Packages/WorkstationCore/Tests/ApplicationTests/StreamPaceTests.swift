@@ -124,8 +124,10 @@ struct StreamPaceTests {
     @Test("evento obrigatório chega sem avançar o relógio, com o texto anterior e um aviso só", arguments: WindowActivity.allCases)
     func mandatoryEvents(activity: WindowActivity) async throws {
         let approval = ApprovalRequest(id: "p", runID: RunID("r1"), summary: "ls", detail: nil)
+        let question = QuestionRequest(id: "q", runID: RunID("r1"), questions: [UserQuestion(id: "a", text: "Qual?")])
         let cases: [(AgentEvent, SessionNotice.Kind?, SessionStatus)] = [
             (.approvalRequested(approval), .awaitingApproval, .awaitingAction),
+            (.questionRequested(question), .awaitingAnswer, .awaitingAction),
             (.completed, .completed, .completed),
             (.failed(NormalizedError(code: "x", message: "falhou")), .failed, .failed),
             (.cancelled, nil, .paused),
@@ -160,6 +162,63 @@ struct StreamPaceTests {
             }
             #expect(turn.onTimeline(timeline) == expected)
         }
+    }
+
+    @Test("copiar a conversa ou citar a resposta no meio do turno leva o que ainda não apareceu", arguments: WindowActivity.allCases)
+    func contentActions(activity: WindowActivity) async throws {
+        let turn = await turn(activity)
+        await turn.chunk(.textDelta("um "))
+        turn.sessions.absorbStreams()
+        await turn.chunk(.textDelta("dois"))
+        let answer = try #require(turn.sessions.session(turn.id)?.messages.last { $0.role == .agent })
+        turn.sessions.quote(turn.id, messageID: answer.id)
+        #expect(turn.sessions.session(turn.id)?.context.first?.scope == "um dois")
+        await turn.chunk(.textDelta(" três"))
+        #expect(turn.sessions.fork(turn.id, from: answer.id))
+        let copy = try #require(turn.sessions.selectedSessionID.flatMap { turn.sessions.session($0) })
+        #expect(copy.id != turn.id && copy.messages.contains { $0.text == "um dois três" })
+    }
+
+    @Test("terminar com tarefa em segundo plano mantém a sessão trabalhando, com o compositor livre e sem aviso", arguments: WindowActivity.allCases)
+    func backgroundWork(activity: WindowActivity) async throws {
+        let turn = await turn(activity)
+        let timeline = try #require(turn.timeline)
+        turn.sessions.observe(turn.runtime)
+        turn.runtime.changeBackgroundTasks(turn.id, [BackgroundTask(id: "t", title: "Baixar", startedAt: Date(timeIntervalSince1970: 0))])
+        await turn.until { turn.sessions.session(turn.id)?.backgroundWork != nil }
+        await turn.chunk(.textDelta("um "))
+        await turn.chunk(.textDelta("dois"))
+        turn.runtime.emit(.completed)
+        await turn.sessions.waitUntilIdle(turn.id)
+        let info = try #require(turn.sessions.info(turn.id))
+        #expect(info.isAwaitingBackground && info.status == .completed && turn.notices.isEmpty)
+        #expect(turn.onTimeline(timeline) == "um dois")
+        turn.sessions.updateDraft(turn.id, "outra")
+        #expect(turn.sessions.canSend(turn.id) && turn.sessions.pendingSubmitAction(turn.id) == nil)
+        // Voltar ao foco não avisa de novo nem envia nada.
+        turn.sessions.setActivity(.focused)
+        #expect(turn.notices.isEmpty && turn.runtime.requests.count == 1)
+    }
+
+    @Test("resposta, uso e conta são os mesmos em todos os estados")
+    func sameResult() async throws {
+        struct Result: Equatable { var texts: [String], tokens: [Int?], accounts: Set<AccountID?>, selection: AgentSelection }
+        var results: [WindowActivity: Result] = [:]
+        for activity in WindowActivity.allCases {
+            let turn = await turn(activity)
+            for i in 0..<20 {
+                await turn.chunk(.textDelta("e\u{301}\(i) "))
+                if i % 5 == 0 { await turn.chunk(.usageUpdated(TokenUsage(inputTokens: i, outputTokens: 1))) }
+            }
+            turn.runtime.emit(.completed)
+            await turn.sessions.waitUntilIdle(turn.id)
+            let session = try #require(turn.sessions.session(turn.id))
+            results[activity] = Result(texts: session.messages.map(\.text), tokens: session.usageRecords.map(\.usage.inputTokens),
+                                       accounts: Set(session.usageRecords.map(\.accountID)), selection: session.selection)
+        }
+        let focused = try #require(results[.focused])
+        #expect(!focused.tokens.isEmpty && focused.accounts.count == 1)
+        for (activity, result) in results { #expect(result == focused, "\(activity)") }
     }
 
     // MARK: Gravação

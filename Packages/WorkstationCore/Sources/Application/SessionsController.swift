@@ -540,13 +540,13 @@ public final class SessionsController {
     /// "Fork a partir daqui": cópia da conversa até esta resposta.
     @discardableResult
     public func fork(_ id: SessionID, from messageID: UUID) -> Bool {
-        guard let s = session(id), let index = s.messages.firstIndex(where: { $0.id == messageID && $0.role == .agent }) else { return false }
+        guard let s = currentSession(id), let index = s.messages.firstIndex(where: { $0.id == messageID && $0.role == .agent }) else { return false }
         return makeFork(id, through: index, providerFork: runtimeCapabilities(s.selection.account).fork)
     }
 
     /// Cita uma resposta (ou um trecho dela) como item de contexto, com comentário opcional.
     public func quote(_ id: SessionID, messageID: UUID, excerpt: String? = nil, comment: String? = nil) {
-        guard let message = session(id)?.messages.first(where: { $0.id == messageID }) else { return }
+        guard let message = currentSession(id)?.messages.first(where: { $0.id == messageID }) else { return }
         let text = excerpt?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? message.text
         addContext(id, .quote(text, comment: comment))
     }

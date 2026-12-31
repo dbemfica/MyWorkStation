@@ -116,6 +116,34 @@ struct OutputPaceTests {
         #expect(command.inputs <= 1)
     }
 
+    @Test("trocar de estado cem vezes no mesmo comando e no mesmo terminal não perde, não repete e deixa uma espera por fluxo no máximo")
+    func manySwitches() async throws {
+        let command = try await command(.focused)
+        let (terminals, port, id) = await terminal(.focused)
+        var text = ""
+        for cycle in 0..<100 {
+            for activity in [WindowActivity.visible, .covered, .hidden, .focused] {
+                let line = "\(cycle)\(activity)\n", received = terminals.received(id)
+                text += line
+                command.port.last?.emit(line)
+                port.last?.emit(line)
+                await until { terminals.received(id) == received + 1 }
+                // O aviso do comando é agrupado: só antes da volta o teste confere que tudo chegou.
+                if activity == .focused {
+                    await until { (command.sessions.currentSession(command.id)?.activities.first?.output ?? "") + "\n" == text }
+                }
+                for _ in 0..<2 {
+                    command.shell.setActivity(activity)
+                    terminals.setActivity(activity)
+                }
+                #expect(pace.pending <= 2)
+                pace.advance(by: .milliseconds(7))
+            }
+            #expect(command.shown + "\n" == text && terminals.text(id) == text)
+        }
+        command.port.last?.finish(0)
+    }
+
     // MARK: Terminal
 
     private func terminal(_ activity: WindowActivity) async -> (TerminalsController, FakeTerminalPort, SessionID) {

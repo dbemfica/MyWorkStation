@@ -160,6 +160,9 @@ Digitar atualiza só o editor. A resposta em andamento atualiza só a própria m
 - **Realce de código** no `body` é só consulta (`SyntaxHighlighter.cached`). O cálculo usa `colored`, fora da thread principal. `HighlightBudgetTests` trava isso.
 - **A busca de sessões** depende das projeções e de `searchRevision`, nunca do rascunho. `SessionSearchBudgetTests` trava isso.
 - **Todo cache tem limite de bytes** e confere se o conteúdo ainda é o mesmo antes do uso. Resultado assíncrono só é aplicado se a sessão, o item e o pedido ainda forem os atuais.
+- **O ritmo segue a janela.** Cada janela está em foco, visível, encoberta ou oculta (`WindowActivity`). Os intervalos ficam só em `RefreshPace`, no `Domain`: não escreva outro numa view nem num controlador. Os dados seguem a janela mais ativa; o texto da resposta, a janela mais ativa que mostra a conversa; relógios e efeitos, a própria janela. Comportamento e limites em [docs/ritmo-da-interface.md](docs/ritmo-da-interface.md). Atualize o documento quando eles mudarem.
+- **Peças do ritmo.** Lote usa `PacedBatch`. Consulta que se repete usa `PeriodicRound`, ligada à tela por `.modifier(UsesRound(round:))`. Relógio na tela usa `PacedTimeline`, e indicador de atividade, `ActivitySpinner`. Animação que surge sozinha confere `windowPresentation.moves`. Nenhum evento é descartado nem atrasado por causa da janela.
+- **Ação que usa o conteúdo de uma resposta em andamento** lê `sessions.currentSession(_:)`, que inclui o que ainda não chegou à tela.
 - **Trabalho periódico só com a tela visível.** Saída em rajada é publicada em lotes. Durante um arraste, o valor fica local e só é salvo ao soltar.
 - **Gravação do estado passa pelo `StateSaver`.** Não codifique JSON do estado na thread principal.
 - **Menu dentro de lista preguiçosa** (`LazyVStack`) usa `.menuStyle(.button).buttonStyle(.plain)`. Com `.borderlessButton`, o layout pode se refazer sem parar e travar o app.
