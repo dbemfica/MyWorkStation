@@ -27,7 +27,10 @@ extension ContextItem {
 
 extension Attachment {
     var nameText: UIText {
-        guard kind == .text, path == nil else { return .verbatim(name) }
+        if kind == .image {
+            return name == "Imagem colada" ? UIText(.sessionPastedImage) : AppNamed.text(name, prefix: "Página ") { .contentPageTitle(text: $0) } ?? .verbatim(name)
+        }
+        guard path == nil else { return .verbatim(name) }
         return AppNamed.text(name, prefix: "Texto colado: ") { .contentPastedText(text: $0) } ?? .verbatim(name)
     }
 }
@@ -111,6 +114,24 @@ enum KnownName {
         case "usuário": UIText(.contentUserScope)
         case "projeto": UIText(.contentProjectScope)
         default: .verbatim(name)
+        }
+    }
+
+    /// Resposta de sim ou não que o app oferece quando o formulário do agente só traz o campo.
+    static func option(_ option: UserQuestion.Option) -> UIText {
+        switch (option.id, option.label) {
+        case ("true", "Sim"): UIText(.questionYes)
+        case ("false", "Não"): UIText(.questionNo)
+        default: .verbatim(option.label)
+        }
+    }
+
+    /// Falhas que o conector escreve no lugar da saída da ação.
+    static func output(_ text: String) -> UIText {
+        switch text {
+        case "Limite de uso da geração de imagens atingido.": UIText(.activityImageLimit)
+        case "Não foi possível gerar a imagem.": UIText(.activityImageFailed)
+        default: .verbatim(text)
         }
     }
 

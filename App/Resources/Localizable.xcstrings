@@ -337,6 +337,23 @@
         }
       }
     },
+    "activity.command" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "command"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "comando"
+          }
+        }
+      }
+    },
     "activity.commandCount" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -618,6 +635,53 @@
         }
       }
     },
+    "activity.fileAndMore" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%2$(first)@ and %1$(count)lld more file"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%2$(first)@ and %1$(count)lld more files"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%2$(first)@ e mais %1$(count)lld arquivos"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%2$(first)@ e mais %1$(count)lld arquivo"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%2$(first)@ e mais %1$(count)lld arquivos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "activity.fileChangeCount" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -712,6 +776,23 @@
         }
       }
     },
+    "activity.files" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "files"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "arquivos"
+          }
+        }
+      }
+    },
     "activity.filesChanged" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -793,6 +874,23 @@
         }
       }
     },
+    "activity.imageFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t generate the image."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível gerar a imagem."
+          }
+        }
+      }
+    },
     "activity.imageGenerationCount" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -836,6 +934,23 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "activity.imageLimit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’ve reached the image generation usage limit."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limite de uso da geração de imagens atingido."
           }
         }
       }
@@ -1321,6 +1436,23 @@
         }
       }
     },
+    "activity.read" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read %1$(file)@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ler %1$(file)@"
+          }
+        }
+      }
+    },
     "activity.reasoningCount" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1751,6 +1883,23 @@
         }
       }
     },
+    "activity.tool" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tool"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ferramenta"
+          }
+        }
+      }
+    },
     "activity.toolCallCount" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1845,6 +1994,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Total do turno"
+          }
+        }
+      }
+    },
+    "activity.webPage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web page"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Página da web"
+          }
+        }
+      }
+    },
+    "activity.webSearch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web search"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Busca na web"
           }
         }
       }
@@ -5398,6 +5581,40 @@
         }
       }
     },
+    "agent.stoppedReply" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$(agent)@ ended the reply (%2$(reason)@)."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O %1$(agent)@ encerrou a resposta (%2$(reason)@)."
+          }
+        }
+      }
+    },
+    "agent.unknownReason" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unknown reason"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "motivo desconhecido"
+          }
+        }
+      }
+    },
     "app.accountNameRemoved" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5685,7 +5902,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Assignments"
+            "value" : "Assigned"
           }
         },
         "pt-BR" : {
@@ -7546,6 +7763,23 @@
         }
       }
     },
+    "app.titleBar" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Title bar"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Barra de título"
+          }
+        }
+      }
+    },
     "app.tokensUsedInThisAppArent" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7712,6 +7946,227 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Escreva o texto que vai para o card."
+          }
+        }
+      }
+    },
+    "approval.applyChanges" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apply file changes"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aplicar alterações de arquivos"
+          }
+        }
+      }
+    },
+    "approval.applyChangesIn" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apply file changes in %1$(folder)@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aplicar alterações de arquivos em %1$(folder)@"
+          }
+        }
+      }
+    },
+    "approval.changeAFile" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit file"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alterar arquivo"
+          }
+        }
+      }
+    },
+    "approval.changeFile" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit %1$(file)@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alterar %1$(file)@"
+          }
+        }
+      }
+    },
+    "approval.openAPage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open web page"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir página da web"
+          }
+        }
+      }
+    },
+    "approval.openPage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open %1$(page)@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir %1$(page)@"
+          }
+        }
+      }
+    },
+    "approval.runACommand" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run `command`"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Executar `comando`"
+          }
+        }
+      }
+    },
+    "approval.runCommand" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run `%1$(command)@`"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Executar `%1$(command)@`"
+          }
+        }
+      }
+    },
+    "approval.runCommandIn" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run `%1$(command)@` in %2$(folder)@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Executar `%1$(command)@` em %2$(folder)@"
+          }
+        }
+      }
+    },
+    "azure.throttled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azure DevOps is limiting requests."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Azure DevOps limitou as requisições."
+          }
+        }
+      }
+    },
+    "codex.otherModel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "another model"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "outro modelo"
+          }
+        }
+      }
+    },
+    "codex.requestedModel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the requested model"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "modelo pedido"
+          }
+        }
+      }
+    },
+    "codex.rerouted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex switched from %1$(from)@ to %2$(to)@ for this turn."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Codex trocou %1$(from)@ por %2$(to)@ neste turno."
           }
         }
       }
@@ -10505,23 +10960,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Modelos"
-          }
-        }
-      }
-    },
-    "composer.n1MessageInTheQueue" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 message in the queue"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 mensagem na fila"
           }
         }
       }
@@ -18644,6 +19082,57 @@
         }
       }
     },
+    "error.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Details: %1$(detail)@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detalhe: %1$(detail)@"
+          }
+        }
+      }
+    },
+    "error.retryIn" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again in %1$(seconds)@ s."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tente de novo em %1$(seconds)@ s."
+          }
+        }
+      }
+    },
+    "error.retrySoon" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again in a moment."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tente de novo em instantes."
+          }
+        }
+      }
+    },
     "git.abort" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -22560,23 +23049,6 @@
         }
       }
     },
-    "git.mergeTotals" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$(commits)@ · %2$(files)@ · +%3$(added)@ −%4$(removed)@"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$(commits)@ · %2$(files)@ · +%3$(added)@ −%4$(removed)@"
-          }
-        }
-      }
-    },
     "git.mergedAndPushed" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -24099,23 +24571,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "antes %1$(path)@"
-          }
-        }
-      }
-    },
-    "git.repositoryChanges" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$(name)@ (%2$(number)@)"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$(name)@ (%2$(number)@)"
           }
         }
       }
@@ -26935,6 +27390,23 @@
         }
       }
     },
+    "github.ghFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "gh failed."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Falha no gh."
+          }
+        }
+      }
+    },
     "github.hidePanel" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27513,6 +27985,40 @@
         }
       }
     },
+    "github.noPermission" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You don’t have permission for this action."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem permissão para esta ação."
+          }
+        }
+      }
+    },
+    "github.noPermissionIn" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You don’t have permission for this action in %1$(place)@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem permissão para esta ação em %1$(place)@."
+          }
+        }
+      }
+    },
     "github.noPullRequests" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27628,6 +28134,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nenhuma diferença textual."
+          }
+        }
+      }
+    },
+    "github.notFound" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not found."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não encontrado."
+          }
+        }
+      }
+    },
+    "github.notFoundScope" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not found: %1$(place)@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não encontrado: %1$(place)@."
           }
         }
       }
@@ -28687,6 +29227,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Não lida"
+          }
+        }
+      }
+    },
+    "keychain.deleteFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t delete the credential from the Keychain (code %1$(code)@)."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível apagar a credencial no Keychain (código %1$(code)@)."
+          }
+        }
+      }
+    },
+    "keychain.readFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t read the credential from the Keychain (code %1$(code)@)."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível ler a credencial no Keychain (código %1$(code)@)."
+          }
+        }
+      }
+    },
+    "keychain.saveFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t save the credential to the Keychain (code %1$(code)@)."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível salvar a credencial no Keychain (código %1$(code)@)."
           }
         }
       }
@@ -30000,60 +30591,53 @@
         }
       }
     },
-    "probe.count" : {
+    "persistence.backupKept" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%(count)lld item in %(name)@"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%(count)lld items in %(name)@"
-                }
-              }
-            }
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A copy was saved as %1$(file)@."
           }
         },
         "pt-BR" : {
-          "variations" : {
-            "plural" : {
-              "zero" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%(count)lld itens em %(name)@"
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%(count)lld item em %(name)@"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%(count)lld itens em %(name)@"
-                }
-              }
-            }
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma cópia foi guardada em %1$(file)@."
           }
         }
       }
     },
-    "probe.missing" : {
+    "question.no" : {
       "extractionState" : "manual",
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No"
+          }
+        },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Só em português"
+            "value" : "Não"
+          }
+        }
+      }
+    },
+    "question.yes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yes"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sim"
           }
         }
       }
@@ -30122,6 +30706,185 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sair sem salvar"
+          }
+        }
+      }
+    },
+    "quota.completions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completions"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completações"
+          }
+        }
+      }
+    },
+    "quota.days" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$(count)lld day"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$(count)lld days"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$(count)lld dias"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$(count)lld dia"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$(count)lld dias"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "quota.hours" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$(count)lld hour"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$(count)lld hours"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$(count)lld horas"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$(count)lld hora"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$(count)lld horas"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "quota.models" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Models"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelos"
+          }
+        }
+      }
+    },
+    "quota.sevenDaysOpus" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 days (Opus)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 dias (Opus)"
+          }
+        }
+      }
+    },
+    "quota.sevenDaysSonnet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 days (Sonnet)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 dias (Sonnet)"
+          }
+        }
+      }
+    },
+    "quota.usedOfTotal" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$(used)@ of %2$(total)@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$(used)@ de %2$(total)@"
           }
         }
       }
@@ -31513,6 +32276,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Escreva no compositor para continuar ou peça a especificação."
+          }
+        }
+      }
+    },
+    "rpc.closed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The process closed the connection."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O processo encerrou a conexão."
+          }
+        }
+      }
+    },
+    "rpc.timeout" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timed out waiting for a response."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tempo esgotado aguardando a resposta."
           }
         }
       }
@@ -33379,24 +34176,6 @@
         }
       }
     },
-    "session.new" : {
-      "comment" : "Botão e título para criar uma sessão",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New session"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nova sessão"
-          }
-        }
-      }
-    },
     "session.newProject" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -34226,23 +35005,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Revisar e criar"
-          }
-        }
-      }
-    },
-    "session.rowLabel" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$(title)@, %2$(agent)@, %3$(project)@, %4$(status)@, %5$(reference)@"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$(title)@, %2$(agent)@, %3$(project)@, %4$(status)@, %5$(reference)@"
           }
         }
       }
@@ -38442,23 +39204,6 @@
         }
       }
     },
-    "teams.chat" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chat"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chat"
-          }
-        }
-      }
-    },
     "teams.chats" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -38761,6 +39506,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Equipe"
+          }
+        }
+      }
+    },
+    "teams.throttled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Microsoft Graph is limiting requests."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Microsoft Graph limitou as requisições."
           }
         }
       }

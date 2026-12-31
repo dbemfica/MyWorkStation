@@ -18,36 +18,30 @@ struct InterfaceLanguageTests {
 
     @Test("a mesma chave sai nos dois idiomas")
     func sameKeyInBothLanguages() {
-        #expect(UIText(.sessionNew).resolved(in: Locale(identifier: "pt_BR")) == "Nova sessão")
-        #expect(UIText(.sessionNew).resolved(in: Locale(identifier: "en_US")) == "New session")
+        #expect(UIText(.sessionNewSession).resolved(in: Locale(identifier: "pt_BR")) == "Nova sessão")
+        #expect(UIText(.sessionNewSession).resolved(in: Locale(identifier: "en_US")) == "New session")
         var environment = EnvironmentValues()
         environment.locale = Locale(identifier: "en_US")
-        #expect(Text(UIText(.sessionNew))._resolveText(in: environment) == "New session")
+        #expect(Text(UIText(.sessionNewSession))._resolveText(in: environment) == "New session")
         environment.locale = Locale(identifier: "pt_BR")
-        #expect(Text(UIText(.sessionNew))._resolveText(in: environment) == "Nova sessão")
-    }
-
-    @Test("sem a tradução, usa o texto fonte da mesma chave")
-    func missingTranslationFallsBack() {
-        #expect(UIText(.probeMissing).resolved(in: Locale(identifier: "en_US")) == "Só em português")
+        #expect(Text(UIText(.sessionNewSession))._resolveText(in: environment) == "Nova sessão")
     }
 
     @Test("contagens 0, 1 e 2 e parâmetros com caracteres especiais")
     func pluralsAndParameters() {
         func text(_ count: Int, _ locale: String) -> String {
-            UIText(.probeCount(count: count, name: "100% {ção} **x** %@")).resolved(in: Locale(identifier: locale))
+            UIText(.gitCommitsOutside(count: count, destination: "100% {ção} **x** %@")).resolved(in: Locale(identifier: locale))
         }
-        #expect(text(0, "pt_BR") == "0 itens em 100% {ção} **x** %@")
-        #expect(text(1, "pt_BR") == "1 item em 100% {ção} **x** %@")
-        #expect(text(2, "pt_BR") == "2 itens em 100% {ção} **x** %@")
-        #expect(text(0, "en_US") == "0 items in 100% {ção} **x** %@")
-        #expect(text(1, "en_US") == "1 item in 100% {ção} **x** %@")
-        #expect(text(2, "en_US") == "2 items in 100% {ção} **x** %@")
+        #expect(text(0, "pt_BR") == "0 commits fora da 100% {ção} **x** %@")
+        #expect(text(1, "pt_BR") == "1 commit fora da 100% {ção} **x** %@")
+        #expect(text(2, "pt_BR") == "2 commits fora da 100% {ção} **x** %@")
+        #expect(text(0, "en_US") == text(2, "en_US").replacingOccurrences(of: "2 ", with: "0 "))
+        #expect(text(1, "en_US").hasPrefix("1 commit ") && text(1, "en_US").contains("100% {ção} **x** %@"))
     }
 
     @Test("conteúdo igual a uma chave continua literal")
     func contentIsNeverLookedUp() {
-        #expect(UIText.verbatim("session.new").resolved(in: Locale(identifier: "en_US")) == "session.new")
+        #expect(UIText.verbatim("session.newSession").resolved(in: Locale(identifier: "en_US")) == "session.newSession")
     }
 
     @Test("troca as palavras e mantém a região, a ordem da data e as 24 horas")

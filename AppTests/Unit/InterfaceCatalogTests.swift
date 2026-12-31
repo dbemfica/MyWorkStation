@@ -8,7 +8,7 @@ struct InterfaceCatalogTests {
     @Test("igual à consulta do sistema, com e sem parâmetros", arguments: ["pt_BR", "en_US", "en_BR", "pt_PT"])
     func matchesTheSystem(identifier: String) {
         let locale = Locale(identifier: identifier)
-        var resources: [LocalizedStringResource] = [.sessionNew, .commonConnect, .contentQuoteTitle(text: "100% %@ {x} **b**"),
+        var resources: [LocalizedStringResource] = [.sessionNewSession, .commonConnect, .contentQuoteTitle(text: "100% %@ {x} **b**"),
                                                     .contentPlaceUser(name: ""), .sessionReferenceMore(reference: "A %1$@", count: "2")]
         resources += [0, 1, 2, 21, 1234, 1_000_000].map { .activityActionCount(count: $0) }
         let slow = InterfaceCatalog.slowLookups.withLock { $0 }

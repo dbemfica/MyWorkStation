@@ -46,7 +46,7 @@ struct WorkspaceSettingsSection: View {
                 ForEach(orphans) { orphan in
                     HStack(spacing: Size.space3) {
                         VStack(alignment: .leading, spacing: Size.space1) {
-                            Text(orphan.worktree.branch ?? "(sem branch)").type(Typo.body)
+                            Text(orphan.worktree.branch.map(UIText.verbatim) ?? UIText(.settingsNoBranch)).type(Typo.body)
                             Text(orphan.worktree.path).type(Typo.caption).foregroundStyle(Palette.textSecondary).lineLimit(1).truncationMode(.middle)
                                 .help(orphan.worktree.path)
                         }

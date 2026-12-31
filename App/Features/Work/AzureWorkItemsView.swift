@@ -30,7 +30,7 @@ struct AzureWorkItemsView: View {
                                               now: .now, timeZone: .current)
         let count = sections.reduce(0) { $0 + $1.items.count }
         VStack(alignment: .leading, spacing: 0) {
-            AzureHeader(source: "Azure Boards", symbol: "rectangle.split.3x1", title: UIText(.commonWorkItems), subtitle: UIText(.workAssignedToMeHint)) {}
+            AzureHeader(source: .verbatim("Azure Boards"), symbol: "rectangle.split.3x1", title: UIText(.commonWorkItems), subtitle: UIText(.workAssignedToMeHint)) {}
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .bottom, spacing: Size.space3) { filters(compact: false) }
                 VStack(alignment: .leading, spacing: Size.space3) { filters(compact: true) }

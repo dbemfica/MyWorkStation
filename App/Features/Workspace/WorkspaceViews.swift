@@ -671,7 +671,7 @@ struct NewWorktreeSheet: View {
                     .accessibilityIdentifier("worktree-folder")
                 Button(UIText(.sessionChoose218)) { choose() }.buttonStyle(WSButtonStyle(variant: .secondary))
             }
-            LabeledField(label: UIText(.sessionBranch), placeholder: "sessao/minha-tarefa", text: $branch)
+            LabeledField(label: UIText(.sessionBranch), placeholder: .verbatim("sessao/minha-tarefa"), text: $branch)
                 .accessibilityIdentifier("worktree-branch")
             if !branch.isEmpty, !AuxiliaryText.isValidBranch(branch) {
                 Text(UIText(.sessionInvalidBranchName)).type(Typo.metadata).foregroundStyle(Palette.warning)

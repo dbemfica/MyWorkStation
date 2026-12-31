@@ -421,7 +421,8 @@ struct ActivityRow: View {
                         detail(title: item.kind == .command ? UIText(.activityFolder) : UIText(.activityInput), text: input)
                     }
                     if !item.output.isEmpty {
-                        outputDetail(title: item.kind == .fileChange ? UIText(.activityChanges) : UIText(.activityOutput), text: item.output)
+                        outputDetail(title: item.kind == .fileChange ? UIText(.activityChanges) : UIText(.activityOutput),
+                                     text: item.kind == .imageGeneration ? model.text(KnownName.output(item.output)) : item.output)
                         if item.outputTruncated {
                             Text(UIText(.activityOutputTruncated)).type(Typo.caption).foregroundStyle(Palette.textSecondary)
                         }

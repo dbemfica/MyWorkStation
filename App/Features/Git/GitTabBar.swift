@@ -59,7 +59,7 @@ private struct GitTab: View {
             .clickableCursor()
             .buttonStyle(.plain)
             .accessibilityLabel(UIText(.gitTabNamed(title: item.title)))
-            .accessibilityValue(model.git.hasEdit(item, at: root) ? UIText(.gitUnsavedEdit) : "")
+            .accessibilityValue(model.git.hasEdit(item, at: root) ? UIText(.gitUnsavedEdit) : .verbatim(""))
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             Button(UIText(.gitCloseTabNamed(title: item.title)), systemImage: "xmark") { Task { await model.git.close(item, at: root) } }
                 .clickableCursor()

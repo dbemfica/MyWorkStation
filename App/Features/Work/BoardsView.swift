@@ -231,7 +231,7 @@ struct WorkItemForm: View {
         guard let port = model.composition.port(connector, (any WorkItemsPort).self) else { return }
         let draft = WorkItemDraft(scope: scope, title: title, body: bodyText, kind: kind.trimmingCharacters(in: .whitespaces))
         model.operations.request(OperationRequest(kind: "create-work-item", title: AppText("work.createItem", "Criar \(draft.kind)", draft.kind), target: scope,
-                                                  account: model.account(connector), detail: "“\(title)”") {
+                                                  account: model.account(connector), detail: .verbatim("“\(title)”")) {
             do { _ = try await port.createWorkItem(draft); return .confirmed }
             catch CommandError.timedOut { return .unknown }
             catch { return .recoverableFailure(WorkErrorText.describe(error)) }

@@ -89,7 +89,7 @@ struct GitDiffView: View {
                     .frame(width: 34, alignment: .trailing)
             }
             Text(addition ? "+" : removal ? "−" : " ")
-                .accessibilityLabel(addition ? UIText(.gitAddition) : removal ? UIText(.gitRemoval) : "")
+                .accessibilityLabel(addition ? UIText(.gitAddition) : removal ? UIText(.gitRemoval) : .verbatim(""))
             Text(line.text.characters.isEmpty ? AttributedString(" ") : line.text)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

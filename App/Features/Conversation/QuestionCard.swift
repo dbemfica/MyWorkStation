@@ -61,7 +61,7 @@ struct QuestionCard: View {
                             : (isSelected ? "largecircle.fill.circle" : "circle"))
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(option.label).type(Typo.bodyEmphasis)
+                    Text(KnownName.option(option)).type(Typo.bodyEmphasis)
                     if let detail = option.detail, !detail.isEmpty {
                         Text(detail).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
                     }
@@ -72,7 +72,7 @@ struct QuestionCard: View {
             .padding(.vertical, Size.space2)
         }
         .buttonStyle(WSButtonStyle(variant: .secondary, isSelected: isSelected))
-        .accessibilityLabel(option.label)
+        .accessibilityLabel(KnownName.option(option))
         .accessibilityHint(option.detail ?? "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

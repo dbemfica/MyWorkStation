@@ -15,8 +15,10 @@ final class HeadlessApp {
 
     /// Monta o app, executa o teste e confere, ao final, que nada apareceu na tela.
     static func run(size: CGSize = CGSize(width: 1280, height: 820), git: (any LocalGitPort)? = nil, simulatedAzure: Bool = false,
-                    agents: [any WorkstationConnector] = [], _ body: (HeadlessApp) async throws -> Void) async throws {
+                    agents: [any WorkstationConnector] = [],
+                    language: InterfaceLanguage = .system, _ body: (HeadlessApp) async throws -> Void) async throws {
         let app = HeadlessApp(size: size, git: git, simulatedAzure: simulatedAzure, agents: agents)
+        app.model.setInterfaceLanguage(language)
         await app.model.start()
         do {
             try await body(app)

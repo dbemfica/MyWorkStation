@@ -78,7 +78,7 @@ struct PullRequestForm: View {
                                      targetBranch: target, isDraft: isDraft)
         let accepted = model.operations.request(OperationRequest(
             kind: "create-pr", title: AppText("work.createPullRequest", "Criar pull request"), target: "\(repository) · \(source) → \(target)",
-            account: model.account(connector), detail: "“\(title)”",
+            account: model.account(connector), detail: .verbatim("“\(title)”"),
             reconcile: { (try? await port.listPullRequests(repository: draft.repository))?.contains { $0.sourceBranch == draft.sourceBranch } ?? false }) {
                 do { _ = try await port.createPullRequest(draft); return .confirmed }
                 catch CommandError.timedOut { return .unknown }
@@ -124,7 +124,7 @@ struct IssueForm: View {
         guard let port = model.composition.port(connector, (any WorkItemsPort).self) else { return }
         let draft = WorkItemDraft(scope: repository, title: title, body: bodyText)
         model.operations.request(OperationRequest(kind: "create-issue", title: AppText("work.createIssue", "Criar issue"), target: repository,
-                                                  account: model.account(connector), detail: "“\(title)”") {
+                                                  account: model.account(connector), detail: .verbatim("“\(title)”")) {
             do { _ = try await port.createWorkItem(draft); return .confirmed }
             catch CommandError.timedOut { return .unknown }
             catch { return .recoverableFailure(WorkErrorText.describe(error)) }

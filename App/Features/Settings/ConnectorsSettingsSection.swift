@@ -147,7 +147,7 @@ struct ConnectorRow: View {
     private var expanded: some View {
         VStack(alignment: .leading, spacing: Size.space4) {
             VStack(alignment: .leading, spacing: Size.space2) {
-                if !descriptor.summary.isEmpty {
+                if !descriptor.summary.source.isEmpty {
                     Text(descriptor.summary).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

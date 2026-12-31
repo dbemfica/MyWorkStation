@@ -192,7 +192,7 @@ struct GitDiffTable: View {
             Text(kind == .added ? "+" : kind == .removed ? "−" : " ")
                 .foregroundStyle(kind == .added ? Palette.success : Palette.error)
                 .frame(width: 20, height: Self.rowHeight)
-                .accessibilityLabel(kind == .added ? UIText(.gitAddition) : kind == .removed ? UIText(.gitRemoval) : "")
+                .accessibilityLabel(kind == .added ? UIText(.gitAddition) : kind == .removed ? UIText(.gitRemoval) : .verbatim(""))
             code(line)
         }
         .background(isPicked ? Palette.accent.opacity(0.22) : background(kind))

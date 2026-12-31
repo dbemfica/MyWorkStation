@@ -270,7 +270,7 @@ struct WorkAreaView: View {
                             Button(item.isOpen ? UIText(.workClose) : UIText(.workReopen)) { changeIssue(item, item.isOpen ? .close : .reopen) }
                                 .buttonStyle(WSButtonStyle(variant: .quiet))
                                 .disabled(isOffline)
-                                .accessibilityLabel("\(item.isOpen ? "Fechar" : "Reabrir") issue #\(item.number)")
+                                .accessibilityLabel(item.isOpen ? UIText(.workCloseIssueNumber(number: "\(item.number)")) : UIText(.workReopenIssueNumber(number: "\(item.number)")))
                         }
                     } action: { if let url = item.url { openURL(url) } }
                 }
