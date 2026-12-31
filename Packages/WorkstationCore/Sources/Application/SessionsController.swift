@@ -1714,15 +1714,31 @@ public final class SessionsController {
         for id in Set(pendingStreams.keys).union(unshownStreams.keys) { publishStream(id) }
     }
 
+    /// Pede aos comandos do usuário a saída que ainda não está na sessão; `nil` pede a de todas.
+    @ObservationIgnored var absorbCommands: ((SessionID?) -> Void)?
+
     /// Leva à sessão tudo o que chegou, sem avisar as telas nem mexer nos prazos delas. Para gravar.
     public func absorbStreams() {
+        absorbCommands?(nil)
         for id in Array(pendingStreams.keys) { absorbStream(id) }
     }
 
     /// Sessão com tudo o que já chegou, para ações que usam o conteúdo. A tela continua no ritmo dela.
     public func currentSession(_ id: SessionID) -> AgentSession? {
+        absorbCommands?(id)
         absorbStream(id)
         return session(id)
+    }
+
+    /// Troca a saída de um comando do usuário. Sem `shows`, as telas só ficam sabendo na próxima publicação.
+    func setCommandOutput(_ text: String, cut: Bool, of activity: String, in id: SessionID, shows: Bool) {
+        guard let i = _sessions.firstIndex(where: { $0.id == id }) else { return }
+        _sessions[i].setOutput(text, cut: cut, of: activity)
+        _sessions[i].updatedAt = Date()
+        guard shows else { return }
+        withMutation(keyPath: \.sessions) {}
+        sync(at: i, .stream(message: nil, activities: [activity]))
+        if onStreamInput == nil { changed() }
     }
 
     private var currentStreamInterval: Duration? { activity == .focused ? streamInterval : RefreshPace(activity).stream }
