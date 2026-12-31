@@ -12,15 +12,20 @@ final class WindowPresentation {
     private(set) var animates = true
     /// Lido sem observar.
     @ObservationIgnored private(set) var activity = WindowActivity.focused
-    /// Quantas vezes a janela voltou ao foco. Lido sem observar.
-    @ObservationIgnored private(set) var resumes = 0
+    @ObservationIgnored private var settledAt = ContinuousClock.now
 
-    fileprivate func apply(_ new: WindowActivity) {
-        guard new != activity else { return }
+    /// Pode surgir ou deslizar agora. Falso também no instante da volta ao foco: o que chegou antes aparece direto.
+    /// Lido sem observar, para a troca de foco não refazer as listas.
+    var moves: Bool { activity == .focused && ContinuousClock.now >= settledAt }
+
+    /// Devolve `true` quando a janela voltou ao foco.
+    fileprivate func apply(_ new: WindowActivity) -> Bool {
+        guard new != activity else { return false }
         activity = new
         pace = RefreshPace(new)
         if animates != pace.animates { animates = pace.animates }
-        if new == .focused { resumes += 1 }
+        if new == .focused { settledAt = .now + .milliseconds(100) }
+        return new == .focused
     }
 }
 
@@ -53,6 +58,7 @@ final class WindowActivityMonitor {
     private struct Thread {
         let session: SessionID
         weak var presentation: WindowPresentation?
+        let onResume: () -> Void
     }
 
     private static let windowNames = [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification,
@@ -106,9 +112,10 @@ final class WindowActivityMonitor {
         schedule()
     }
 
-    /// A conversa está montada numa tela da janela. `token` identifica a tela.
-    func show(_ session: SessionID, in presentation: WindowPresentation, token: UUID) {
-        threads[token] = Thread(session: session, presentation: presentation)
+    /// A conversa está montada numa tela da janela. `token` identifica a tela, e `onResume` roda quando a janela volta ao
+    /// foco, com os dados já na conversa e antes de ela ser desenhada.
+    func show(_ session: SessionID, in presentation: WindowPresentation, token: UUID, onResume: @escaping () -> Void = {}) {
+        threads[token] = Thread(session: session, presentation: presentation, onResume: onResume)
         apply()
     }
 
@@ -179,6 +186,7 @@ final class WindowActivityMonitor {
     /// Lê o estado atual de cada janela e distribui o que mudou.
     func evaluate() {
         isEvaluationPending = false
+        var resumed: Set<ObjectIdentifier> = []
         for (key, entry) in entries {
             guard let window = entry.window, let presentation = entry.presentation else {
                 stopObserving(entry)
@@ -186,16 +194,17 @@ final class WindowActivityMonitor {
                 continue
             }
             if let fixed {
-                presentation.apply(fixed)
+                if presentation.apply(fixed) { resumed.insert(key) }
                 continue
             }
             let facts = facts(window)
             if entry.isClosed {
                 if !facts.isOpen { entry.isGone = true } else if entry.isGone { reopen(entry) }
             }
-            presentation.apply(entry.isClosed ? .hidden : WindowActivity(facts))
+            if presentation.apply(entry.isClosed ? .hidden : WindowActivity(facts)) { resumed.insert(key) }
         }
         apply()
+        for thread in threads.values where thread.presentation.map({ resumed.contains(ObjectIdentifier($0)) }) == true { thread.onResume() }
     }
 
     private func apply() {
@@ -257,6 +266,7 @@ struct ThreadPresence: ViewModifier {
     @Environment(\.windowPresentation) private var presentation
     @State private var token = UUID()
     let session: SessionID
+    let onResume: () -> Void
 
     func body(content: Content) -> some View {
         content
@@ -266,7 +276,7 @@ struct ThreadPresence: ViewModifier {
     }
 
     private func show(_ session: SessionID) {
-        if let presentation { model.windows.show(session, in: presentation, token: token) }
+        if let presentation { model.windows.show(session, in: presentation, token: token, onResume: onResume) }
     }
 }
 

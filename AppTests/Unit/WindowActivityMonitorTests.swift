@@ -56,13 +56,12 @@ struct WindowActivityMonitorTests {
         for old in WindowActivity.allCases {
             for new in WindowActivity.allCases where new != old {
                 await desk.set(window, facts(old), NSWindow.didChangeOcclusionStateNotification)
-                let count = desk.changes.count, resumes = presentation.resumes
+                let count = desk.changes.count
                 await desk.set(window, facts(new), NSWindow.didChangeOcclusionStateNotification)
                 await desk.set(window, facts(new), NSWindow.didChangeOcclusionStateNotification)
                 #expect(desk.changes.count == count + 1 && desk.changes.last?.overall == new)
                 #expect(presentation.activity == new && presentation.pace == RefreshPace(new))
                 #expect(presentation.animates == (new == .focused))
-                #expect(presentation.resumes == resumes + (new == .focused ? 1 : 0))
             }
         }
     }

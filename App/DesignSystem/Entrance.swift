@@ -55,6 +55,9 @@ final class EntranceMemory {
         shown.formUnion(keys())
     }
 
+    /// O que chegou enquanto a janela não animava conta como já mostrado.
+    func absorb(_ keys: some Sequence<String>) { shown.formUnion(keys) }
+
     func shouldEnter(_ key: String, reduceMotion: Bool) -> Bool { !reduceMotion && !shown.contains(key) }
 
     func markShown(_ key: String) { shown.insert(key) }
@@ -115,18 +118,21 @@ private struct Entrance: ViewModifier {
     let lift: CGFloat
     @Environment(\.entranceMemory) private var memory
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.windowPresentation) private var window
     @State private var appeared = false
+
+    private var isStill: Bool { reduceMotion || window?.moves == false }
 
     private var isPending: Bool {
         guard !appeared else { return false }
-        guard let key else { return !reduceMotion }
-        return memory?.shouldEnter(key, reduceMotion: reduceMotion) ?? false
+        guard let key else { return !isStill }
+        return memory?.shouldEnter(key, reduceMotion: isStill) ?? false
     }
 
     func body(content: Content) -> some View {
         let isPending = isPending
         content
-            .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Motion.entrance).delay(EntranceTiming.delay(order: order))) {
+            .animation(isStill ? nil : .easeOut(duration: Tokens.Motion.entrance).delay(EntranceTiming.delay(order: order))) {
                 // Acima de zero: transparente por completo, o SwiftUI tira o item do clique e do VoiceOver.
                 $0.opacity(isPending ? 0.001 : 1).offset(y: isPending ? lift : 0)
             }

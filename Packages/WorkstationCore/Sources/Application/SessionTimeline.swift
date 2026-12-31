@@ -95,6 +95,10 @@ public final class SessionTimeline {
     @ObservationIgnored public private(set) var openingMessages: [UUID: String?] = [:]
     /// `entranceKeys` do que já existia quando a conversa foi montada, pelo mesmo motivo.
     @ObservationIgnored public private(set) var openingKeys: Set<String> = []
+    /// O mesmo que `openingKeys`, para o que existe agora.
+    public var entranceKeys: Set<String> { Set(blocks.values.flatMap(\.block.entranceKeys)) }
+    /// O mesmo que `openingMessages`, para o que a tela mostra agora.
+    public var shownMessages: [UUID: String?] { messages.mapValues { $0.shown.isStreamingAnswer ? $0.shown.text : nil } }
     @ObservationIgnored private let pacing: RevealPacing
     /// Janela mais ativa entre as que mostram a conversa.
     @ObservationIgnored private var activity: WindowActivity

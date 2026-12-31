@@ -228,6 +228,7 @@ private struct ScrollMetrics: Equatable {
 struct ThreadView: View {
     let projection: SessionProjection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.windowPresentation) private var window
     /// Presa ao fim, a rolagem acompanha as correções de altura da pilha preguiçosa até o leitor rolar.
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var nearBottom = true
@@ -309,14 +310,19 @@ struct ThreadView: View {
                     if isNews { hasUnseen = true }
                     return
                 }
-                if ScrollFollow.glides(isRunning: projection.info.status.isActive, nearBottom: nearBottom, reduceMotion: reduceMotion) {
+                if ScrollFollow.glides(isRunning: projection.info.status.isActive, nearBottom: nearBottom,
+                                       reduceMotion: reduceMotion || window?.moves == false) {
                     glide.arm()
                 }
                 position.scrollTo(edge: .bottom)
             }
         }
         .onAppear { position.scrollTo(edge: .bottom) }
-        .modifier(ThreadPresence(session: projection.id))
+        .modifier(ThreadPresence(session: projection.id) { [entrances, fades, projection] in
+            guard let timeline = projection.timeline else { return }
+            entrances.absorb(timeline.entranceKeys.union(ThreadEntrance.openCards(projection)))
+            fades.absorb(timeline.shownMessages)
+        })
         .overlay(alignment: .bottom) {
             ZStack {
                 if hasUnseen {
@@ -330,7 +336,7 @@ struct ThreadView: View {
                     .transition(.opacity)
                 }
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Motion.transition), value: hasUnseen)
+            .animation(reduceMotion || window?.moves == false ? nil : .easeOut(duration: Tokens.Motion.transition), value: hasUnseen)
         }
     }
 

@@ -72,8 +72,8 @@ struct ConversationTurnView: View {
             // Com pouca largura, só o texto do modelo é cortado.
             Text(statusLabel).type(Typo.metadata).foregroundStyle(turn.status.tone.foreground).fixedSize()
             if turn.status == .working {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    if let time = turn.duration(at: context.date) {
+                PacedTimeline(\.elapsed) { now in
+                    if let time = turn.duration(at: now) {
                         durationLabel("\(DurationFormat.text(time)) decorridos")
                     }
                 }

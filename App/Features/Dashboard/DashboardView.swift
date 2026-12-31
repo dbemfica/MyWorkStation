@@ -128,8 +128,8 @@ private struct DashboardAge: View {
 
     var body: some View {
         if let date = model.dashboard.lastRead {
-            TimelineView(.periodic(from: date, by: 60)) { context in
-                Text(DashboardLabels.updated(date, now: max(context.date, Date()))).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+            PacedTimeline(\.dashboardAge, from: date) { now in
+                Text(DashboardLabels.updated(date, now: now)).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
             }
         }
     }
