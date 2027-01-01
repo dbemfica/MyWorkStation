@@ -72,6 +72,7 @@ extension AgentSession {
             return SessionBadge(kind: goal?.status == .active ? .goal : .working, since: runStartedAt)
         }
         if isAwaitingBackground { return SessionBadge(kind: .working, since: backgroundWork?.since) }
+        if isRunningSequence, pendingQuestions.isEmpty { return SessionBadge(kind: .working, since: runStartedAt) }
         // O turno acabou e a pergunta dele ainda espera resposta.
         if !pendingQuestions.isEmpty { return SessionBadge(kind: .input) }
         let hitLimit = goal?.status == .limited || (status == .failed && lastError?.code.contains("limit") == true)
@@ -96,7 +97,7 @@ extension AgentSession {
     /// Na sessão concluída, a duração só cede lugar ao que pede atenção: a conexão do agente não a esconde.
     public func cardStatus(now: Date, connection: SessionBadgeConnection?, signals: SessionBadgeSignals,
                            lastTurnDuration: TimeInterval?) -> SessionCardStatus? {
-        if status == .completed, let lastTurnDuration {
+        if status == .completed, !isRunningSequence, let lastTurnDuration {
             switch badge(now: now, connection: nil, signals: signals)?.kind {
             case nil: return .duration(lastTurnDuration, isNew: false)
             case .done: return .duration(lastTurnDuration, isNew: true)

@@ -14,6 +14,7 @@ struct SettingsView: View {
                 case .projects: ProjectsSettingsSection(padding: padding)
                 case .appearance: AppearanceSettingsSection(padding: padding)
                 case .chat: ChatSettingsSection(padding: padding)
+                case .commands: CommandsSettingsSection(padding: padding)
                 case .workspace: WorkspaceSettingsSection(padding: padding)
                 case .tools: ToolsSettingsSection(padding: padding)
                 case .dictation: DictationSettingsSection(padding: padding)

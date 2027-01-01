@@ -43,6 +43,8 @@ public struct Preferences: Hashable, Sendable, Codable {
     public var agentAccounts = AgentAccountBook()
     /// Configurações → Aplicativo: idioma dos textos do app. Não afeta conversas, agentes nem ditado.
     public var interfaceLanguage = InterfaceLanguage.system
+    /// Configurações → Comandos.
+    public var customCommands: [CustomCommand] = []
 
     public init() {}
 
@@ -72,6 +74,7 @@ public struct Preferences: Hashable, Sendable, Codable {
         gitHubRepository = try c.decodeIfPresent(String.self, forKey: .gitHubRepository)
         selectedProjects = try c.decodeIfPresent([String: String].self, forKey: .selectedProjects) ?? [:]
         agentAccounts = try c.decodeIfPresent(AgentAccountBook.self, forKey: .agentAccounts) ?? AgentAccountBook()
+        customCommands = try c.decodeIfPresent([CustomCommand].self, forKey: .customCommands) ?? []
         // Um valor desconhecido não pode derrubar as outras preferências.
         interfaceLanguage = (try? c.decodeIfPresent(InterfaceLanguage.self, forKey: .interfaceLanguage)) ?? .system
     }
@@ -127,6 +130,12 @@ public struct PersistedState: Hashable, Sendable, Codable {
                     return m
                 }
                 s.messages.append(Message(notice: AppText("core.theRunWasInterruptedWhenThe", "A execução foi interrompida quando o app fechou. Revise e envie novamente se necessário.")))
+            }
+            if let sequence = s.commandSequence, sequence.state == .running {
+                s.status = .paused
+                s.runStartedAt = nil
+                s.commandSequence?.state = .interrupted
+                if sequence.isSingle { s.commandSequence = nil } else { s.messages.append(Message(notice: SessionsController.interruption(sequence, nil))) }
             }
             s.settleInterruptedDeliveries()
             s.refinement?.interrupt()

@@ -483,6 +483,8 @@ struct LabeledField: View {
     let label: UIText
     var help: UIText?
     let placeholder: UIText
+    /// Só do campo: no conjunto, o rótulo também o receberia.
+    var identifier = ""
     @Binding var text: String
     var onCommit: () -> Void = {}
 
@@ -500,6 +502,7 @@ struct LabeledField: View {
                 .focusRing()
                 .onSubmit(onCommit)
                 .accessibilityLabel(label)
+                .accessibilityIdentifier(identifier)
             if let help { Text(help).type(Typo.caption).foregroundStyle(Palette.textSecondary) }
         }
     }

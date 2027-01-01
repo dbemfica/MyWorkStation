@@ -57,7 +57,7 @@ public enum SessionReferences {
         if let issue = session.linkedIssue {
             found.add(SessionReference(source: issue.connector, kind: .issue, number: issue.number, repository: issue.repository, title: issue.title))
         }
-        for message in session.messages where message.role == .user {
+        for message in session.messages where message.isTyped {
             message.contextSnapshot.compactMap(reference(from:)).forEach { found.add($0) }
             references(in: message.text).forEach { found.add($0) }
         }

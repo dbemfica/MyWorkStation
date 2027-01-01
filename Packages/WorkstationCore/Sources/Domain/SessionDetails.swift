@@ -14,7 +14,7 @@ public struct SessionDetails: Hashable, Sendable {
     public let agentReferences: [SessionReference]
 
     public init(_ session: AgentSession) {
-        userMessages = session.messages.count { $0.role == .user }
+        userMessages = session.messages.count(where: \.isTyped)
         agentMessages = session.messages.count { $0.role == .agent }
         commands = session.activities.count { $0.kind == .command }
         updatedAt = session.updatedAt

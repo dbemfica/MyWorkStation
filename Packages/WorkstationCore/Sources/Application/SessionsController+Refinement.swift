@@ -37,7 +37,7 @@ extension SessionsController {
     }
 
     private func refinementBlock(_ p: SessionProjection, cards: [RefinementCardReference]) -> RefinementOffer.Block? {
-        if p.isRunning || p.info.status.isActive { return .running }
+        if p.isRunning || p.info.status.isActive || p.info.isRunningSequence { return .running }
         if p.info.status == .paused { return .paused }
         guard isRuntimeAvailable(p.info.selection.account) else { return .agentDisconnected }
         guard runtimeCapabilities(p.info.selection.account).planMode else { return .noPlanning }
@@ -154,7 +154,7 @@ extension SessionsController {
     /// Pede a especificação que ainda não veio ou a correção da que veio incompleta.
     @discardableResult
     public func requestSpecification(_ id: SessionID) -> Bool {
-        guard !isRunning(id), let s = session(id), !s.status.isActive, s.status != .paused, let refinement = s.refinement else { return false }
+        guard !isRunning(id), let s = session(id), !s.status.isActive, !s.isRunningSequence, s.status != .paused, let refinement = s.refinement else { return false }
         switch refinement.phase {
         case .awaitingReply:
             return startTurn(id, text: "Entregue a especificação completa.", context: [])

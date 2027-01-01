@@ -234,6 +234,10 @@ struct ComposerView: View {
             } else if session.awaitsPlanDecision {
                 Text(session.isPlanning ? UIText(.composerWriteWhatToChangeInThePlan)
                         : UIText(.composerChooseImplementInTheCardA))
+            } else if session.isRunningSequence, let mark = session.commandSequence?.mark, mark.total > 1 {
+                Text(UIText { [label = mark.label] text in .commandsRunningHint(step: text(label), name: mark.name) })
+                    .lineLimit(1)
+                    .accessibilityIdentifier("sequence-status")
             } else if session.status.isActive {
                 Text(submitAction == .steer ? UIText(.composerEnterSteersTheCurrentTurnEnter) :
                         (model.sessions.runtimeCapabilities(session.selection.account).steer ? UIText(.composerEnterAddsToTheQueueEnter) : UIText(.composerEnterAddsToTheQueueThe)))
@@ -390,6 +394,9 @@ struct QueueStrip: View {
                     HStack(spacing: Size.space2) {
                         Image(systemName: "clock").font(.system(size: 11)).foregroundStyle(Palette.textSecondary).accessibilityHidden(true)
                         Text(queued.text).type(Typo.body).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.tail)
+                        if let steps = queued.sequence?.steps.count, steps > 1 {
+                            Text(UIText(.commandsQueuedSteps(count: steps))).type(Typo.caption).foregroundStyle(Palette.textSecondary).lineLimit(1).layoutPriority(1)
+                        }
                         if let agent = model.queuedAgentLabel(queued, in: session) {
                             Text(UIText { text in .composerForAgent(agent: text(agent)) }).type(Typo.caption).foregroundStyle(Palette.textSecondary).lineLimit(1).layoutPriority(1)
                                 .help(UIText(.composerThisMessageGoesToTheAgent))

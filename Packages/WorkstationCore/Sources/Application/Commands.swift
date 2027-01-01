@@ -102,6 +102,11 @@ public enum PlanCommand: Hashable, Sendable {
 public enum AppCommand: String, CaseIterable, Hashable, Sendable {
     case model, clear, compact, context, fork, goal, restart, plan
 
+    /// Nomes que um comando personalizado não pode usar.
+    public static let names = allCases.map(\.rawValue)
+    /// Os que podem ser etapa de um comando personalizado. Os outros abrem interface, mudam de conversa ou controlam a sessão.
+    public static let sequenceSteps: [AppCommand] = [.clear, .compact, .context, .restart]
+
     public var detail: AppText {
         switch self {
         case .model: AppText("core.chooseAgentAndModel", "Escolher agente e modelo")
@@ -175,7 +180,7 @@ public enum SlashCommand: Hashable, Sendable {
 
 /// Item do menu `/`.
 public struct CommandSuggestion: Hashable, Sendable, Identifiable {
-    public enum Source: Hashable, Sendable { case app, provider }
+    public enum Source: Hashable, Sendable { case app, custom, provider }
     public var id: String { name }
     public var name: String
     public var detail: AppText
@@ -206,15 +211,17 @@ public enum SkillInsertion {
 }
 
 public enum CommandCatalog {
-    /// Comandos do app (os aceitos pelo agente) seguidos dos do provedor, filtrados pela busca.
-    public static func commands(query: String, providerCommands: [String],
+    /// Comandos do app (os aceitos pelo agente), personalizados e do provedor, filtrados pela busca. Um nome repetido fica com o primeiro.
+    public static func commands(query: String, custom: [CustomCommand] = [], providerCommands: [String],
                                 supports: (AppCommand) -> Bool = { _ in true }) -> [CommandSuggestion] {
         let app = AppCommand.allCases.filter(supports).map { CommandSuggestion(name: $0.rawValue, detail: $0.detail, source: .app) }
-        let reserved = Set(AppCommand.allCases.map(\.rawValue))
+        let personal = custom.filter { !CustomCommandRules.isReserved($0.name, AppCommand.names) }
+            .map { CommandSuggestion(name: $0.name, detail: .verbatim($0.summary), source: .custom) }
+        let reserved = Set(AppCommand.names + personal.map { CustomCommandRules.key($0.name) })
         var seen = Set<String>()
-        let provider = providerCommands.filter { !reserved.contains($0) && seen.insert($0).inserted }
+        let provider = providerCommands.filter { !reserved.contains(CustomCommandRules.key($0)) && seen.insert($0).inserted }
             .map { CommandSuggestion(name: $0, detail: AppText("core.agentCommand", "Comando do agente"), source: .provider) }
-        return rank(app + provider, query: query, name: \.name)
+        return rank(app + personal + provider, query: query, name: \.name)
     }
 
     /// Skills em disco e os anunciados só pelo agente, sem os ocultos.

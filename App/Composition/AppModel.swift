@@ -520,6 +520,7 @@ final class AppModel {
     private func syncSessionPreferences() {
         sessions.defaultPermissionMode = preferences.defaultPermissionMode
         sessions.sendWhileRunning = preferences.sendWhileRunning
+        sessions.customCommands = preferences.customCommands
         sessions.hidesActivity = preferences.hideToolCalls
         sessions.promptSuggestionsEnabled = preferences.promptSuggestions
         workspace.generateSessionTitles = preferences.generateSessionTitles

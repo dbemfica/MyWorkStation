@@ -132,6 +132,14 @@ O My Workstation é um app nativo para macOS 26, escrito em Swift 6 com SwiftUI 
 - O conector emite `resumeRefused` só com uma resposta explícita do agente. Tempo esgotado, queda e erro de transporte não contam.
 - Mudou a troca ou um conector de agente? `AgentMatrixTests` precisa continuar cobrindo as 20 direções.
 
+## Comandos personalizados
+
+- Comportamento e limites em [docs/comandos-personalizados.md](docs/comandos-personalizados.md). Atualize o documento quando eles mudarem.
+- Nome, ciclo, limite e expansão ficam em `CustomCommandRules`, no `Domain`. Não os repita em views nem em adaptadores.
+- A sequência é uma cópia resolvida no envio (`CommandSequence`): editar o cadastro não muda o que já começou ou está na fila.
+- Só um fim bem-sucedido libera a próxima etapa. Nenhuma etapa é reenviada sozinha nem troca de agente ou de conta.
+- Prompts e argumentos ficam fora de logs, erros e resumos de sessão.
+
 ## Dashboard
 
 - `DashboardController` guarda uma cópia por conector e decide quando consultar o serviço. A tela lê só `summary` e nunca chama a porta.

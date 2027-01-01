@@ -383,7 +383,7 @@ public final class SessionWorkspaceController {
     @concurrent private nonisolated static func split(_ patch: String) async -> [PatchFile] { PatchFile.split(patch) }
 
     public func canRevertFiles(_ id: SessionID, toBefore messageID: UUID) -> Bool {
-        guard checkpoints != nil, !sessions.isRunning(id), let s = sessions.session(id), !s.status.isActive else { return false }
+        guard checkpoints != nil, !sessions.isRunning(id), let s = sessions.session(id), !s.status.isActive, !s.isRunningSequence else { return false }
         return s.fileCheckpoint(for: messageID) != nil
     }
 
@@ -438,7 +438,7 @@ public final class SessionWorkspaceController {
     public func isCheckoutBusy(_ directory: String, except: SessionID? = nil) -> Bool {
         let target = URL(fileURLWithPath: directory).standardizedFileURL.path
         return sessions.sessions.contains { s in
-            s.id != except && (s.status.isActive || sessions.isRunning(s.id))
+            s.id != except && (s.status.isActive || s.isRunningSequence || sessions.isRunning(s.id))
                 && s.workingDirectory.map { URL(fileURLWithPath: $0).standardizedFileURL.path } == target
         }
     }
@@ -569,7 +569,7 @@ public final class SessionWorkspaceController {
 
     private func turnCompleted(_ id: SessionID) {
         guard generateSessionTitles, !titled.contains(id), let s = sessions.session(id),
-              s.messages.filter({ $0.role == .user }).count == 1, let first = s.messages.first(where: { $0.role == .user }),
+              s.messages.count(where: \.isTyped) == 1, let first = s.messages.first(where: \.isTyped),
               s.titleOrigin != .explicit, s.title == AgentSession.suggestedTitle(for: first.text), canGenerate(for: id) else { return }
         titled.insert(id)
         let original = s.title

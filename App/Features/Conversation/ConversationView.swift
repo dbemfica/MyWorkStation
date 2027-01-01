@@ -536,6 +536,8 @@ struct MessageView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(UIText(.conversationNewProviderSessionSpoken))
             .accessibilityIdentifier("new-session-divider")
+        } else if let mark = message.step {
+            CommandStepRow(message: message, mark: mark)
         } else if isAwaitingFirstBlock {
             EmptyView()
         } else if message.role == .system {
