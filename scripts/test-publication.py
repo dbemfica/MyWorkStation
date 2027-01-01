@@ -76,6 +76,11 @@ class PublicationTests(unittest.TestCase):
         cases = [("chave privada", key, 1),
                  ("senha em URL", "postgres://pessoa:" + password + "@banco.exemplo.test/app", 1),
                  ("senha codificada em URL", "postgres://pessoa:" + "s1%40" * 3 + "@banco.exemplo.test/app", 1),
+                 ("URL sem usuário", "redis://:" + password + "@banco.exemplo.test/0", 1),
+                 ("senha com arroba", "postgres://pessoa:" + "s1Nt@" + password + "@banco.exemplo.test/app", 1),
+                 ("senha com dois-pontos", "postgres://pessoa:" + "s1Nt:" + password + "@banco.exemplo.test/app", 1),
+                 ("chave com dígito no nome", key.replace(name, "X25519 " + name), 1),
+                 ("URL só com usuário", "https://pessoa@exemplo.test/app", 0),
                  ("senha já oculta", "postgres://pessoa:[oculto]@banco.exemplo.test/app", 0),
                  ("URL sem senha", "https://exemplo.test:8443/pasta@2x", 0)]
         self.run_tool("git", "init", "-q")

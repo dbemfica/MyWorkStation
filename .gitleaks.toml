@@ -10,7 +10,7 @@ keywords = ["azdo"]
 [[rules]]
 id = "url-password"
 description = "Senha escrita numa URL"
-regex = '''[A-Za-z][A-Za-z0-9+.-]{1,30}://[^\s/:@"'<>(){}\\$\[\]]{1,64}:([^\s/:@"'<>(){}\\$\[\]]{8,128})@[A-Za-z0-9]'''
+regex = '''[A-Za-z][A-Za-z0-9+.-]{1,30}://[^\s/:@"'<>(){}\\$\[\]]{0,64}:([^\s/"'<>(){}\\$\[\]]{8,128})@[A-Za-z0-9]'''
 keywords = ["://"]
 
 # Exceção limitada ao valor sequencial do teste de ocultação já existente.
