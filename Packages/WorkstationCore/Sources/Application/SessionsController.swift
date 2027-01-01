@@ -131,9 +131,11 @@ public final class SessionsController {
     @ObservationIgnored var sequenceBaselines: [SessionID: SequenceBaseline] = [:]
     /// Etapas à espera do fim de um turno que o agente começou sozinho.
     @ObservationIgnored var waitingSteps: Set<SessionID> = []
-    /// Turnos que terminaram com uma pergunta em texto.
-    @ObservationIgnored var openTextQuestions: Set<SessionID> = []
-    /// Turnos que informaram ter terminado bem.
+    /// Sequências que ainda não mandaram nada: se pararem agora, a conversa volta ao que era.
+    @ObservationIgnored var sequenceStarts: [SessionID: SequenceStart] = [:]
+    /// Turnos que terminaram com uma pergunta em texto ou uma bloqueante sem resposta.
+    @ObservationIgnored var openQuestions: Set<SessionID> = []
+    /// Turnos aceitos que informaram ter terminado bem.
     @ObservationIgnored private var succeededRuns: Set<SessionID> = []
     /// Relógio usado para adiar e arquivar (simulado nos testes).
     @ObservationIgnored public var now: @MainActor () -> Date = { Date() }
@@ -162,6 +164,8 @@ public final class SessionsController {
                     session.forgetProviderSessions()
                     session.pendingHandoff = true
                 }
+                // Cada pasta pode ter comandos próprios: valem só os que o agente anunciar na nova.
+                if session.workingDirectory != project.workingDirectory { session.runtimeInfo?.commands = nil }
                 session.workingDirectory = project.workingDirectory
             } else {
                 session.projectID = nil
@@ -317,6 +321,7 @@ public final class SessionsController {
         sessions[index].forgetProviderSessions()
         sessions[index].workingDirectory = directory
         sessions[index].runtimeInfo?.workingDirectory = nil
+        sessions[index].runtimeInfo?.commands = nil
         sessions[index].promptSuggestion = nil
         guard sessions[index].messages.contains(where: { $0.role != .system }) else { return }
         sessions[index].pendingHandoff = true
@@ -441,6 +446,7 @@ public final class SessionsController {
         }
         mutate(id) {
             $0.project = project
+            if $0.workingDirectory != workingDirectory { $0.runtimeInfo?.commands = nil }
             $0.workingDirectory = workingDirectory
         }
     }
@@ -873,9 +879,11 @@ public final class SessionsController {
         return true
     }
 
-    /// A orientação vai a quem está trabalhando: uma mensagem escrita para outro agente espera a vez dela.
+    /// A orientação vai a quem está trabalhando: uma mensagem escrita para outro agente espera a vez dela, e toda
+    /// mensagem espera o fim de uma sequência de comandos.
     public func canSendFirstQueuedNow(_ id: SessionID) -> Bool {
-        guard canSteer(id), let first = info(id)?.queuedMessages.first, first.sequence == nil else { return false }
+        guard canSteer(id), let info = info(id), !info.isRunningSequence,
+              let first = info.queuedMessages.first, first.sequence == nil else { return false }
         return first.selection == nil || first.selection?.account == runSelections[id]?.account
     }
 
@@ -1326,7 +1334,7 @@ public final class SessionsController {
         }
         // Um envio da pessoa libera a fila que esperava depois de uma sequência interrompida.
         if s.commandSequence?.state == .interrupted { s.commandSequence = nil }
-        openTextQuestions.remove(id)
+        openQuestions.remove(id)
         succeededRuns.remove(id)
         let startedAt = Date()
         userMessage.turnTiming = TurnTiming(startedAt: startedAt)
@@ -1536,7 +1544,8 @@ public final class SessionsController {
     private func receive(_ signal: AgentSessionSignal, from runtime: any AgentRuntimePort, account: AgentAccountRef) {
         switch signal {
         case .turnStarted(let id, let events):
-            guard let s = session(id), s.selection.account == account else { return }
+            guard let s = session(id) else { return }
+            guard s.selection.account == account else { return sequenceLostTrack(s, of: account) }
             if runTasks[id] == nil {
                 startAgentTurn(id, runtime: runtime, events: events, selection: s.selection)
             } else if endingRuns.contains(id) || s.activeRunID != nil {
@@ -1546,7 +1555,8 @@ public final class SessionsController {
                 joinAgentTurn(id, events: events, selection: s.selection)
             }
         case .backgroundTasksChanged(let id, let tasks):
-            guard let s = session(id), s.selection.account == account else { return }
+            guard let s = session(id) else { return }
+            guard s.selection.account == account else { return tasks.isEmpty ? () : sequenceLostTrack(s, of: account) }
             backgroundChanged(s, tasks)
         case .goalChanged(let id, let goal):
             guard let s = session(id), s.selection.account == account, s.goal != goal else { return }
@@ -2060,7 +2070,7 @@ public final class SessionsController {
             }
             agentMessageID = nil
         case .question(let text):
-            openTextQuestions.insert(id)
+            openQuestions.insert(id)
             closeAgentMessage(.completed)
             agentMessageID = nil
             s.messages.append(Message(role: .agent, text: text, selection: selection, runID: s.activeRunID))
@@ -2145,7 +2155,7 @@ public final class SessionsController {
                 s.messages.append(Message(notice: text, runID: s.activeRunID))
             }
         case .completed:
-            succeededRuns.insert(id)
+            if accepted { succeededRuns.insert(id) }
             // Terminar o turno confirma que a mensagem chegou, mesmo num agente que não informa a entrega.
             noteDelivery(&s, .received, userMessageID: userMessageID)
             finishTiming(.completed)
@@ -2156,6 +2166,7 @@ public final class SessionsController {
             }
             s.closeRunningActivities(runID: s.activeRunID, state: .completed)
             setUserState(.completed)
+            if s.pendingQuestions.contains(where: \.isBlocking) { openQuestions.insert(id) }
             s.pendingQuestions.removeAll(where: \.isBlocking)
             if s.status != .awaitingAction || s.pendingApprovals.isEmpty { s.status = .completed }
             if s.refinement?.phase == .refining {

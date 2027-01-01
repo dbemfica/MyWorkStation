@@ -12,6 +12,8 @@ struct CustomCommandSheet: View {
     @State private var touchedName: Bool
     @State private var touchedPrompt: Bool
     @State private var formHeight: CGFloat = 480
+    /// Lidas uma vez, ao abrir: os anúncios vêm das conversas, que mudam a cada tecla e a cada trecho da resposta.
+    @State private var options = CommandStepOptions(custom: [], app: [], agents: [])
 
     init(command: CustomCommand?, commands: [CustomCommand]) {
         isNew = command == nil
@@ -21,7 +23,7 @@ struct CustomCommandSheet: View {
     }
 
     var body: some View {
-        let options = model.commandStepOptions(editing: draft.id)
+        let _ = BodyCounter.hit("CustomCommandSheet")
         VStack(alignment: .leading, spacing: Size.space4) {
             Text(isNew ? UIText(.commandsNew) : UIText(.commandsEdit)).type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
             ScrollView {
@@ -47,6 +49,7 @@ struct CustomCommandSheet: View {
             }
         }
         .padding(Size.space6).frame(width: 560).background(Palette.overlay)
+        .onAppear { options = model.commandStepOptions(editing: draft.id) }
         .onChange(of: draft.name) { touchedName = true }
         .onChange(of: draft.prompt) { touchedPrompt = true }
     }
@@ -86,7 +89,7 @@ struct CustomCommandSheet: View {
     }
 
     private func save() {
-        if model.saveCommand(draft.command) { dismiss() }
+        if model.save(&draft) { dismiss() }
     }
 }
 

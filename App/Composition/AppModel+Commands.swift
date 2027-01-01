@@ -37,6 +37,13 @@ extension AppModel {
         return true
     }
 
+    /// Salva o formulário. Se o cadastro mudou desde a abertura e agora há um erro, o rascunho passa a mostrá-lo.
+    func save(_ draft: inout CustomCommandDraft) -> Bool {
+        if saveCommand(draft.command) { return true }
+        draft.commands = preferences.customCommands
+        return false
+    }
+
     /// Um comando usado como etapa só sai depois que as referências saírem.
     @discardableResult
     func removeCommand(_ id: CustomCommandID) -> Bool {

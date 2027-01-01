@@ -34,6 +34,33 @@ struct CommandsE2ETests {
         }
     }
 
+    @Test("uma conversa que muda não refaz o formulário aberto")
+    func sessionsDoNotRefreshTheSheet() async throws {
+        try await HeadlessApp.run { app in
+            defer { BodyCounter.counts = nil }
+            try await app.connect("Agente simulado")
+            let id = try #require(app.model.sessions.selectedSessionID)
+            try await app.press("Configurações")
+            try await app.press("Comandos")
+            try await app.press("Novo comando")
+            try await app.wait("folha") { app.button("Salvar") }
+            let sheet = try #require(app.window.heldSheets.first?.contentView)
+            sheet.layoutSubtreeIfNeeded()
+            BodyCounter.counts = [:]
+            for n in 0..<5 {
+                app.model.sessions.updateDraft(id, "texto \(n)")
+                app.model.sessions.appendSystemMessage(id, .verbatim("aviso \(n)"))
+                try await Task.sleep(for: .milliseconds(20))
+                sheet.layoutSubtreeIfNeeded()
+            }
+            #expect(BodyCounter.counts?["CustomCommandSheet"] == nil)
+            // A contagem funciona: editar o próprio formulário o refaz.
+            try await app.fill("command-name", "clear")
+            try await app.wait("erro no campo") { app.text(containing: "/clear é um comando do app") }
+            #expect((BodyCounter.counts?["CustomCommandSheet"] ?? 0) > 0)
+        }
+    }
+
     @Test("cada etapa ganha uma linha própria, sem as ações de uma mensagem da pessoa")
     func stepsAreRows() async throws {
         try await HeadlessApp.run { app in

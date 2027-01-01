@@ -7,6 +7,15 @@ struct SequenceBaseline {
     var plan: UUID?
 }
 
+/// O que desfaz um começo em que nada saiu.
+struct SequenceStart {
+    /// Mensagem com o texto digitado, quando há etapas.
+    var origin: UUID?
+    /// Item da fila de onde a sequência saiu; sem ele, o texto volta ao campo.
+    var queued: QueuedMessage?
+    var status: SessionStatus
+}
+
 /// Comandos personalizados: resolver no envio, conferir tudo, rodar uma etapa por vez e parar no primeiro problema.
 /// Um prompt ou argumento nunca entra em erro, aviso ou log: as mensagens daqui citam só o nome da etapa.
 extension SessionsController {
@@ -109,9 +118,10 @@ extension SessionsController {
             origin = message.id
         }
         sequenceStops.remove(id)
+        sequenceStarts[id] = SequenceStart(origin: origin, queued: queued, status: s.status)
         let account = sequence.selection.account
         guard commitState != nil || accounts?.checksLogin(account) == true else {
-            sequenceReady(id, sequence)
+            runStep(id)
             return true
         }
         sequenceGaps[id] = Task { [weak self] in
@@ -124,45 +134,44 @@ extension SessionsController {
             guard let self, !Task.isCancelled, self.session(id)?.commandSequence?.id == sequence.id else { return }
             self.sequenceGaps[id] = nil
             if failure != nil || self.sequenceStops.contains(id) {
-                self.undoStart(id, sequence, origin: origin, queued: queued, previous: s.status, failure: failure)
+                self.interruptSequence(id, failure)
             } else {
-                self.sequenceReady(id, sequence)
+                self.runStep(id)
             }
         }
         return true
     }
 
-    private func sequenceReady(_ id: SessionID, _ sequence: CommandSequence) {
-        if !sequence.isSingle {
-            mutate(id) { s in
-                s.promptHistory.append(sequence.typed)
-                if s.messages.count(where: \.isTyped) == 1, s.hasDefaultTitle { s.suggestTitle(for: sequence.typed) }
-            }
+    /// A primeira etapa saiu: daqui em diante, parar não desfaz o começo.
+    private func noteStarted(_ id: SessionID, _ sequence: CommandSequence) {
+        guard sequenceStarts.removeValue(forKey: id) != nil, !sequence.isSingle else { return }
+        mutate(id) { s in
+            s.promptHistory.append(sequence.typed)
+            if s.messages.count(where: \.isTyped) == 1, s.hasDefaultTitle { s.suggestTitle(for: sequence.typed) }
         }
-        runStep(id, returnsDraft: true)
     }
 
     /// Nada saiu: a conversa volta ao que era, e o texto, ao lugar de onde veio.
-    private func undoStart(_ id: SessionID, _ sequence: CommandSequence, origin: UUID?, queued: QueuedMessage?, previous: SessionStatus,
-                           failure: NormalizedError?) {
-        sequenceStops.remove(id)
+    private func undoStart(_ id: SessionID, _ sequence: CommandSequence, _ start: SequenceStart, failure: NormalizedError?) {
+        forgetSequence(id)
         mutate(id) { s in
-            s.messages.removeAll { $0.id == origin }
+            s.messages.removeAll { $0.id == start.origin }
             s.commandSequence = nil
-            s.status = previous
+            // Um turno do próprio agente pode ter terminado nesse meio-tempo: o resultado dele fica.
+            if s.status == .running { s.status = start.status }
             s.runStartedAt = nil
-            s.lastError = failure
-            guard queued == nil else { return }
+            s.lastError = failure ?? s.lastError
+            guard start.queued == nil else { return }
             restoreDraft(&s, text: sequence.typed)
             for item in sequence.attachments where !s.draftAttachments.contains(where: { $0.id == item.id }) { s.draftAttachments.append(item) }
         }
-        if let queued { enqueue(id, queued, atFront: true) }
+        if let queued = start.queued { enqueue(id, queued, atFront: true) }
     }
 
     // MARK: Etapas
 
-    /// Roda a etapa atual. `returnsDraft`: se o comando sem etapas for recusado antes do aceite, o texto volta ao campo.
-    private func runStep(_ id: SessionID, returnsDraft: Bool = false) {
+    /// Roda a etapa atual.
+    private func runStep(_ id: SessionID) {
         guard let s = session(id), let sequence = s.commandSequence, sequence.state == .running, let step = sequence.current else { return }
         // O agente começou um turno próprio neste intervalo: a etapa sai quando ele terminar.
         guard !isRunning(id) else {
@@ -180,7 +189,8 @@ extension SessionsController {
         case .prompt(let prompt):
             started = startTurn(id, text: prompt, context: context, attachments: attachments, selection: sequence.selection,
                                 shown: sequence.isSingle ? sequence.typed : "/\(step.name)", step: mark)
-            if started, returnsDraft, sequence.isSingle { noteDraftHandoff(id) }
+            // Recusado antes do aceite, o texto de um comando sem etapas volta ao campo.
+            if started, sequence.isSingle { noteDraftHandoff(id) }
         case .agent(_, let name, let arguments):
             let text = "/\(name)" + (arguments.isEmpty ? "" : " \(arguments)")
             started = startTurn(id, text: text, context: [], selection: sequence.selection, defersHistory: true, step: mark)
@@ -189,9 +199,10 @@ extension SessionsController {
                 started = startTurn(id, text: "/compact", context: [], command: .compact, selection: sequence.selection, step: mark)
                 break
             }
+            noteStarted(id, sequence)
             return runLocalStep(id, AppCommand(rawValue: name), mark, account: sequence.selection.account)
         }
-        if !started { interruptSequence(id, session(id)?.lastError) }
+        if started { noteStarted(id, sequence) } else { interruptSequence(id, session(id)?.lastError) }
     }
 
     private func runLocalStep(_ id: SessionID, _ command: AppCommand?, _ mark: CommandStepMark?, account: AgentAccountRef) {
@@ -234,10 +245,13 @@ extension SessionsController {
     func sequenceTurnEnded(_ id: SessionID, succeeded: Bool) {
         guard let s = session(id), let sequence = s.commandSequence, sequence.state == .running, !isRunning(id), sequenceGaps[id] == nil else { return }
         if waitingSteps.remove(id) != nil { return runStep(id) }
+        if succeeded, !s.pendingApprovals.isEmpty, !sequenceStops.contains(id) {
+            return interruptSequence(id, reason: AppText("commands.approvalPending", "há uma aprovação esperando a sua decisão."))
+        }
         guard succeeded, s.status == .completed, !sequenceStops.contains(id) else { return interruptSequence(id, s.status == .failed ? s.lastError : nil) }
         if let reason = pendingDecision(s, sequence) {
-            // Sem outras etapas, é o fim normal de um turno que deixou uma decisão.
-            return sequence.isSingle ? finishSequence(id) : interruptSequence(id, reason: reason)
+            // Sem outras etapas, é o fim normal de um turno que deixou uma decisão: só a fila espera.
+            return sequence.isSingle ? finishSequence(id, holdsQueue: true) : interruptSequence(id, reason: reason)
         }
         guard !s.isAwaitingBackground else { return }
         advanceSequence(id)
@@ -248,16 +262,17 @@ extension SessionsController {
         let baseline = sequenceBaselines[s.id] ?? SequenceBaseline()
         if s.awaitsPlanDecision, s.planProposal?.messageID != baseline.plan { return AppText("commands.planPending", "há um plano esperando a sua decisão.") }
         let asksInRefinement: Bool = if case .app? = sequence.current?.action { false } else { s.refinement?.phase == .awaitingReply }
-        if asksInRefinement || openTextQuestions.contains(s.id) || s.pendingQuestions.contains(where: { !baseline.questions.contains($0.id) }) {
+        if asksInRefinement || openQuestions.contains(s.id) || s.pendingQuestions.contains(where: { !baseline.questions.contains($0.id) }) {
             return AppText("commands.questionPending", "o agente espera uma resposta.")
         }
         return nil
     }
 
-    private func finishSequence(_ id: SessionID) {
+    /// `holdsQueue`: a fila espera a decisão que o turno deixou, até o próximo envio.
+    private func finishSequence(_ id: SessionID, holdsQueue: Bool = false) {
         forgetSequence(id)
         mutate(id) { s in
-            s.commandSequence = nil
+            if holdsQueue { s.commandSequence?.state = .interrupted } else { s.commandSequence = nil }
             s.status = .completed
             s.runStartedAt = nil
         }
@@ -268,9 +283,18 @@ extension SessionsController {
 
     // MARK: Parar
 
-    /// Para antes da próxima etapa. O que já terminou continua na conversa, e a fila espera a pessoa.
+    /// A conta da sequência começou um trabalho que o app não acompanha, porque outra está selecionada: a próxima etapa
+    /// sairia sem saber se ele terminou. Na última, nenhuma depende dele.
+    func sequenceLostTrack(_ s: AgentSession, of account: AgentAccountRef) {
+        guard let sequence = s.commandSequence, sequence.state == .running, sequence.selection.account == account,
+              sequence.index + 1 < sequence.steps.count else { return }
+        if isRunning(s.id) || sequenceGaps[s.id] != nil { sequenceStops.insert(s.id) } else { interruptSequence(s.id) }
+    }
+
+    /// Para antes da próxima etapa, ou desfaz o começo se nenhuma saiu. O que já terminou continua na conversa, e a fila espera a pessoa.
     func interruptSequence(_ id: SessionID, _ error: NormalizedError? = nil, reason: AppText? = nil) {
         guard let s = session(id), let sequence = s.commandSequence, sequence.state == .running else { return }
+        if let start = sequenceStarts[id] { return undoStart(id, sequence, start, failure: error) }
         forgetSequence(id)
         let detail = (reason ?? error?.shownMessage)?.mapping(historyRedactor)
         let failedHere = error != nil && s.status != .failed
@@ -311,6 +335,7 @@ extension SessionsController {
         sequenceStops.remove(id)
         sequenceBaselines[id] = nil
         waitingSteps.remove(id)
-        openTextQuestions.remove(id)
+        openQuestions.remove(id)
+        sequenceStarts[id] = nil
     }
 }

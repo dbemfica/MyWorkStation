@@ -8273,6 +8273,23 @@
         }
       }
     },
+    "commands.approvalPending" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "an approval is waiting for your decision."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "há uma aprovação esperando a sua decisão."
+          }
+        }
+      }
+    },
     "commands.arguments" : {
       "extractionState" : "manual",
       "localizations" : {

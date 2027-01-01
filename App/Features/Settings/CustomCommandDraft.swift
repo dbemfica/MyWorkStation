@@ -5,8 +5,8 @@ import Application
 /// Rascunho do formulário de comando: erros por campo e a edição das listas de etapas.
 struct CustomCommandDraft: Equatable {
     let id: CustomCommandID
-    /// Cadastro no momento em que o formulário abriu.
-    let commands: [CustomCommand]
+    /// Cadastro no momento em que o formulário abriu ou da última tentativa de salvar.
+    var commands: [CustomCommand]
     var name: String
     var prompt: String
     var before: [CommandStep]

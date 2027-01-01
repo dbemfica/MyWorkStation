@@ -59,9 +59,10 @@ public struct CommandSequence: Hashable, Sendable, Codable, Identifiable {
         current.map { CommandStepMark(sequenceID: id, name: $0.name, phase: $0.phase, position: index + 1, total: steps.count) }
     }
 
-    /// Nomes e posição, sem prompts nem anexos, para as telas.
+    /// Nomes e posição, sem o texto digitado, prompts nem anexos, para as telas.
     public var outline: CommandSequence {
         var copy = self
+        copy.typed = ""
         copy.steps = steps.map { Step(name: $0.name, phase: $0.phase, action: .prompt("")) }
         copy.context = []
         copy.attachments = []

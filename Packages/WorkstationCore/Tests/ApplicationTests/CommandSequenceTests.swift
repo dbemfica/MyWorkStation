@@ -538,4 +538,282 @@ struct CommandSequenceTests {
         #expect(info?.commandSequence?.steps.allSatisfy { $0.action == .prompt("") } == true)
         #expect(info?.queuedMessages.first?.sequence?.steps.allSatisfy { $0.action == .prompt("") } == true)
     }
+
+    // MARK: Trabalho ou decisão que ficou pendente
+
+    private let other = AgentSelection(providerID: ConnectorID("outro"), modelID: "n")
+    @MainActor private final class Gate { var isOpen = false }
+
+    @Test func losingTrackOfTheBackgroundWorkStopsTheRest() async {
+        let b = example()
+        #expect(b.submit("/codereview"))
+        #expect(b.submit("depois"))
+        await b.accept(1)
+        b.c.setSelection(b.id, other)
+        b.r.changeBackgroundTasks(b.id, [task])
+        await b.quiet()
+        b.r.emit(.completed)
+        await b.stopped()
+        await b.quiet()
+        #expect(b.r.requests.count == 1)
+        #expect(b.s.commandSequence?.state == .interrupted)
+        #expect(b.s.queuedMessages.map(\.text) == ["depois"])
+    }
+
+    @Test func losingTrackOfATurnOfTheAgentStopsBeforeTheFirstStep() async {
+        let b = example(), gate = Gate()
+        b.c.commitState = {
+            while !gate.isOpen { try? await Task.sleep(for: .milliseconds(2)) }
+            return true
+        }
+        #expect(b.submit("/codereview x"))
+        b.c.setSelection(b.id, other)
+        b.r.startOwnTurn(b.id, runID: RunID("próprio"))
+        await b.quiet()
+        gate.isOpen = true
+        await b.stopped()
+        await b.quiet()
+        #expect(b.r.requests.isEmpty)
+        #expect(b.s.draft == "/codereview x")
+    }
+
+    /// Escolher outra conta vale para a próxima mensagem: as etapas seguem na conta do envio.
+    @Test func changingTheAccountWithoutLosingTrackKeepsEveryStepWhereItWasSent() async {
+        let b = example()
+        b.c.commitState = { true }
+        #expect(b.submit("/codereview"))
+        b.c.setSelection(b.id, other)
+        for n in 1...3 { await b.finish(n) }
+        await b.stopped()
+        #expect(b.texts == ["Limpe", "Revise", "Resuma"])
+        #expect(b.s.messages.filter { $0.step != nil && $0.role == .user }.allSatisfy { $0.selection?.providerID == b.r.providerID })
+        #expect(b.s.selection.account == other.account)
+    }
+
+    @Test func changingTheAccountDuringTheRestartKeepsTheNextStep() async {
+        let b = make()
+        b.c.customCommands = [review(before: [CommandStep(.app("restart"))], after: [])]
+        #expect(b.submit("/codereview"))
+        b.c.setSelection(b.id, other)
+        await b.finish(1)
+        await b.stopped()
+        #expect(b.r.restarts.count == 1)
+        #expect(b.texts == ["Revise"])
+        #expect(b.s.status == .completed)
+    }
+
+    @Test func aPlanFromACommandWithoutStepsHoldsTheQueue() async {
+        let b = example()
+        b.c.setPlanning(b.id, true)
+        #expect(b.submit("/clean"))
+        #expect(b.submit("depois"))
+        await b.accept(1)
+        b.r.emit(.planProposed("Plano"))
+        b.r.emit(.completed)
+        await b.stopped()
+        await b.quiet()
+        #expect(b.r.requests.count == 1)
+        #expect(b.s.awaitsPlanDecision)
+        #expect(b.s.queuedMessages.map(\.text) == ["depois"])
+        #expect(b.log.notices == [.completed])
+        #expect(!b.s.messages.contains { $0.role == .system })
+        #expect(b.c.implementPlan(b.id))
+        await b.finish(2)
+        await b.accept(3)
+        #expect(b.texts.last == "depois")
+    }
+
+    private func blockingQuestion() -> QuestionRequest {
+        QuestionRequest(id: "q", runID: RunID("r1"), questions: [UserQuestion(id: "a", text: "Qual pasta?")], acceptsReply: true)
+    }
+
+    @Test func aBlockingQuestionWithoutAnAnswerStopsTheRest() async {
+        let b = example()
+        #expect(b.submit("/codereview"))
+        #expect(b.submit("depois"))
+        await b.accept(1)
+        b.r.emit(.questionRequested(blockingQuestion()))
+        b.r.emit(.completed)
+        await b.stopped()
+        await b.quiet()
+        #expect(b.r.requests.count == 1)
+        #expect(b.s.commandSequence?.state == .interrupted)
+        #expect(b.s.queuedMessages.count == 1)
+    }
+
+    @Test func aBlockingQuestionThatWasAnsweredLetsItGoOn() async {
+        let b = example(), question = blockingQuestion()
+        #expect(b.submit("/codereview"))
+        await b.accept(1)
+        b.r.emit(.questionRequested(question))
+        await b.until { b.s.status == .awaitingAction }
+        await b.c.respond(b.id, question: question, response: .reply("A primeira"))
+        b.r.emit(.completed)
+        await b.r.waitForRequests(2)
+        #expect(b.texts == ["Limpe", "Revise"])
+    }
+
+    @Test func anApprovalWithoutAnAnswerStopsTheRestAndSaysWhy() async {
+        let b = example()
+        #expect(b.submit("/codereview"))
+        await b.accept(1)
+        b.r.emit(.approvalRequested(ApprovalRequest(id: "a", runID: RunID("r1"), summary: "Executar", detail: nil)))
+        b.r.emit(.completed)
+        await b.stopped()
+        await b.quiet()
+        #expect(b.r.requests.count == 1)
+        #expect(b.s.status == .awaitingAction)
+        #expect(b.s.messages.last { $0.role == .system }?.text.contains("aprovação") == true)
+    }
+
+    @Test func aTurnThatWasNeverAcceptedIsNotSuccess() async {
+        let b = example()
+        #expect(b.submit("/codereview"))
+        #expect(b.submit("depois"))
+        await b.r.waitForRequests(1)
+        b.r.emit(.completed)
+        await b.stopped()
+        await b.quiet()
+        #expect(b.r.requests.count == 1)
+        #expect(b.s.commandSequence?.state == .interrupted)
+        #expect(b.s.queuedMessages.map(\.text) == ["depois"])
+    }
+
+    @Test func anOrdinaryTextDoesNotJumpTheSequence() async {
+        let b = example()
+        #expect(b.submit("/codereview"))
+        await b.accept(1)
+        #expect(b.submit("texto"))
+        #expect(!b.c.canSendFirstQueuedNow(b.id))
+        #expect(!b.c.sendFirstQueuedNow(b.id))
+        await b.quiet()
+        #expect(b.r.steers.isEmpty)
+        #expect(b.s.queuedMessages.map(\.text) == ["texto"])
+    }
+
+    // MARK: Mudança de pasta
+
+    private func lint() -> CustomCommand { review(before: [CommandStep(.agent(ConnectorID("codex"), "lint"))], after: []) }
+
+    @Test func movingTheProjectForgetsTheAnnouncedCommands() async throws {
+        let base = make()
+        base.c.customCommands = [lint()]
+        let project = base.c.createProject(directory: URL(fileURLWithPath: "/sintetico/a"))
+        let id = try #require(base.c.createSession(in: project.id))
+        base.c.setSelection(id, AgentSelection(providerID: base.r.providerID, modelID: "m"))
+        let b = Bench(c: base.c, r: base.r, id: id, log: base.log)
+        await announce(b, ["lint"])
+        var draft = ProjectDraft(project: project)
+        draft.choose(URL(fileURLWithPath: "/sintetico/b"))
+        #expect(b.c.updateProject(project.id, with: draft) == .saved)
+        #expect(!b.submit("/codereview"))
+        #expect(b.r.requests.count == 1)
+        b.c.updateDraft(b.id, "")
+        await announce(b, ["lint"], n: 2)
+        #expect(b.submit("/codereview"))
+    }
+
+    @Test func choosingAnotherFolderForgetsTheAnnouncedCommands() async {
+        let b = make()
+        b.c.customCommands = [lint()]
+        await announce(b, ["lint"])
+        b.c.setProject(b.id, project: "Outro", workingDirectory: nil)
+        #expect(b.s.runtimeInfo?.commands == ["lint"], "a pasta é a mesma")
+        b.c.setProject(b.id, project: "Outro", workingDirectory: "/sintetico/b")
+        #expect(!b.submit("/codereview"))
+        #expect(b.r.requests.count == 1)
+    }
+
+    @Test func reopeningInAnotherFolderForgetsTheAnnouncedCommands() throws {
+        let b = make()
+        b.c.customCommands = [lint()]
+        let project = LocalProject(directory: URL(fileURLWithPath: "/sintetico/b"))
+        var saved = b.s
+        saved.projectID = project.id
+        saved.workingDirectory = "/sintetico/a"
+        saved.runtimeInfo = RuntimeSessionInfo(commands: ["lint"])
+        b.c.restore(sessions: [saved], selected: saved.id, favorites: [], projects: [project])
+        #expect(b.s.workingDirectory == "/sintetico/b")
+        #expect(!b.submit("/codereview"))
+        #expect(b.r.requests.isEmpty)
+    }
+
+    // MARK: Bloqueio depois da conferência inicial
+
+    @MainActor private final class Link { var isOn = true }
+
+    /// O agente cai enquanto a conversa é gravada.
+    private func falling() -> (Bench, Link) {
+        let r = FakeAgentRuntime(providerID: ConnectorID("codex")), link = Link()
+        r.capabilities = Self.caps
+        let c = SessionsController(runtimeResolver: { _ in link.isOn ? r : nil })
+        c.observe(r)
+        let id = c.createSession(project: "P")
+        c.setSelection(id, AgentSelection(providerID: r.providerID, modelID: "m"))
+        c.customCommands = [clean, resume, review()]
+        return (Bench(c: c, r: r, id: id, log: Log()), link)
+    }
+
+    @Test(arguments: ["/clean x", "/codereview x"])
+    func aBlockBeforeTheFirstStepReturnsTheDraft(text: String) async {
+        let (b, link) = falling()
+        b.c.commitState = { link.isOn = false; return true }
+        b.c.addAttachment(b.id, Attachment.pastedText("colado"))
+        #expect(b.submit(text))
+        await b.stopped()
+        #expect(b.r.requests.isEmpty)
+        #expect(b.s.draft == text)
+        #expect(b.s.draftAttachments.count == 1)
+        #expect(b.s.messages.isEmpty)
+        #expect(b.s.promptHistory.isEmpty)
+        #expect(b.s.commandSequence == nil)
+        #expect(b.s.lastError != nil)
+    }
+
+    @Test(arguments: ["/clean x", "/codereview x"])
+    func aBlockBeforeTheFirstStepReturnsItToTheQueue(text: String) async {
+        let (b, link) = falling()
+        #expect(b.submit("primeiro"))
+        await b.accept(1)
+        b.c.addAttachment(b.id, Attachment.pastedText("colado"))
+        #expect(b.submit(text))
+        #expect(b.submit("depois"))
+        b.c.commitState = { link.isOn = false; return true }
+        b.r.emit(.completed)
+        await b.until { !link.isOn }
+        await b.stopped()
+        #expect(b.r.requests.count == 1)
+        #expect(b.s.queuedMessages.map(\.text) == [text, "depois"])
+        #expect(b.s.queuedMessages.first?.attachmentList.count == 1)
+        #expect(b.s.draft.isEmpty)
+        #expect(b.s.lastError != nil)
+    }
+
+    @Test func aBlockAfterWaitingForTheAgentReturnsTheDraft() async {
+        let (b, link) = falling(), gate = Gate()
+        b.c.commitState = {
+            while !gate.isOpen { try? await Task.sleep(for: .milliseconds(2)) }
+            return true
+        }
+        #expect(b.submit("/clean x"))
+        b.r.startOwnTurn(b.id, runID: RunID("próprio"))
+        await b.until { b.s.activeRunID == RunID("próprio") }
+        gate.isOpen = true
+        await b.until { b.c.waitingSteps.contains(b.id) }
+        link.isOn = false
+        b.r.emit(.completed)
+        await b.stopped()
+        #expect(b.r.requests.isEmpty)
+        #expect(b.s.draft == "/clean x")
+        #expect(b.s.lastError != nil)
+    }
+
+    @Test func screensDoNotReceiveWhatWasTyped() async {
+        let b = example()
+        #expect(b.submit("/codereview argumento"))
+        #expect(b.submit("/codereview argumento"))
+        #expect(b.s.commandSequence?.typed == "/codereview argumento")
+        #expect(b.c.info(b.id)?.commandSequence?.typed == "")
+        #expect(b.c.info(b.id)?.queuedMessages.first?.sequence?.typed == "")
+    }
 }

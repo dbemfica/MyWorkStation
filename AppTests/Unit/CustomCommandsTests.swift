@@ -82,6 +82,21 @@ struct CustomCommandsTests {
         #expect(!editing.isValid)
     }
 
+    @Test("se o cadastro mudou com o formulário aberto, a recusa aparece no campo")
+    func refusedSaveShowsWhy() async throws {
+        let model = await TestModel.make()
+        var draft = CustomCommandDraft(nil, in: model.preferences.customCommands)
+        draft.name = "resumir"
+        draft.prompt = "Resuma."
+        #expect(model.saveCommand(CustomCommand(name: "resumir", prompt: "Outro.")))
+        #expect(draft.isValid)
+        #expect(!model.save(&draft))
+        #expect(draft.nameIssue == .repeatedName("resumir") && !draft.isValid)
+        draft.name = "resumo"
+        #expect(model.save(&draft))
+        #expect(model.preferences.customCommands.map(\.name) == ["resumir", "resumo"])
+    }
+
     @Test("as etapas são reordenadas e removidas; as do app ficam sem argumentos")
     func draftSteps() {
         var draft = CustomCommandDraft(nil, in: [])

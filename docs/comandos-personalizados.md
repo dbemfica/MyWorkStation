@@ -20,16 +20,18 @@ A ordem é app, personalizados e agente, sem nomes repetidos. Só os do agente s
 ## Execução
 
 1. No envio, o comando vira uma cópia com todas as etapas abertas, o contexto, os anexos, o agente, a conta e o modelo. Mudanças no cadastro não afetam essa cópia, nem na fila.
-2. Todas as etapas são conferidas antes da primeira. Se uma estiver bloqueada, nada é enviado e o texto continua no compositor.
+2. Todas as etapas são conferidas antes da primeira. Se uma estiver bloqueada, nada é enviado e o texto continua no compositor. Se o bloqueio surgir depois, mas antes de a primeira etapa sair, o texto e os anexos voltam ao compositor, ou o item volta ao começo da fila.
 3. A conversa é gravada e as etapas rodam uma por vez. Contexto e anexos vão só com o prompt principal.
-4. A próxima etapa espera o turno terminar com sucesso, inclusive as tarefas em segundo plano.
+4. A próxima etapa espera o agente aceitar o turno e terminá-lo com sucesso, inclusive as tarefas em segundo plano. Uma conclusão sem aceite para a sequência.
 
-Uma etapa de agente só roda se o comando foi anunciado para a mesma conta: nesta conversa ou, sem anúncio nela, em outra da mesma pasta. Uma etapa de outro agente bloqueia a sequência: o app nunca troca de agente ou de conta sozinho.
+Uma etapa de agente só roda se o comando foi anunciado para a mesma conta: nesta conversa ou, sem anúncio nela, em outra da mesma pasta. Mudar a pasta da conversa ou do projeto descarta os anúncios, e a etapa fica bloqueada até o agente anunciar de novo. Uma etapa de outro agente bloqueia a sequência: o app nunca troca de agente ou de conta sozinho.
 
-Falha, interrupção, pergunta sem resposta e plano à espera de decisão param a sequência. O que já terminou fica na conversa, um aviso diz em qual etapa parou, e a fila espera a pessoa. Nada é reenviado. Fechar o app no meio tem o mesmo efeito.
+Escolher outra conta no meio vale para as próximas mensagens: as etapas seguem na conta do envio. Se essa conta tiver ou começar um trabalho próprio ou em segundo plano, que o app deixa de acompanhar, a sequência para.
+
+Falha, interrupção, pergunta sem resposta e plano ou aprovação à espera de decisão param a sequência. O que já terminou fica na conversa, um aviso diz em qual etapa parou, e a fila espera a pessoa. Nada é reenviado. Fechar o app no meio tem o mesmo efeito. Num comando sem etapas, uma pergunta ou um plano pendente também segura a fila, até o próximo envio.
 
 ## Na conversa
 
 - Sem etapas, o comando é uma mensagem comum, com o texto digitado.
 - Com etapas, a mensagem da pessoa fica no topo e cada etapa ganha uma linha, como "Etapa 1 de 3 · Antes · /clean". Essas linhas não podem ser editadas nem repetidas.
-- Durante a sequência, a sessão fica em "Trabalhando", e novos envios entram na fila. O aviso de conclusão sai uma vez, no fim.
+- Durante a sequência, a sessão fica em "Trabalhando", e novos envios entram na fila, sem orientar a etapa em andamento. O aviso de conclusão sai uma vez, no fim.
