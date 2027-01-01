@@ -214,7 +214,7 @@ private struct CollapsibleActivityGroup<Content: View>: View {
                         if let symbol = header.symbol {
                             StatusGlyph(symbol: symbol, tone: header.tone.calm)
                         } else {
-                            ProgressView().controlSize(.mini).tint(Palette.accent)
+                            ActivitySpinner().tint(Palette.accent)
                         }
                     }
                     .frame(width: 16)
@@ -287,7 +287,7 @@ private struct SubagentActivityRow: View {
                         Text(detail).type(Typo.caption).foregroundStyle(Palette.textSecondary).monospacedDigit()
                             .fixedSize().layoutPriority(2)
                     }
-                    if status.isActive { ProgressView().controlSize(.mini).accessibilityHidden(true) } else {
+                    if status.isActive { ActivitySpinner().accessibilityHidden(true) } else {
                         StatusGlyph(symbol: status.symbol, tone: status.tone.calm)
                     }
                 }
@@ -399,7 +399,7 @@ struct ActivityRow: View {
                     if let duration = item.duration {
                         Text(DurationFormat.text(duration)).type(Typo.caption).foregroundStyle(Palette.textSecondary).monospacedDigit()
                     }
-                    if item.state == .running { ProgressView().controlSize(.mini).accessibilityHidden(true) } else {
+                    if item.state == .running { ActivitySpinner().accessibilityHidden(true) } else {
                         StatusGlyph(symbol: item.state.symbol, tone: presentation.statusTone.calm)
                     }
                 }
@@ -508,6 +508,7 @@ struct PlanCard: View {
     /// Escolha do usuário; sem ela, o plano concluído fica recolhido.
     @State private var expanded: Bool?
     @Environment(\.entranceMemory) private var entrances
+    @Environment(\.windowPresentation) private var window
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -554,7 +555,7 @@ struct PlanCard: View {
             Group {
                 // Com o turno parado, nada está em andamento: o passo fica com o símbolo fixo.
                 if step.status == .inProgress, projection.isRunning {
-                    ProgressView().controlSize(.mini)
+                    ActivitySpinner()
                 } else {
                     Image(systemName: step.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(step.tone.foreground)
                 }
@@ -566,7 +567,7 @@ struct PlanCard: View {
                 .strikethrough(step.status == .completed, color: Palette.textSecondary)
         }
         // O símbolo, a cor e o risco trocam sem salto quando a etapa muda de estado.
-        .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Motion.transition), value: step.status)
+        .animation(reduceMotion || window?.moves == false ? nil : .easeOut(duration: Tokens.Motion.transition), value: step.status)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(UIText.joined([.verbatim(step.text), step.label], separator: ", "))
     }

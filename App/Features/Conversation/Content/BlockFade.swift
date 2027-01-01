@@ -13,9 +13,14 @@ final class BlockFadeMemory {
     func seed(_ history: [UUID: String?]) {
         guard !seeded else { return }
         seeded = true
-        for (message, streaming) in history {
+        absorb(history)
+    }
+
+    /// O que chegou enquanto a janela não animava conta como já mostrado.
+    func absorb(_ messages: [UUID: String?]) {
+        for (message, streaming) in messages {
             guard let text = streaming else { shown[message] = .max; continue }
-            shown[message] = text.isEmpty ? 0 : MarkdownParser.parse(text).count
+            shown[message] = max(shown[message, default: 0], text.isEmpty ? 0 : MarkdownParser.parse(text).count)
         }
     }
 
@@ -41,17 +46,20 @@ struct BlockFadeIn: ViewModifier {
     @Environment(\.blockFadeMemory) private var memory
     @Environment(\.blockFadeMessage) private var message
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.windowPresentation) private var window
     @State private var appeared = false
+
+    private var isStill: Bool { reduceMotion || window?.moves == false }
 
     private var isPending: Bool {
         guard !appeared, let memory, let message else { return false }
-        return memory.shouldFade(message, block: index, reduceMotion: reduceMotion)
+        return memory.shouldFade(message, block: index, reduceMotion: isStill)
     }
 
     func body(content: Content) -> some View {
         let opacity: Double = isPending ? 0 : 1
         content
-            .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Motion.blockFade)) { $0.opacity(opacity) }
+            .animation(isStill ? nil : .easeOut(duration: Tokens.Motion.blockFade)) { $0.opacity(opacity) }
             .onAppear {
                 if let message { memory?.markShown(message, block: index) }
                 appeared = true

@@ -55,16 +55,17 @@ extension SessionBadge.Kind {
 struct SessionBadgeView: View {
     let badge: SessionBadge
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.windowPresentation) private var window
 
     var body: some View {
         HStack(spacing: Size.space1) {
             Image(systemName: badge.kind.symbol)
                 .font(.system(size: 11, weight: .semibold))
-                .symbolEffect(.pulse, isActive: badge.kind.isAnimated && !reduceMotion)
+                .symbolEffect(.pulse, isActive: badge.kind.isAnimated && !reduceMotion && window?.animates != false)
             Text(badge.kind.label)
             if let since = badge.since {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text(SessionBadge.durationLabel(context.date.timeIntervalSince(since)))
+                PacedTimeline(\.elapsed) { now in
+                    Text(SessionBadge.durationLabel(now.timeIntervalSince(since)))
                         .monospacedDigit()
                 }
             }

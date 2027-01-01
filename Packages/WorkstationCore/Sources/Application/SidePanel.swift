@@ -142,46 +142,76 @@ public final class TerminalsController {
         @ObservationIgnored var generation = 0
         @ObservationIgnored private var scrollback = TerminalScrollback()
         @ObservationIgnored private var pending = ""
-        @ObservationIgnored private var batch: Task<Void, Never>?
-        @ObservationIgnored private var known: (revision: Int, text: String)?
+        @ObservationIgnored private var pendingEvents = 0
+        /// Trechos recebidos do shell; usado pelos testes.
+        @ObservationIgnored private(set) var received = 0
+        /// Parte da saída já está em `scrollback` e a tela ainda não sabe.
+        @ObservationIgnored private var hasUnshown = false
+        @ObservationIgnored private var batch: PacedBatch?
+        /// O que a tela lê numa revisão. Texto e linhas descartadas ficam juntos: a saída pode entrar em `scrollback` antes de aparecer.
+        @ObservationIgnored private var known: (revision: Int, text: String, droppedLines: Int)?
 
-        /// Montado só quando a tela lê, uma vez por revisão.
-        var text: String {
-            if let known, known.revision == revision { return known.text }
-            let text = scrollback.text
-            known = (revision, text)
-            return text
+        /// Limites do que espera sem processamento. Ao chegar a um deles, a saída entra em `scrollback`, sem ir à tela.
+        private static let byteLimit = 256 * 1024
+        private static let eventLimit = 512
+
+        init(scheduler: any PaceScheduler, interval: Duration?) {
+            batch = PacedBatch(scheduler: scheduler, interval: interval) { [weak self] in self?.show() }
         }
 
+        /// Montado só quando a tela lê, uma vez por revisão.
+        private var shown: (revision: Int, text: String, droppedLines: Int) {
+            if let known, known.revision == revision { return known }
+            let shown = (revision, scrollback.text, scrollback.droppedLines)
+            known = shown
+            return shown
+        }
+
+        var text: String { shown.text }
         /// Muda junto com o texto.
-        var droppedLines: Int { _ = revision; return scrollback.droppedLines }
+        var droppedLines: Int { shown.droppedLines }
 
         /// O primeiro trecho aparece na hora; os seguintes esperam o intervalo.
-        func receive(_ chunk: String, interval: Duration) {
+        func receive(_ chunk: String) {
             pending += chunk
-            guard batch == nil else { return }
-            flush()
-            batch = Task { [weak self] in
-                while true {
-                    try? await Task.sleep(for: interval)
-                    guard !Task.isCancelled, let self else { return }
-                    guard !self.pending.isEmpty else { self.batch = nil; return }
-                    self.flush()
-                }
-            }
+            pendingEvents += 1
+            received += 1
+            if pending.utf8.count >= Self.byteLimit || pendingEvents >= Self.eventLimit { absorb() }
+            batch?.note()
+        }
+
+        func setInterval(_ interval: Duration?, catchesUp: Bool) {
+            if catchesUp { batch?.flush() }
+            batch?.setInterval(interval)
+        }
+
+        private func absorb() {
+            guard !pending.isEmpty else { return }
+            // A tela pode ainda não ter lido esta revisão: guarda o que ela mostraria.
+            _ = shown
+            scrollback.append(pending)
+            pending = ""
+            pendingEvents = 0
+            hasUnshown = true
+        }
+
+        private func show() {
+            absorb()
+            guard hasUnshown else { return }
+            hasUnshown = false
+            revision += 1
         }
 
         func flush() {
-            guard !pending.isEmpty else { return }
-            scrollback.append(pending)
-            pending = ""
-            revision += 1
+            batch?.settle()
+            show()
         }
 
         func dropPending() {
             batch?.cancel()
-            batch = nil
             pending = ""
+            pendingEvents = 0
+            show()
         }
 
         func clear() {
@@ -196,12 +226,29 @@ public final class TerminalsController {
     @ObservationIgnored private let port: any TerminalPort
     @ObservationIgnored private let shell: String
     @ObservationIgnored private let outputInterval: Duration
+    @ObservationIgnored private let scheduler: any PaceScheduler
+    @ObservationIgnored public private(set) var activity = WindowActivity.focused
 
-    public init(port: any TerminalPort, shell: String, outputInterval: Duration = .milliseconds(50)) {
+    /// - Parameter outputInterval: vale com uma janela em foco; nos outros estados, vale `RefreshPace`.
+    public init(port: any TerminalPort, shell: String, outputInterval: Duration = .milliseconds(50),
+                scheduler: any PaceScheduler = SystemPaceScheduler.shared) {
+        self.scheduler = scheduler
         self.port = port
         self.shell = shell
         self.outputInterval = outputInterval
     }
+
+    private var interval: Duration? { activity == .focused ? outputInterval : RefreshPace(activity).terminal }
+
+    /// Troca o ritmo da saída na tela, sem tocar nos processos.
+    public func setActivity(_ new: WindowActivity) {
+        guard new != activity else { return }
+        let catchesUp = new.catchesUp(from: activity)
+        activity = new
+        for entry in entries.values { entry.setInterval(interval, catchesUp: catchesUp) }
+    }
+
+    func received(_ id: SessionID) -> Int { entries[id]?.received ?? 0 }
 
     /// Shell do usuário (`$SHELL`), com `/bin/zsh` como padrão do macOS.
     public static func userShell(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
@@ -218,7 +265,7 @@ public final class TerminalsController {
 
     public func start(_ id: SessionID, directory: String, columns: Int = 100, rows: Int = 30) async {
         guard !isRunning(id) else { return }
-        let entry = entries[id] ?? Entry()
+        let entry = entries[id] ?? Entry(scheduler: scheduler, interval: interval)
         if entries[id] == nil { entries[id] = entry }
         entry.error = nil
         entry.generation += 1
@@ -227,13 +274,13 @@ public final class TerminalsController {
             let process = try await port.start(directory: directory, shell: shell, columns: columns, rows: rows)
             guard entries[id] === entry, entry.generation == generation else { await process.terminate(); return }
             entry.process = process
-            Task { [weak entry, outputInterval] in
+            Task { [weak entry] in
                 for await chunk in process.output {
                     guard let entry, entry.generation == generation else { return }
-                    entry.receive(chunk, interval: outputInterval)
+                    entry.receive(chunk)
                 }
                 guard let entry, entry.generation == generation else { return }
-                entry.receive("\n[processo encerrado]\n", interval: outputInterval)
+                entry.receive("\n[processo encerrado]\n")
                 entry.flush()
                 entry.process = nil
             }

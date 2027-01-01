@@ -63,12 +63,10 @@ struct RootView: View {
             Text(model.recoveryWarning ?? .verbatim(""))
         }
         .modifier(GitFolderSync())
-        .task(id: model.git.roots) {
-            guard !model.git.roots.isEmpty else { return }
-            await model.git.refreshPeriodically { NSApplication.shared.occlusionState.contains(.visible) }
-        }
+        .modifier(UsesRound(round: model.git.roots.isEmpty ? nil : model.git.polling))
         .environment(\.fontPreferences, model.preferences.font)
         .environment(\.entranceMemory, entrances)
+        .modifier(WindowActivityScope())
         .interfaceLanguage()
     }
 
@@ -118,6 +116,7 @@ struct RootView: View {
 private struct ToastHost: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.windowPresentation) private var window
 
     var body: some View {
         ZStack {
@@ -128,7 +127,7 @@ private struct ToastHost: View {
                     .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: Tokens.Motion.entrance), value: model.toast == nil)
+        .animation(reduceMotion || window?.moves == false ? nil : .easeOut(duration: Tokens.Motion.entrance), value: model.toast == nil)
     }
 }
 

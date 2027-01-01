@@ -20,6 +20,7 @@ private actor StateWriter {
 @MainActor
 public final class StateSaver {
     private let writer: StateWriter
+    private let scheduler: any PaceScheduler
     private let delay: Duration
     private let maxDelay: Duration
     private let prepare: () -> Void
@@ -32,11 +33,12 @@ public final class StateSaver {
     public private(set) var revision: UInt64 = 0
     public private(set) var committed: UInt64 = 0
 
-    private var timer: Task<Void, Never>?
-    private var deadline = ContinuousClock.now
+    private var timer: PaceWait?
+    private var deadline = Duration.zero
     /// Prazo final da espera atual: uma resposta longa muda o estado sem parar e não pode adiar a gravação para sempre.
-    private var latest = ContinuousClock.now
+    private var latest = Duration.zero
     private var writing: Task<Bool, Never>?
+    var isWriting: Bool { writing != nil }
     private var isPreparing = false
     private var wantsWrite = false
 
@@ -48,8 +50,9 @@ public final class StateSaver {
     ///   - capture: retrato completo do estado, sem referências à interface; `nil` quando o dono do estado já foi
     ///     liberado, e então não há o que gravar.
     public init(store: any PersistencePort, delay: Duration = .milliseconds(400), maxDelay: Duration = .seconds(5),
-                prepare: @escaping () -> Void = {}, capture: @escaping () -> PersistedState?) {
+                scheduler: any PaceScheduler = SystemPaceScheduler.shared, prepare: @escaping () -> Void = {}, capture: @escaping () -> PersistedState?) {
         self.writer = StateWriter(store: store)
+        self.scheduler = scheduler
         self.delay = delay
         self.maxDelay = maxDelay
         self.prepare = prepare
@@ -60,17 +63,18 @@ public final class StateSaver {
     public func markDirty() {
         revision += 1
         guard !isPreparing else { return }
-        let now = ContinuousClock.now
+        let now = scheduler.now
         if timer == nil { latest = now + maxDelay }
         deadline = min(now + delay, latest)
-        guard timer == nil else { return }
-        timer = Task { [weak self] in
-            while let self, !Task.isCancelled, ContinuousClock.now < self.deadline {
-                try? await Task.sleep(until: self.deadline, clock: .continuous)
-            }
-            guard !Task.isCancelled, let self else { return }
-            self.timer = nil
-            self.saveSoon()
+        if timer == nil { startTimer() }
+    }
+
+    /// Uma espera só: as mudanças que chegam durante ela apenas adiam o prazo, conferido quando ela termina.
+    private func startTimer() {
+        timer = scheduler.schedule(at: deadline) { [weak self] in
+            guard let self else { return }
+            timer = nil
+            if scheduler.now < deadline { startTimer() } else { saveSoon() }
         }
     }
 

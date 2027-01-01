@@ -253,12 +253,12 @@ final class GitController {
         await loadDetails(onlyTotals: quietly && previous == repository.flatMap { statuses[$0] })
     }
 
-    /// Atualização periódica do status. Sem o app à vista, nenhum comando roda.
-    func refreshPeriodically(every interval: Duration = .seconds(3), isVisible: () -> Bool) async {
-        while !Task.isCancelled {
-            do { try await Task.sleep(for: interval) } catch { return }
-            if isVisible() { await refresh(quietly: true) }
-        }
+    /// Atualização periódica do status, enquanto uma janela à vista usa o Git. Os comandos da pessoa não passam por aqui.
+    @ObservationIgnored private(set) lazy var polling = makePolling(SystemPaceScheduler.shared)
+
+    func makePolling(_ scheduler: any PaceScheduler) -> PeriodicRound {
+        PeriodicRound(scheduler: scheduler, resume: .whenDue, pace: { RefreshPace($0).git },
+                      hasResult: { [weak self] in self?.statuses.isEmpty == false }) { [weak self] in await self?.refresh(quietly: true) }
     }
 
     /// A tela de Git abriu: consulta o diff de novo, porque o arquivo pode ter mudado com o mesmo status.

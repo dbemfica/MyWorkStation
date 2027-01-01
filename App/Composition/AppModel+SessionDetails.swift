@@ -55,7 +55,7 @@ final class SessionDetailsLoader {
     private(set) var changes: Changes?
 
     func load(_ id: SessionID, from model: AppModel) async {
-        guard let session = model.sessions.session(id) else { return }
+        guard let session = model.sessions.currentSession(id) else { return }
         let details = await Self.summary(session)
         guard !Task.isCancelled else { return }
         self.details = details

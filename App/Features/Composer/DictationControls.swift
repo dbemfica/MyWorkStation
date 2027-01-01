@@ -49,10 +49,10 @@ struct DictationControls: View {
     @ViewBuilder private var status: some View {
         switch phase {
         case .listening:
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+            PacedTimeline(\.dictation) { now in
                 HStack(spacing: Size.space1) {
                     Image(systemName: "waveform").foregroundStyle(Palette.recording)
-                    Text(UIText(.composerListeningDuration(duration: duration(at: context.date))))
+                    Text(UIText(.composerListeningDuration(duration: duration(at: now))))
                 }
                 .type(Typo.metadata).foregroundStyle(Palette.text)
             }

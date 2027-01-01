@@ -315,6 +315,7 @@ struct SessionWindowView: View {
             .foregroundStyle(Palette.text)
             .environment(\.fontPreferences, model.preferences.font)
             .navigationTitle(model.sessions.info(sessionID).map { UIText($0.titleText) } ?? UIText(.conversationSession))
+            .modifier(WindowActivityScope())
             .interfaceLanguage()
     }
 }

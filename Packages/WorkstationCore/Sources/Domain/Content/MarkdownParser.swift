@@ -9,13 +9,25 @@ public enum MarkdownParser {
         return blocks(in: lines[...])
     }
 
-    private static func blocks(in lines: ArraySlice<Substring>) -> [MarkdownBlock] {
+    /// Os blocos e a linha em que cada um começa, com a posição dela em `text`.
+    static func parseKeepingStarts(_ text: Substring) -> (blocks: [MarkdownBlock], starts: [(line: Int, position: String.Index)], lineCount: Int) {
+        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        let expanded = lines.map { $0.utf8.contains(UInt8(ascii: "\t")) ? Substring($0.replacingOccurrences(of: "\t", with: "    ")) : $0 }
+        var starts: [Int] = []
+        let blocks = blocks(in: expanded[...]) { starts.append($0) }
+        return (blocks, starts.map { ($0, lines[$0].startIndex) }, lines.count)
+    }
+
+    /// `onStart` recebe a primeira linha de cada bloco devolvido, na mesma ordem.
+    private static func blocks(in lines: ArraySlice<Substring>, onStart: (Int) -> Void = { _ in }) -> [MarkdownBlock] {
         var result: [MarkdownBlock] = []
         var paragraph: [String] = []
+        var paragraphStart = lines.startIndex
         var index = lines.startIndex
 
         func flushParagraph() {
             guard !paragraph.isEmpty else { return }
+            onStart(paragraphStart)
             result.append(.paragraph(paragraph.joined(separator: "\n")))
             paragraph = []
         }
@@ -28,19 +40,23 @@ public enum MarkdownParser {
                 index += 1
             case let .heading(level, text):
                 flushParagraph()
+                onStart(index)
                 result.append(.heading(level: level, text: text))
                 index += 1
             case let .fence(marker, length, info):
                 flushParagraph()
+                onStart(index)
                 let (block, next) = codeBlock(in: lines, from: index, marker: marker, length: length, info: info)
                 result.append(block)
                 index = next
             case .rule:
                 flushParagraph()
+                onStart(index)
                 result.append(.thematicBreak)
                 index += 1
             case .quote:
                 flushParagraph()
+                onStart(index)
                 var inner: [Substring] = []
                 while index < lines.endIndex, case let .quote(rest) = MarkdownLine.classify(lines[index]) {
                     inner.append(Substring(rest))
@@ -49,6 +65,7 @@ public enum MarkdownParser {
                 result.append(.quote(blocks(in: inner[...])))
             case .bullet, .ordered:
                 flushParagraph()
+                onStart(index)
                 let (block, next) = list(in: lines, from: index)
                 result.append(block)
                 index = next
@@ -56,10 +73,12 @@ public enum MarkdownParser {
                 if index + 1 < lines.endIndex, line.contains("|"),
                    let alignments = MarkdownLine.tableAlignments(lines[index + 1]) {
                     flushParagraph()
+                    onStart(index)
                     let (block, next) = table(in: lines, from: index, alignments: alignments)
                     result.append(block)
                     index = next
                 } else {
+                    if paragraph.isEmpty { paragraphStart = index }
                     paragraph.append(text)
                     index += 1
                 }

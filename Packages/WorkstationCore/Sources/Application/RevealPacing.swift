@@ -1,4 +1,7 @@
+import Domain
+
 /// Ritmo da entrega da resposta em blocos. Os testes trocam o relógio e a espera.
+/// `interval` e `idle` valem com a janela em foco; nos outros estados, vale `RefreshPace`.
 public struct RevealPacing: Sendable {
     public var interval: Duration
     public var idle: Duration
@@ -16,6 +19,14 @@ public struct RevealPacing: Sendable {
         self.idle = idle
         self.now = now
         self.sleep = sleep
+    }
+
+    /// Os dois prazos no estado da janela; `nil` suspende a entrega.
+    func pace(_ activity: WindowActivity) -> (interval: Duration, idle: Duration)? {
+        if activity == .focused { return (interval, idle) }
+        let pace = RefreshPace(activity)
+        guard let interval = pace.reveal, let idle = pace.revealIdle else { return nil }
+        return (interval, idle)
     }
 
     public static let origin = ContinuousClock.now

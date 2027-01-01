@@ -20,6 +20,25 @@ public struct MarkdownFormat: ContentFormat {
         return false
     }
 
+    /// Relê só as duas últimas linhas com texto do que já foi lido, que o fim novo pode completar: a última pode estar
+    /// incompleta, e a anterior pode ser o cabeçalho de uma tabela.
+    public func matches(_ text: String, after previous: String) -> Bool {
+        matches(String(text.utf8.dropFirst(Self.settledBytes(previous))) ?? text)
+    }
+
+    static func settledBytes(_ text: String) -> Int {
+        var text = text
+        return text.withUTF8 { bytes in
+            func isBreak(_ byte: UInt8) -> Bool { byte == UInt8(ascii: "\n") || byte == UInt8(ascii: "\r") }
+            var index = bytes.count
+            for _ in 0..<2 {
+                while index > 0, isBreak(bytes[index - 1]) { index -= 1 }
+                while index > 0, !isBreak(bytes[index - 1]) { index -= 1 }
+            }
+            return index
+        }
+    }
+
     /// `**negrito**`, `` `código` `` ou `[texto](destino)`.
     static func hasInlineMarkup(_ line: Substring) -> Bool {
         hasPair(of: "**", in: line) || hasPair(of: "`", in: line) || hasLink(in: line)

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Domain
 
 /// Roda um comando do usuário num shell próprio, sem entrada de teclado.
@@ -22,6 +23,8 @@ public final class ShellCommandsController {
         let output = ShellOutput()
         var execution: (any ShellExecution)?
         var isStopped = false
+        /// Ritmo da saída na tela. O primeiro trecho também espera o intervalo.
+        var batch: PacedBatch?
 
         init(session: SessionID) { self.session = session }
     }
@@ -34,16 +37,35 @@ public final class ShellCommandsController {
     private let shell: String
     private let home: String
     private let outputInterval: Duration
+    private let scheduler: any PaceScheduler
+    public private(set) var activity = WindowActivity.focused
     private var entries: [String: Entry] = [:]
 
+    /// - Parameter outputInterval: vale com uma janela em foco; nos outros estados, vale `RefreshPace`.
     public init(sessions: SessionsController, port: any ShellCommandPort, shell: String,
-                home: String = NSHomeDirectory(), outputInterval: Duration = .milliseconds(50)) {
+                home: String = NSHomeDirectory(), outputInterval: Duration = .milliseconds(50),
+                scheduler: any PaceScheduler = SystemPaceScheduler.shared) {
+        self.scheduler = scheduler
         self.sessions = sessions
         self.port = port
         self.shell = shell
         self.home = home
         self.outputInterval = outputInterval
         sessions.onUserCommandsRemoved = { [weak self] ids in ids.forEach { self?.stop($0) } }
+        sessions.absorbCommands = { [weak self] in self?.absorb($0) }
+    }
+
+    private var interval: Duration? { activity == .focused ? outputInterval : RefreshPace(activity).command }
+
+    /// Troca o ritmo da saída na tela, sem tocar nos processos.
+    public func setActivity(_ new: WindowActivity) {
+        guard new != activity else { return }
+        let catchesUp = new.catchesUp(from: activity)
+        activity = new
+        for entry in entries.values {
+            if catchesUp { entry.batch?.flush() }
+            entry.batch?.setInterval(interval)
+        }
     }
 
     /// Comandos em execução agora.
@@ -58,6 +80,9 @@ public final class ShellCommandsController {
         item.startedByUser = true
         let activity = item.id
         let entry = Entry(session: id)
+        entry.batch = PacedBatch(scheduler: scheduler, interval: interval, leading: false) { [weak self] in
+            self?.publish(activity, shows: true)
+        }
         entries[activity] = entry
         sessions.updateDraft(id, "")
         sessions.mutate(id) { $0.startActivity(item) }
@@ -85,6 +110,7 @@ public final class ShellCommandsController {
 
     /// Leva o comando e o fim da saída para o contexto da próxima mensagem ao agente.
     public func attach(_ activity: String, to id: SessionID) {
+        publish(activity, shows: false)
         guard let item = sessions.session(id)?.activities.first(where: { $0.id == activity }) else { return }
         let title = item.title.replacingOccurrences(of: "\n", with: " ")
         let isCut = item.output.count > Self.attachmentLimit
@@ -102,7 +128,7 @@ public final class ShellCommandsController {
             if entry.isStopped { await execution.terminate() }
             await receive(execution.output, activity: activity, entry: entry)
             let code = await execution.exitCode
-            let last = await entry.output.snapshot()
+            let last = entry.output.snapshot()
             finish(activity, entry, last, exitCode: Int(code), state: entry.isStopped ? .declined : code == 0 ? .completed : .failed)
         } catch {
             let message = (error as? NormalizedError)?.message ?? CredentialRedaction.redact(error.localizedDescription)
@@ -110,28 +136,37 @@ public final class ShellCommandsController {
         }
     }
 
-    /// Lê e limpa a saída fora da thread principal; a tela recebe no máximo uma publicação por intervalo.
+    /// Lê e limpa a saída fora da thread principal. Só o primeiro trecho depois de cada leitura passa por ela.
     private func receive(_ output: AsyncStream<String>, activity: String, entry: Entry) async {
-        let interval = outputInterval, buffer = entry.output
+        let buffer = entry.output
         await Task.detached(priority: .userInitiated) { [weak self] in
-            for await chunk in output where await buffer.append(chunk) {
-                Task.detached { [weak self] in
-                    try? await Task.sleep(for: interval)
-                    let text = await buffer.snapshot()
-                    await self?.publish(activity, text)
-                }
+            for await chunk in output where buffer.append(chunk) {
+                Task { @MainActor [weak self] in self?.arrived(activity) }
             }
         }.value
     }
 
-    private func publish(_ activity: String, _ output: ShellOutput.Text) {
-        // Um lote que sobrou do fim do comando não muda o item já fechado.
+    private func arrived(_ activity: String) {
+        // Um aviso que sobrou do fim do comando não muda o item já fechado.
         guard let entry = entries[activity] else { return }
-        sessions.mutate(entry.session, .stream(message: nil, activities: [activity])) { $0.setOutput(output.text, cut: output.isCut, of: activity) }
+        entry.batch?.note()
+        sessions.onStreamInput?()
+    }
+
+    /// Leva a saída acumulada à sessão e, com `shows`, à tela.
+    private func publish(_ activity: String, shows: Bool) {
+        guard let entry = entries[activity], shows || entry.output.hasNews else { return }
+        let output = entry.output.snapshot()
+        sessions.setCommandOutput(output.text, cut: output.isCut, of: activity, in: entry.session, shows: shows)
+    }
+
+    private func absorb(_ id: SessionID?) {
+        for (activity, entry) in entries where id == nil || entry.session == id { publish(activity, shows: false) }
     }
 
     private func finish(_ activity: String, _ entry: Entry, _ output: ShellOutput.Text, exitCode: Int?, state: ActivityItem.State) {
         entries[activity] = nil
+        entry.batch?.cancel()
         sessions.mutate(entry.session) {
             $0.setOutput(output.text, cut: output.isCut, of: activity)
             $0.updateActivity(ActivityUpdate(id: activity, exitCode: exitCode, state: state))
@@ -139,34 +174,49 @@ public final class ShellCommandsController {
     }
 }
 
-/// Saída acumulada de um comando, sem sequências de controle e com memória limitada.
-actor ShellOutput {
+/// Saída acumulada de um comando, sem sequências de controle e com memória limitada. Quem lê o comando escreve fora
+/// da thread principal; a trava deixa a gravação e as ações lerem o texto atual na hora.
+final class ShellOutput: Sendable {
     typealias Text = (text: String, isCut: Bool)
 
     /// Uma linha sem fim é quebrada aqui, para o limite de linhas também limitar os bytes.
     private static let lineLimit = 16 * 1024
-    private var scrollback = TerminalScrollback(maxLines: 2000)
-    private var lineLength = 0
-    private var isScheduled = false
 
-    /// Devolve `true` quando é preciso agendar uma publicação.
+    private struct State {
+        var scrollback = TerminalScrollback(maxLines: 2000)
+        var lineLength = 0
+        var hasNews = false
+    }
+
+    private let state = Mutex(State())
+
+    /// Chegou algo desde a última leitura.
+    var hasNews: Bool { state.withLock { $0.hasNews } }
+
+    /// Devolve `true` no primeiro trecho depois de cada leitura, quando é preciso avisar.
     func append(_ chunk: String) -> Bool {
-        if let end = chunk.utf8.lastIndex(of: UInt8(ascii: "\n")) {
-            lineLength = chunk.utf8.distance(from: end, to: chunk.utf8.endIndex) - 1
-        } else {
-            lineLength += chunk.utf8.count
+        state.withLock { state in
+            if let end = chunk.utf8.lastIndex(of: UInt8(ascii: "\n")) {
+                state.lineLength = chunk.utf8.distance(from: end, to: chunk.utf8.endIndex) - 1
+            } else {
+                state.lineLength += chunk.utf8.count
+            }
+            state.scrollback.append(chunk)
+            if state.lineLength > Self.lineLimit {
+                state.scrollback.append("\n")
+                state.lineLength = 0
+            }
+            defer { state.hasNews = true }
+            return !state.hasNews
         }
-        scrollback.append(chunk)
-        if lineLength > Self.lineLimit {
-            scrollback.append("\n")
-            lineLength = 0
-        }
-        defer { isScheduled = true }
-        return !isScheduled
     }
 
     func snapshot() -> Text {
-        isScheduled = false
+        // Só a cópia fica na trava: montar o texto não segura quem lê o comando.
+        let scrollback = state.withLock { state in
+            state.hasNews = false
+            return state.scrollback
+        }
         var text = scrollback.text
         while text.hasSuffix("\n") { text.removeLast() }
         return (text, scrollback.droppedLines > 0)

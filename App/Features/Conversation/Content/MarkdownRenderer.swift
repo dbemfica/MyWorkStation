@@ -18,6 +18,17 @@ struct MarkdownRenderer: ContentRenderer {
         return blocks
     }
 
+    /// Lê só o que pode ter mudado e prepara as cores só dos blocos novos.
+    nonisolated func prepare(_ text: String, after previous: PreparedContent) -> PreparedValue {
+        let last = previous.progress as? MarkdownDocument
+        let document = last?.updated(text) ?? MarkdownDocument(text)
+        // O primeiro desenho de um texto longo sai sem as cores: só uma leitura continuada já as preparou.
+        let known = last?.blocks ?? []
+        let kept = zip(document.blocks, known).prefix { $0 == $1 }.count
+        highlighter.warm(Array(document.blocks[kept...]))
+        return PreparedValue(value: document.blocks, progress: document)
+    }
+
     /// Sem as cores: `MarkdownCodeBlock` as pede quando aparece.
     nonisolated func prepareFirstDisplay(_ text: String) -> any Sendable { MarkdownParser.parse(text) }
 
@@ -32,15 +43,30 @@ struct MarkdownView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.conversationGap) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+            ForEach(MarkdownChunk.chunks(of: blocks)) { chunk in
+                RestingChunk(content: chunk, canRest: chunk.canRest) { MarkdownBlocks(blocks: $0.blocks, start: $0.id) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+    }
+}
+
+/// Blocos seguidos de uma resposta; `start` é a posição do primeiro nela.
+struct MarkdownBlocks: View {
+    let blocks: [MarkdownBlock]
+    let start: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Size.conversationGap) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { offset, block in
+                let index = start + offset
                 MarkdownBlockView(block: block)
                     // Completa os 24 pt entre seções; o primeiro título fica no alto da resposta.
                     .padding(.top, index > 0 && block.isHeading ? Size.conversationSectionGap - Size.conversationGap : 0)
                     .modifier(BlockFadeIn(index: index))
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .textSelection(.enabled)
     }
 }
 
@@ -182,6 +208,7 @@ private struct MarkdownBlockView: View {
     let block: MarkdownBlock
 
     var body: some View {
+        let _ = BodyCounter.hitContentPiece()
         switch block {
         case let .heading(level, text):
             MarkdownInlineView(text: text, style: Self.headingStyle(level))

@@ -114,10 +114,8 @@ private struct DashboardRefresh: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .task(id: model.dashboardSources) {
-                await model.dashboard.refresh()
-                await model.dashboard.keepFresh { NSApplication.shared.occlusionState.contains(.visible) }
-            }
+            .modifier(UsesRound(round: model.dashboard.polling))
+            .onChange(of: model.dashboardSources) { model.dashboard.polling.runNow() }
             .onChange(of: model.dashboardIssues) { model.dashboard.update() }
     }
 }
@@ -128,8 +126,8 @@ private struct DashboardAge: View {
 
     var body: some View {
         if let date = model.dashboard.lastRead {
-            TimelineView(.periodic(from: date, by: 60)) { context in
-                Text(DashboardLabels.updated(date, now: max(context.date, Date()))).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+            PacedTimeline(\.dashboardAge, from: date) { now in
+                Text(DashboardLabels.updated(date, now: now)).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
             }
         }
     }

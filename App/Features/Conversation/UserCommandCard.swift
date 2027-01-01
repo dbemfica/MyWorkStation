@@ -45,7 +45,7 @@ struct UserCommandCard: View {
                 .textSelection(.enabled)
             Spacer(minLength: Size.space2)
             if item.state == .running {
-                ProgressView().controlSize(.mini).accessibilityHidden(true)
+                ActivitySpinner().accessibilityHidden(true)
             } else {
                 StatusGlyph(symbol: item.state.symbol, tone: item.state.tone)
             }

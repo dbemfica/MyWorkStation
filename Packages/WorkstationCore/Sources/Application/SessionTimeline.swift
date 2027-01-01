@@ -13,6 +13,8 @@ public final class MessageNode: Identifiable {
     /// O texto só repete uma pergunta com o cartão aberto: a linha não aparece até ela ser respondida.
     public fileprivate(set) var repeatsQuestion = false
     @ObservationIgnored fileprivate var reveal: StreamReveal?
+    /// Texto na tela, lido sem observar: quem o usa não é refeito a cada trecho.
+    fileprivate var unobservedText: String { _shown.text }
 
     fileprivate init(_ message: Message) {
         self.id = message.id
@@ -95,7 +97,24 @@ public final class SessionTimeline {
     @ObservationIgnored public private(set) var openingMessages: [UUID: String?] = [:]
     /// `entranceKeys` do que já existia quando a conversa foi montada, pelo mesmo motivo.
     @ObservationIgnored public private(set) var openingKeys: Set<String> = []
+    /// O mesmo que `openingKeys`, para o que existe agora.
+    public var entranceKeys: Set<String> { Set(blocks.values.flatMap(\.block.entranceKeys)) }
+    /// O mesmo que `openingMessages`, para o que a tela mostra agora.
+    public var shownMessages: [UUID: String?] { messages.mapValues { $0.shown.isStreamingAnswer ? $0.shown.text : nil } }
+    /// Textos na tela num bloco, sem observar as mensagens.
+    public func unobservedTexts(_ blockID: String) -> [String] {
+        let shown: [UUID] = switch blocks[blockID]?.block {
+        case .message(let message): [message.id]
+        case .turn(let turn): turn.segments.compactMap(\.message?.id)
+        case .segment, .turnFiles, .activities, nil: []
+        }
+        return shown.compactMap { messages[$0]?.unobservedText }
+    }
     @ObservationIgnored private let pacing: RevealPacing
+    /// Janela mais ativa entre as que mostram a conversa.
+    @ObservationIgnored private var activity: WindowActivity
+    /// Segura o texto já mostrado durante uma troca de estado, para ela gerar uma mudança só.
+    @ObservationIgnored private var isHolding = false
     /// Mensagens com texto retido à espera do prazo.
     @ObservationIgnored private var held: Set<UUID> = []
     /// Alguma mensagem estava escondida na última comparação completa.
@@ -103,7 +122,8 @@ public final class SessionTimeline {
     /// Uma espera só por conversa, cancelada quando a conversa sai da memória.
     @ObservationIgnored private let timer = RevealTimer()
 
-    init(_ session: AgentSession, hidesActivity: Bool, pacing: RevealPacing = RevealPacing()) {
+    init(_ session: AgentSession, hidesActivity: Bool, pacing: RevealPacing = RevealPacing(), activity: WindowActivity = .focused) {
+        self.activity = activity
         self.hidesActivity = hidesActivity
         self.pacing = pacing
         for message in session.messages {
@@ -112,18 +132,53 @@ public final class SessionTimeline {
         // O que já existe quando a conversa é montada aparece de imediato.
         for message in session.messages where message.isStreamingAnswer {
             let node = MessageNode(message)
-            node.reveal = StreamReveal(showing: message.text, interval: pacing.interval, idle: pacing.idle)
+            node.reveal = newReveal(showing: message.text)
             node.shown = message
             messages[message.id] = node
         }
         sync(session)
     }
 
+    private func newReveal(showing text: String = "") -> StreamReveal {
+        let pace = pacing.pace(activity) ?? (pacing.interval, pacing.idle)
+        return StreamReveal(showing: text, interval: pace.interval, idle: pace.idle)
+    }
+
+    /// Segura a tela até `setActivity`, enquanto os dados atrasados entram.
+    func hold() { isHolding = true }
+
+    /// Troca o ritmo da resposta em andamento. De volta à vista ou ao foco, tudo o que chegou aparece de uma vez.
+    func setActivity(_ new: WindowActivity) {
+        guard new != activity || isHolding else { return }
+        isHolding = false
+        let catchesUp = new.catchesUp(from: activity)
+        let changesPace = new != activity
+        activity = new
+        if changesPace { timer.cancel() }
+        guard let pace = pacing.pace(new) else { return }
+        let now = pacing.now()
+        var changed = false
+        for node in messages.values where node.message.isStreamingAnswer {
+            var reveal = node.reveal ?? newReveal()
+            if changesPace { reveal.setPace(interval: pace.interval, idle: pace.idle, now: now) }
+            // O texto que entrou enquanto a tela estava segura segue o prazo normal quando o estado é o mesmo.
+            if catchesUp { reveal.releaseAll(node.message.text, now: now) } else { reveal.update(node.message.text, now: now) }
+            node.reveal = reveal
+            if reveal.deadline == nil { held.remove(node.id) } else { held.insert(node.id) }
+            let shown = node.message.showing(reveal.displayed)
+            if node.shown != shown { node.shown = shown; changed = true }
+        }
+        if changed { shownRevision += 1 }
+        schedule()
+    }
+
     /// Atualiza `shown` a partir da mensagem. Devolve `true` quando o que está na tela mudou.
     private func present(_ node: MessageNode) -> Bool {
         var shown = node.message
         if shown.isStreamingAnswer {
-            var reveal = node.reveal ?? StreamReveal(interval: pacing.interval, idle: pacing.idle)
+            // Sem janela à vista, o texto espera no nó. `setActivity` o mostra na volta.
+            guard !isHolding, pacing.pace(activity) != nil else { return false }
+            var reveal = node.reveal ?? newReveal()
             reveal.update(shown.text, now: pacing.now())
             node.reveal = reveal
             if reveal.deadline == nil { held.remove(node.id) } else { held.insert(node.id) }
@@ -150,7 +205,7 @@ public final class SessionTimeline {
 
     /// Agenda a próxima entrega. Um prazo que só ficou mais distante não troca a espera em curso.
     private func schedule() {
-        guard let deadline = held.compactMap({ messages[$0]?.reveal?.deadline }).min() else {
+        guard !isHolding, pacing.pace(activity) != nil, let deadline = held.compactMap({ messages[$0]?.reveal?.deadline }).min() else {
             timer.cancel()
             return
         }
@@ -335,6 +390,12 @@ private final class RevealTimer {
 extension Message {
     /// Resposta do agente ainda chegando, a única entregue em blocos.
     var isStreamingAnswer: Bool { role == .agent && state == .streaming }
+
+    func showing(_ text: String) -> Message {
+        var copy = self
+        copy.text = text
+        return copy
+    }
 
     /// Só o que decide o agrupamento em turnos.
     var structure: Message {

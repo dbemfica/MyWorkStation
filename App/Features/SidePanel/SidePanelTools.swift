@@ -299,7 +299,9 @@ struct DevicePanelView: View {
     let sessionID: SessionID
     @State private var devices: [DeviceTarget] = []
     @State private var selected: String?
-    @State private var mirror = DeviceMirror()
+    /// Espelho do dispositivo escolhido, dividido com os outros painéis que o mostram.
+    @State private var mirror: DeviceMirror?
+    @State private var listError: AppText?
     @State private var mirroring = true
 
     private var device: DeviceTarget? { devices.first { $0.id == selected } }
@@ -317,8 +319,8 @@ struct DevicePanelView: View {
                 IconButton(symbol: "arrow.clockwise", label: UIText(.panelRefreshDevices), size: 24) { Task { await reload() } }
             }
             Toggle(UIText(.panelMirrorScreen), isOn: $mirroring).clickableCursor()
-            if let error = mirror.error { Text(error).type(Typo.caption).foregroundStyle(Palette.textSecondary) }
-            if let frame = mirror.frame {
+            if let error = listError ?? mirror?.error { Text(error).type(Typo.caption).foregroundStyle(Palette.textSecondary) }
+            if let mirror, mirror.deviceID == device?.id, let frame = mirror.frame {
                 Image(nsImage: frame).resizable().scaledToFit()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityLabel(UIText(device.map { .panelDeviceScreen(name: $0.name) } ?? .panelDeviceScreenUnnamed))
@@ -339,21 +341,17 @@ struct DevicePanelView: View {
         }
         .padding(Size.space4)
         .task { await reload() }
-        .task(id: "\(selected ?? "")-\(mirroring)-\(device?.isRunning == true)") {
-            mirror.show(device)
-            guard mirroring, let device, device.isRunning else { return }
-            await mirror.run(device, isVisible: { NSApplication.shared.occlusionState.contains(.visible) }) {
-                try await model.capture.screenshot($0)
-            }
-        }
+        .onChange(of: device?.id) { mirror = device.map { model.mirrors.mirror(for: $0) } }
+        .modifier(UsesRound(round: mirroring && device?.isRunning == true ? mirror?.round : nil))
     }
 
     private func reload() async {
         do {
             devices = try await model.capture.devices()
+            listError = nil
             if selected == nil || !devices.contains(where: { $0.id == selected }) { selected = devices.first?.id }
         } catch {
-            mirror.error = WorkspaceErrorText.describe(error)
+            listError = WorkspaceErrorText.describe(error)
         }
     }
 }

@@ -101,7 +101,7 @@ extension AppModel {
     /// Prefere o arquivo original: a prévia guardada na sessão é reduzida. O bloco do turno não carrega a saída da ação,
     /// por isso ela é lida da sessão.
     func generatedImageSource(_ shown: ActivityItem, in id: SessionID) -> CopiedItem? {
-        let item = sessions.session(id)?.activities.last { $0.id == shown.id } ?? shown
+        let item = sessions.currentSession(id)?.activities.last { $0.id == shown.id } ?? shown
         if let path = Self.savedImagePath(item), generatedFiles.locator.exists(path) {
             return .file(URL(fileURLWithPath: path))
         }
