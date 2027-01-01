@@ -35,6 +35,46 @@ extension AppFlowTests {
             try await app.expectFollowingEnd(showing: "[17-5]")
         }
     }
+
+    /// Só a tela montada tem a pilha preguiçosa. Um cartão curto abaixo da resposta que cresce também a fazia sumir.
+    @Test("a resposta longa continua desenhada com um comando abaixo dela")
+    func longAnswerStaysDrawnAboveACommand() async throws {
+        try await HeadlessApp.run { app in
+            let (session, answer) = try await app.openGrowingAnswer(pacing: RevealPacing(interval: .zero, idle: .seconds(60)))
+            for step in 0..<12 {
+                app.append((0..<8).map { paragraph("[\(step)-\($0)]") }.joined(), to: answer, in: session)
+                if step == 3 {
+                    app.model.sessions.updateDraft(session, "!eco")
+                    #expect(app.model.shellCommands.runDraft(session))
+                }
+                for _ in 0..<12 {
+                    app.window.contentView?.layoutSubtreeIfNeeded()
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+            }
+            try await app.expectFollowingEnd(showing: "[11-7]")
+        }
+    }
+
+    /// Só a tela montada mostra o que a pilha preguiçosa desenha ao abrir: com respostas longas no histórico, a conversa
+    /// abria sem a última pergunta.
+    @Test("conversa com respostas longas abre no fim, com a última pergunta à vista", arguments: [false, true])
+    func longHistoryOpensAtTheEnd(inTurns: Bool) async throws {
+        try await HeadlessApp.run { app in
+            try await app.connect("Agente simulado")
+            try await app.press("Agentes")
+            var session = try #require(app.model.sessions.selectedSession)
+            session.status = .completed
+            session.messages = (0..<12).flatMap { turn -> [Message] in
+                let run = inTurns ? RunID("turno-\(turn)") : nil
+                return [Message(role: .user, text: "Pergunta \(turn)", runID: run),
+                        Message(role: .agent, text: (0..<(turn % 3 == 0 ? 90 : 4)).map { paragraph("[h\(turn)-\($0)]") }.joined(), runID: run)]
+            } + [Message(role: .user, text: "Última pergunta simulada"), Message(role: .agent, text: "Resposta curta final.")]
+            app.model.sessions.restore(sessions: [session], selected: session.id, favorites: [])
+            try await app.waitUntil("última pergunta à vista") { app.text(containing: "Última pergunta simulada") != nil }
+            try await app.expectFollowingEnd(showing: "Resposta curta final.")
+        }
+    }
 }
 
 private func paragraph(_ mark: String) -> String { mark + String(repeating: " palavra de exemplo", count: 27) + "\n\n" }

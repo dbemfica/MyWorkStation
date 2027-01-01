@@ -13,6 +13,8 @@ public final class MessageNode: Identifiable {
     /// O texto só repete uma pergunta com o cartão aberto: a linha não aparece até ela ser respondida.
     public fileprivate(set) var repeatsQuestion = false
     @ObservationIgnored fileprivate var reveal: StreamReveal?
+    /// Texto na tela, lido sem observar: quem o usa não é refeito a cada trecho.
+    fileprivate var unobservedText: String { _shown.text }
 
     fileprivate init(_ message: Message) {
         self.id = message.id
@@ -99,6 +101,15 @@ public final class SessionTimeline {
     public var entranceKeys: Set<String> { Set(blocks.values.flatMap(\.block.entranceKeys)) }
     /// O mesmo que `openingMessages`, para o que a tela mostra agora.
     public var shownMessages: [UUID: String?] { messages.mapValues { $0.shown.isStreamingAnswer ? $0.shown.text : nil } }
+    /// Textos na tela num bloco, sem observar as mensagens.
+    public func unobservedTexts(_ blockID: String) -> [String] {
+        let shown: [UUID] = switch blocks[blockID]?.block {
+        case .message(let message): [message.id]
+        case .turn(let turn): turn.segments.compactMap(\.message?.id)
+        case .segment, .turnFiles, .activities, nil: []
+        }
+        return shown.compactMap { messages[$0]?.unobservedText }
+    }
     @ObservationIgnored private let pacing: RevealPacing
     /// Janela mais ativa entre as que mostram a conversa.
     @ObservationIgnored private var activity: WindowActivity
