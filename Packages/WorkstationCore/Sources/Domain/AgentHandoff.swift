@@ -301,17 +301,22 @@ public enum HandoffPlanner {
     /// Há mensagens que a conta ainda não recebeu.
     public static func hasNews(_ session: AgentSession, for account: AgentAccountRef) -> Bool {
         let scan = scan(session, for: account, before: nil)
-        return scan.unknown.contains { text(of: session.messages[$0], folder: session.workingDirectory) != nil }
+        return scan.unknown.contains { text(of: session.messages[$0], folder: session.workingDirectory, redact: { $0 }) != nil }
+    }
+
+    /// Há algo na conversa, além dos avisos do app, que a conta pode não conhecer. Mais barato que montar a seleção.
+    public static func hasUnknown(_ session: AgentSession, for account: AgentAccountRef, before messageID: UUID? = nil) -> Bool {
+        scan(session, for: account, before: messageID).unknown.contains { session.messages[$0].role != .system }
     }
 
     public static func plan(_ session: AgentSession, for account: AgentAccountRef, before messageID: UUID? = nil, budget: Int = budget,
-                            redact: (String) -> String = { $0 }) -> HandoffPlan {
+                            redact: (String) -> String = CredentialRedaction.redact) -> HandoffPlan {
         let scan = scan(session, for: account, before: messageID)
         var items: [Item] = []
-        let records = records(session, scan: scan, limit: min(budget, recordsBudget), redact: redact)
+        let (records, changedFiles) = records(session, scan: scan, limit: min(budget, recordsBudget), redact: redact)
         for index in scan.unknown {
             let message = session.messages[index]
-            if let text = text(of: message, folder: session.workingDirectory) {
+            if let text = text(of: message, folder: session.workingDirectory, redact: redact) {
                 items.append(Item(entry: .init(id: message.id, role: message.role == .user ? .user : .agent, text: text)))
             }
             if let record = records[message.id] { items.append(record) }
@@ -322,10 +327,15 @@ public enum HandoffPlanner {
         }
         let room = budget - overhead
         let essentials = essentials(items)
-        let shares = shares(essentials.map { items[$0].entry.text.count }, room: room * 3 / 4)
+        func limit(_ index: Int) -> Int { items[index].entry.role == .record ? recordLimit : entryLimit }
+        let sizes = essentials.map { items[$0].entry.text.count }
+        // Os essenciais vão inteiros se couberem. Senão, os outros itens guardam só o que ocupam, até um quarto do espaço.
+        let others = items.indices.filter { !essentials.contains($0) }.reduce(0) { $0 + min(items[$1].entry.text.count, limit($1)) + HandoffText.entryOverhead }
+        let fits = sizes.reduce(0) { $0 + $1 + HandoffText.entryOverhead } <= room
+        let shares = shares(sizes, room: fits ? room : room - min(room / 4, others))
         var trimmed: Set<Int> = []
         for index in items.indices {
-            let limit = essentials.firstIndex(of: index).map { shares[$0] } ?? (items[index].entry.role == .record ? recordLimit : entryLimit)
+            let limit = essentials.firstIndex(of: index).map { shares[$0] } ?? limit(index)
             guard items[index].entry.text.count > limit else { continue }
             items[index].entry.text = shortened(items[index].entry.text, to: limit)
             trimmed.insert(index)
@@ -333,7 +343,7 @@ public enum HandoffPlanner {
         let chosen = choose(items, essentials: essentials, room: room)
         return HandoffPlan(mode: scan.isKnown ? .resume : .fresh, entries: chosen.sorted().map { items[$0].entry },
                            omitted: items.indices.filter { !chosen.contains($0) }.compactMap { items[$0].entry.id },
-                           trimmed: chosen.intersection(trimmed).count, examined: scan.examined, changedFiles: items.contains { $0.changesFiles })
+                           trimmed: chosen.intersection(trimmed).count, examined: scan.examined, changedFiles: changedFiles)
     }
 
     // MARK: O que falta
@@ -371,19 +381,20 @@ public enum HandoffPlanner {
     }
 
     /// Texto que entra no histórico; `nil` quando a mensagem não faz parte da conversa que o agente deve conhecer.
-    private static func text(of message: Message, folder: String?) -> String? {
+    /// O que foi anexado a ela passa por `redact`, porque pode vir de um serviço. O que a pessoa e os agentes escreveram vai como está.
+    private static func text(of message: Message, folder: String?, redact: (String) -> String) -> String? {
         var text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
         switch message.role {
         case .system: return nil
         case .user:
             guard message.state == .completed else { return nil }
             let context = message.contextSnapshot
+            var attached = ContextRendering.append(context, to: "")
             let files = context.filter { $0.kind == .file }.map { relative($0.externalID ?? $0.title, folder: folder) }
-            text = ContextRendering.append(context, to: text)
-            if !files.isEmpty { text += "\n\nArquivos anexados pelo usuário:\n" + files.map { "- " + $0 }.joined(separator: "\n") }
-            text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !files.isEmpty { attached += "\n\nArquivos anexados pelo usuário:\n" + files.map { "- " + $0 }.joined(separator: "\n") }
             let names = message.attachmentList.map(\.name)
-            if !names.isEmpty { text += (text.isEmpty ? "" : "\n") + "(anexos não reenviados: \(names.joined(separator: ", ")))" }
+            if !names.isEmpty { attached += "\n(anexos não reenviados: \(names.joined(separator: ", ")))" }
+            if !attached.isEmpty { text = (text + redact(attached)).trimmingCharacters(in: .whitespacesAndNewlines) }
         case .agent:
             if !text.isEmpty, message.state != .completed { text += "\n(resposta interrompida)" }
         }
@@ -396,40 +407,41 @@ public enum HandoffPlanner {
         var entry: HandoffPlan.Entry
         /// Registro com arquivo alterado ou falha: entra antes do restante da conversa.
         var isImportant = false
-        var changesFiles = false
     }
 
-    /// Um registro por mensagem, com o que os agentes fizeram depois dela. Sem argumentos e só com a saída das falhas ainda abertas.
+    /// Um registro por mensagem, com o que os agentes fizeram depois dela, e se algum arquivo mudou, mesmo sem caber no registro.
+    /// Sem argumentos e só com a saída dos comandos que falharam e não deram certo depois.
     /// Vai da ação mais nova à mais antiga e para no que já não caberia: `redact` custa caro numa conversa longa.
-    private static func records(_ session: AgentSession, scan: Scan, limit: Int, redact: (String) -> String) -> [UUID: Item] {
-        guard !scan.unknown.isEmpty, !session.activities.isEmpty else { return [:] }
+    private static func records(_ session: AgentSession, scan: Scan, limit: Int, redact: (String) -> String) -> (items: [UUID: Item], changedFiles: Bool) {
+        guard !scan.unknown.isEmpty, !session.activities.isEmpty else { return ([:], false) }
         let anchors = Set(scan.unknown.map { session.messages[$0].id })
-        var lines: [UUID: [String]] = [:], important: Set<UUID> = [], changed: Set<UUID> = []
+        var lines: [UUID: [String]] = [:], seen: [UUID: Set<String>] = [:], important: Set<UUID> = [], changedFiles = false
         // Comandos que deram certo depois: a falha anterior deles já foi resolvida.
         var succeeded: Set<String> = [], outputs = 0
         // Arquivos alterados e falhas têm espaço próprio, então os comandos comuns não os tiram da conta.
         var used = 0, usedByImportant = 0
         for item in session.activities.reversed() {
             guard let anchor = item.afterMessageID, anchors.contains(anchor), !item.isUserCommand else { continue }
-            if item.kind == .fileChange { changed.insert(anchor) }
-            if item.state == .completed { succeeded.insert(item.title) }
+            if item.kind == .fileChange { changedFiles = true }
+            if item.kind == .command, item.state == .completed { succeeded.insert(item.title) }
             let isImportant = item.kind == .fileChange || item.state == .failed
             guard (isImportant ? usedByImportant : used) < limit, var line = describe(item, folder: session.workingDirectory, redact: redact) else { continue }
             line = "- " + line
             if isImportant { important.insert(anchor) }
-            guard lines[anchor]?.contains(line) != true else { continue }
-            if item.state == .failed, outputs < failuresWithOutput, !succeeded.contains(item.title),
+            guard seen[anchor, default: []].insert(line).inserted else { continue }
+            if item.kind == .command, item.state == .failed, outputs < failuresWithOutput, !succeeded.contains(item.title),
                let output = failureOutput(item, folder: session.workingDirectory, redact: redact) {
-                line += output
-                outputs += 1
+                line += output.text
+                if output.isKnown { outputs += 1 }
             }
             lines[anchor, default: []].append(line)
             if isImportant { usedByImportant += line.count } else { used += line.count }
         }
-        return lines.reduce(into: [:]) { result, pair in
+        let items: [UUID: Item] = lines.reduce(into: [:]) { result, pair in
             result[pair.key] = Item(entry: .init(role: .record, text: "Ações do agente:\n" + pair.value.reversed().joined(separator: "\n")),
-                                    isImportant: important.contains(pair.key), changesFiles: changed.contains(pair.key))
+                                    isImportant: important.contains(pair.key))
         }
+        return (items, changedFiles)
     }
 
     /// Caminho dentro do projeto; de fora dele, só o nome.
@@ -440,17 +452,19 @@ public enum HandoffPlanner {
 
     private static func root(_ folder: String?) -> String? { folder.map { $0.hasSuffix("/") ? $0 : $0 + "/" } }
 
-    /// Fim da saída, a partir de uma linha inteira. O filtro vê a saída toda antes do corte, que não pode partir um segredo ao meio.
-    private static func failureOutput(_ item: ActivityItem, folder: String?, redact: (String) -> String) -> String? {
+    /// Fim da saída, a partir de uma linha inteira. O filtro vê tudo o que foi guardado antes do corte, que não pode partir um
+    /// segredo ao meio. Se o fim não foi guardado, diz isso: o começo da saída não pode passar por resultado.
+    private static func failureOutput(_ item: ActivityItem, folder: String?, redact: (String) -> String) -> (text: String, isKnown: Bool)? {
         guard !item.output.isEmpty else { return nil }
-        var output = redact(item.output).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let final = item.finalOutput else { return (" (fim da saída indisponível)", false) }
+        var output = (item.outputTruncated ? CredentialRedaction.redactTail(final, with: redact) : redact(final)).trimmingCharacters(in: .whitespacesAndNewlines)
         if let root = root(folder) { output = output.replacingOccurrences(of: root, with: "") }
         if output.count > failureOutputLimit {
             output = String(output.suffix(failureOutputLimit))
             if let end = output.firstIndex(where: \.isNewline) { output = String(output[output.index(after: end)...]) }
         }
         guard !output.isEmpty else { return nil }
-        return "\n  Fim da saída:\n" + output.split(whereSeparator: \.isNewline).map { "    " + $0 }.joined(separator: "\n")
+        return ("\n  Fim da saída:\n" + output.split(whereSeparator: \.isNewline).map { "    " + $0 }.joined(separator: "\n"), true)
     }
 
     private static func describe(_ item: ActivityItem, folder: String?, redact: (String) -> String) -> String? {
@@ -459,15 +473,15 @@ public enum HandoffPlanner {
         case .fileChange:
             let path = item.input ?? item.title
             let isPath = path.hasPrefix("/") || path.hasPrefix("~") || root(folder).map(path.hasPrefix) == true
-            text = "alterou " + (isPath ? relative(path, folder: folder) : item.title)
+            text = redact("alterou " + (isPath ? relative(path, folder: folder) : item.title))
         case .command:
-            text = item.title.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+            // Inteiro: um segredo pode continuar na linha seguinte.
+            text = redact(item.title).split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
             if let root = root(folder) { text = text.replacingOccurrences(of: root, with: "") }
             text = "executou " + text
-        case .mcpToolCall: text = "usou " + item.title
+        case .mcpToolCall: text = redact("usou " + item.title)
         case .search, .toolCall, .webSearch, .imageGeneration, .reasoning, .plan: return nil
         }
-        text = redact(text)
         if text.count > commandLimit { text = String(text.prefix(commandLimit)) + "…" }
         switch item.state {
         case .failed: text += item.exitCode.map { " (falhou, código \($0))" } ?? " (falhou)"
@@ -508,6 +522,7 @@ public enum HandoffPlanner {
     private static func shortened(_ text: String, to limit: Int) -> String {
         let note = "\n[… trecho cortado …]\n"
         let space = limit - note.count
+        guard limit > 0 else { return "" }
         guard space > 0 else { return String(text.prefix(max(0, limit - 1))) + "…" }
         return text.prefix(space - space / 3) + note + text.suffix(space / 3)
     }

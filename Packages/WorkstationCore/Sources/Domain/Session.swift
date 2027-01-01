@@ -505,7 +505,7 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
             merged.afterMessageID = activities[i].afterMessageID
             merged.startedAt = activities[i].startedAt
             merged.previewImage = item.previewImage ?? activities[i].previewImage
-            if merged.output.isEmpty { merged.output = activities[i].output; merged.outputTruncated = activities[i].outputTruncated }
+            if merged.output.isEmpty { merged.keepOutput(of: activities[i]) }
             activities[i] = merged
             return
         }
