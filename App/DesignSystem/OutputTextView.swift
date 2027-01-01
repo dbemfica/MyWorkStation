@@ -118,7 +118,7 @@ final class OutputScrollView: NSScrollView {
         if edit.removedPrefix > 0 { storage.deleteCharacters(in: NSRange(location: 0, length: edit.removedPrefix)) }
         keep(selection, removedPrefix: edit.removedPrefix)
         writtenCharacters += edit.inserted.utf16.count
-        if followsEnd, !startsAtEnd { output.scrollToEndOfDocument(nil) }
+        goToEnd()
     }
 
     /// Mantém selecionado o mesmo trecho; o que saiu do texto sai da seleção.
@@ -132,9 +132,20 @@ final class OutputScrollView: NSScrollView {
 
     override func layout() {
         super.layout()
-        guard followsEnd, startsAtEnd, !shown.isEmpty, contentSize.height > 0, contentSize.width > 0 else { return }
+        if startsAtEnd, !shown.isEmpty { goToEnd() }
+    }
+
+    /// Sem tamanho, fica para o primeiro layout que tiver. Com tamanho, vai na hora: o texto novo pode não causar outro layout.
+    private func goToEnd() {
+        guard followsEnd, contentSize.height > 0, contentSize.width > 0 else { return }
         startsAtEnd = false
-        output.scrollToEndOfDocument(nil)
+        // O TextKit estima a altura do que não está à vista e a corrige ao rolar, o que muda o fim. As voltas têm limite
+        // porque a correção pode não se estabilizar.
+        for _ in 0..<3 {
+            output.scrollToEndOfDocument(nil)
+            output.textLayoutManager?.textViewportLayoutController.layoutViewport()
+            if abs(output.frame.maxY - contentView.bounds.maxY) <= 1 { return }
+        }
     }
 
     // MARK: Altura
