@@ -12,14 +12,6 @@ struct SessionsSidebar: View {
     var body: some View {
         let _ = BodyCounter.hit("SessionsSidebar")
         VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: "My Workstation").font(.system(size: 20, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
-                .padding(.horizontal, Size.space4)
-                .padding(.top, Size.space2)
-                .padding(.bottom, Size.space4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(alignment: .bottom) { Rectangle().fill(Palette.separator).frame(height: 1) }
-                .accessibilityAddTraits(.isHeader)
-
             HStack {
                 Text(UIText(.sessionSessions)).type(Typo.body).foregroundStyle(Palette.text).lineLimit(1).minimumScaleFactor(0.85)
                     .accessibilityAddTraits(.isHeader)
