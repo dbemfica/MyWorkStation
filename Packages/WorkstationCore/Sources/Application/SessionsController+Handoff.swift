@@ -100,17 +100,45 @@ extension SessionsController {
 
     // MARK: Pedido
 
-    /// Histórico que o agente do turno ainda não tem. Vazio nos comandos, que o deixam para a mensagem seguinte.
-    func handoffPlan(_ s: AgentSession, for turn: PreparedTurn) -> HandoffPlan {
+    /// O turno pode levar histórico. Os comandos o deixam para a mensagem seguinte.
+    func carriesHistory(_ s: AgentSession, for turn: PreparedTurn) -> Bool {
         let account = turn.selection.account
-        let isSelected = s.selection.account == account
-        let binding = s.validBinding(account)
-        let continues = binding != nil || (isSelected && s.forkSourceRef != nil)
-        guard turn.command == nil, !turn.defersHistory, continues || s.pendingHandoff || !isSelected else {
-            return HandoffPlan(mode: continues ? .upToDate : .fresh)
-        }
-        let usage = continues ? (isSelected ? s.contextUsage : binding?.contextUsage) : nil
-        return HandoffPlanner.plan(s, for: account, before: turn.userMessageID, budget: HandoffPlanner.budget(for: usage, reserving: turn.size), redact: historyRedactor)
+        guard turn.command == nil, !turn.defersHistory, continues(s, for: turn) || s.pendingHandoff || s.selection.account != account else { return false }
+        return HandoffPlanner.hasUnknown(s, for: account, before: turn.userMessageID)
+    }
+
+    private func continues(_ s: AgentSession, for turn: PreparedTurn) -> Bool {
+        let account = turn.selection.account
+        return s.validBinding(account) != nil || (s.selection.account == account && s.forkSourceRef != nil)
+    }
+
+    /// Para o turno que vai sem histórico.
+    func emptyPlan(_ s: AgentSession, for turn: PreparedTurn) -> HandoffPlan { HandoffPlan(mode: continues(s, for: turn) ? .upToDate : .fresh) }
+
+    /// Histórico que o agente do turno ainda não tem, montado sobre uma cópia da conversa.
+    private func handoffPlan(_ s: AgentSession, for turn: PreparedTurn) async -> HandoffPlan {
+        guard carriesHistory(s, for: turn) else { return emptyPlan(s, for: turn) }
+        let account = turn.selection.account
+        let usage = continues(s, for: turn) ? (s.selection.account == account ? s.contextUsage : s.validBinding(account)?.contextUsage) : nil
+        return await Self.plan(s, for: turn, usage: usage, redact: historyRedactor)
+    }
+
+    /// Fora da thread principal: o filtro das saídas e a leitura da conversa crescem com o conteúdo.
+    @concurrent private nonisolated static func plan(_ s: AgentSession, for turn: PreparedTurn, usage: TokenUsage?,
+                                                     redact: @Sendable (String) -> String) async -> HandoffPlan {
+        HandoffPlanner.plan(s, for: turn.selection.account, before: turn.userMessageID,
+                            budget: HandoffPlanner.budget(for: usage, reserving: turn.size), redact: redact)
+    }
+
+    /// Monta o pedido com o histórico e registra a entrega. `source` é a conversa no momento do envio: trocar de agente
+    /// durante o preparo vale para o turno seguinte. Devolve `nil` se a conversa foi interrompida, excluída ou limpa nesse meio-tempo.
+    func prepareRequest(_ id: SessionID, _ turn: PreparedTurn, from source: AgentSession, restarted: Bool = false) async -> AgentTurnRequest? {
+        let plan = await handoffPlan(source, for: turn)
+        guard !Task.isCancelled, !isCancelPending(id), let current = session(id), current.contextGeneration == source.contextGeneration,
+              current.messages.contains(where: { $0.id == turn.userMessageID }) else { return nil }
+        let request = makeRequest(source, turn, plan: plan)
+        mutate(id) { beginDelivery(&$0, turn, from: source, plan: plan, request: request, restarted: restarted) }
+        return request
     }
 
     func makeRequest(_ s: AgentSession, _ turn: PreparedTurn, plan: HandoffPlan) -> AgentTurnRequest {
@@ -141,13 +169,14 @@ extension SessionsController {
     }
 
     /// Guarda de onde veio a sessão nativa e registra o histórico que vai junto.
-    func beginDelivery(_ s: inout AgentSession, _ turn: PreparedTurn, plan: HandoffPlan, request: AgentTurnRequest, restarted: Bool = false) {
+    func beginDelivery(_ s: inout AgentSession, _ turn: PreparedTurn, from source: AgentSession, plan: HandoffPlan, request: AgentTurnRequest,
+                       restarted: Bool = false) {
         let origin: AgentSession.ProviderSessionOrigin
         if request.providerSessionRef != nil {
             origin = .resumed
         } else if request.forkFromRef != nil {
-            let copied = s.messages.last { $0.role != .system && $0.id != turn.userMessageID }?.id
-            origin = .forked(through: s.forkSourceThrough ?? copied)
+            let copied = source.messages.last { $0.role != .system && $0.id != turn.userMessageID }?.id
+            origin = .forked(through: source.forkSourceThrough ?? copied)
         } else {
             origin = .started(turn.userMessageID)
         }
@@ -194,13 +223,14 @@ extension SessionsController {
                                            recovery: AppText("core.sendAMessageToStartAnother", "Envie uma mensagem para começar outra com o histórico daqui."))))
             return nil
         }
-        guard var s = session(id) else { return nil }
-        let plan = handoffPlan(s, for: turn)
-        let request = makeRequest(s, turn, plan: plan)
         let notice = Message(notice: AppText("core.theAgentNoLongerHasThePrevious", "O agente não tem mais a conversa anterior. Este turno começou outra\(accountSuffix(account)), com o histórico daqui.", accountSuffix(account)))
-        s.messages.insert(notice, at: s.messages.firstIndex { $0.id == turn.userMessageID } ?? s.messages.endIndex)
-        beginDelivery(&s, turn, plan: plan, request: request, restarted: true)
-        mutate(id) { $0 = s }
+        mutate(id) { s in s.messages.insert(notice, at: s.messages.firstIndex { $0.id == turn.userMessageID } ?? s.messages.endIndex) }
+        guard let source = session(id) else { return nil }
+        guard let request = await prepareRequest(id, turn, from: source, restarted: true) else {
+            _ = takePendingCancel(id)
+            finish(.cancelled)
+            return nil
+        }
         if let failure = await recordBeforeSending(id) {
             finish(.failed(failure))
             return nil

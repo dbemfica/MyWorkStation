@@ -3,12 +3,15 @@ import Domain
 
 /// Conta de cada conversa: qual vale para um agente e o que a impede de enviar.
 extension SessionsController {
-    /// Conta com que a conversa já trabalhou neste agente: a do último envio.
-    private func lastAccount(of provider: ConnectorID, in s: AgentSession) -> AccountID? {
-        if let used = s.messages.last(where: { $0.selection?.providerID == provider })?.selection { return used.account.accountID }
+    /// Conta com que a conversa já trabalhou neste agente: a do último envio. O que falhou ou foi cancelado não chegou a ela.
+    /// `sinceClear` olha só o que um histórico levaria.
+    private func lastAccount(of provider: ConnectorID, in s: AgentSession, sinceClear: Bool = false) -> AccountID? {
+        let start = sinceClear ? s.messages.lastIndex { $0.marker == .newProviderSession } ?? 0 : 0
+        let messages = s.messages[start...].filter { $0.role != .user || ($0.state != .failed && $0.state != .cancelled) }
+        if let used = messages.last(where: { $0.selection?.providerID == provider })?.selection { return used.account.accountID }
         // Estado antigo, sem a seleção em cada mensagem.
         guard s.selection.providerID == provider, !s.pendingHandoff,
-              s.messages.contains(where: { $0.role != .system && $0.selection == nil }) else { return nil }
+              messages.contains(where: { $0.role != .system && $0.selection == nil }) else { return nil }
         return s.selection.account.accountID
     }
 
@@ -19,7 +22,7 @@ extension SessionsController {
 
     /// Escolher esta conta leva a conversa, com o histórico, para uma conta diferente da que o agente usou por último nela.
     public func movesAccount(_ id: SessionID, to ref: AgentAccountRef) -> Bool {
-        guard let last = session(id).flatMap({ lastAccount(of: ref.providerID, in: $0) }) else { return false }
+        guard let last = session(id).flatMap({ lastAccount(of: ref.providerID, in: $0, sinceClear: true) }) else { return false }
         return last != ref.accountID
     }
 

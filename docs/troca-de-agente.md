@@ -26,13 +26,14 @@ Trocar o modelo na mesma conta não reenvia nada. A conversa só muda de agente 
 `HandoffPlanner`, no `Domain`, escolhe. A mesma conversa dá sempre a mesma seleção.
 
 - **Entram:** mensagens do usuário e dos agentes, com as citações e os itens anexados a elas, arquivos alterados, comandos (título e estado) e o plano em aberto.
-- **Falhas:** as três mais recentes que não deram certo depois levam também o código de saída e o fim da saída, até 1.000 caracteres.
+- **Falhas:** os três comandos mais recentes que falharam e não deram certo depois levam também o fim da saída, até 1.000 caracteres. As outras falhas, inclusive de ferramentas e de arquivos, vão só com o estado e o código, se houver.
+- **Saída longa:** acima de 64 KiB, o app guarda o começo e os últimos 8 KiB. Se o fim não foi guardado, como nas conversas antigas, o texto diz que ele está indisponível e não mostra o começo como resultado.
 - **Não entram:** avisos do app, mensagens que falharam ou ainda estão na fila, raciocínio, saída das demais ações, comandos `!` do usuário, conteúdo de anexos e tudo antes do último `/clear`.
 - **Limite:** 48.000 caracteres no texto. Com pouco espaço livre no destino, o limite diminui até 1.500. A mensagem atual e os anexos dela saem antes da conta.
-- **Prioridade:** o pedido inicial, a última instrução, a última resposta e o plano, inteiros sempre que couberem. Depois, arquivos e falhas. Por fim, o restante, do mais novo ao mais antigo.
+- **Prioridade:** o pedido inicial, a última instrução, a última resposta e o plano, inteiros sempre que couberem juntos. Depois, arquivos e falhas. Por fim, o restante, do mais novo ao mais antigo.
 - **Cortes:** uma mensagem intermediária com mais de 4.000 caracteres perde o miolo e mantém o começo e o fim.
 - Se arquivos foram alterados no trecho, o texto pede ao agente que os leia de novo antes de editar.
-- O trecho vai delimitado como registro, e não como pedido. As ações e a saída das falhas passam pelo `DiagnosticRedactor`, antes de qualquer corte.
+- O trecho vai delimitado como registro, e não como pedido. As ações, a saída das falhas e o que foi anexado às mensagens (citações, comentários, itens, arquivos e nomes de anexos) passam por `CredentialRedaction`, antes de qualquer corte. O que a pessoa e os agentes escreveram vai como está.
 - Nenhuma autorização de ferramenta acompanha a troca.
 
 O que não coube conta como omitido e não é cobrado na volta seguinte.
@@ -50,6 +51,8 @@ O que não coube conta como omitido e não é cobrado na volta seguinte.
 ## Entrega
 
 Cada envio com histórico tem um registro (`HandoffRecord`) com destino, IDs e estado, sem o texto. Ele é gravado no disco **antes** do envio. Se a gravação falhar, nada sai e o texto volta ao compositor.
+
+O histórico é montado fora da thread principal, a partir de uma cópia da conversa no momento do envio. Trocar de agente durante o preparo vale para o turno seguinte. Se a conversa for interrompida ou mudar de pasta nesse meio-tempo, nada sai e o texto volta ao compositor.
 
 | Estado | Quando |
 | --- | --- |
@@ -81,4 +84,4 @@ Limites conhecidos:
 - `SessionsController+Handoff.swift` (`Application`): preparo, gravação, confirmação e recusa.
 - `AgentEvent.delivery`: o que cada conector informa sobre a entrega, só quando o pedido tem `reportsDelivery`.
 
-`AgentMatrixTests` percorre as 20 direções entre os cinco agentes, com sessão retomada, app reaberto e sessão perdida. `AccountSwitchTests` cobre os mesmos casos entre duas contas do mesmo agente. `HandoffBudgetTests` confere que digitar e receber texto não montam histórico.
+`AgentMatrixTests` percorre as 20 direções entre os cinco agentes, com sessão retomada, app reaberto e sessão perdida. `AccountSwitchTests` cobre os mesmos casos entre duas contas do mesmo agente. `HandoffBudgetTests` confere que digitar e receber texto não montam histórico e que um preparo obsoleto não é enviado.

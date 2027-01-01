@@ -136,4 +136,71 @@ struct AccountSwitchTests: AgentReturnSupport {
         let request = try await turn(f, id, child, text, reply: "ok", run: "b1", ref: "sessao-b")
         #expect(request.text.hasSuffix(text) && request.text.count - text.count < 3_000)
     }
+
+    @Test("um envio que falhou ou foi cancelado na outra conta não conta como conta usada", arguments: [Message.State.failed, .cancelled])
+    func undeliveredTurnsDoNotCount(state: Message.State) async throws {
+        let f = await AccountsFixture()
+        let (b, _) = try await f.add()
+        let id = f.session(f.mainRef)
+        try await turn(f, id, f.main, "um", reply: "ok", run: "a1", ref: "sessao-a")
+        select(f, id, b)
+        var s = try #require(f.sessions.session(id))
+        s.messages.append(Message(role: .user, text: "dois", state: state, selection: s.selection))
+        f.sessions.restore(sessions: [s], selected: id, favorites: [])
+        #expect(f.sessions.movesAccount(id, to: b) && !f.sessions.movesAccount(id, to: f.mainRef))
+        select(f, id, AgentAccountRef(f.other, .main))
+        #expect(f.sessions.preferredAccount(for: f.agent, in: id) == .main)
+        #expect(f.sessions.parallelAccount(f.agent, in: id) == f.mainRef)
+        // Em envio, a conta já está em uso.
+        s.messages[s.messages.count - 1].state = .sending
+        f.sessions.restore(sessions: [s], selected: id, favorites: [])
+        #expect(!f.sessions.movesAccount(id, to: b))
+    }
+
+    @Test("depois do /clear não há histórico para levar, mas o agente continua na conta da conversa")
+    func clearedConversation() async throws {
+        let f = await AccountsFixture()
+        let (b, child) = try await f.add()
+        let id = f.session(b)
+        try await turn(f, id, child, "um", reply: "ok", run: "b1", ref: "sessao-b")
+        #expect(f.sessions.movesAccount(id, to: f.mainRef))
+        f.sessions.updateDraft(id, "/clear")
+        #expect(f.sessions.send(id))
+        #expect(!f.sessions.movesAccount(id, to: f.mainRef) && !f.sessions.movesAccount(id, to: b))
+        select(f, id, AgentAccountRef(f.other, .main))
+        #expect(f.sessions.preferredAccount(for: f.agent, in: id) == b.accountID)
+    }
+
+    @Test("o filtro vale em todo o caminho até o pedido, no texto e nos itens, e a conversa local não muda", arguments: [false, true])
+    func protectedDataStaysOut(otherAgent: Bool) async throws {
+        let f = await AccountsFixture()
+        let (b, child) = try await f.add()
+        let id = f.session(f.mainRef)
+        try await turn(f, id, f.main, "um", reply: "ok", run: "a1", ref: "sessao-a")
+        // Montado em memória; só booleanos no `#expect`, para a falha não revelar o valor.
+        let value = "ghp_" + String(repeating: "a1", count: 12)
+        var s = try #require(f.sessions.session(id))
+        s.messages[0].contextSnapshot = [.quote("trecho útil \(value)", comment: "comentário útil \(value)")]
+        func command(_ name: String, _ outputs: [String]) {
+            s.startActivity(ActivityItem(id: name, kind: .command, title: name))
+            for output in outputs { s.updateActivity(ActivityUpdate(id: name, outputDelta: output)) }
+            s.updateActivity(ActivityUpdate(id: name, exitCode: 1, state: .failed))
+        }
+        command("inteira", ["erro inteiro \(value)"])
+        command("partes", ["erro em partes ghp_", String(value.dropFirst(4))])
+        command("longa", [String(repeating: "linha\n", count: 12_000), "erro longo \(value)"])
+        let saved = PersistedState(sessions: [s], selectedSessionID: id, preferences: Preferences())
+        let restored = try JSONDecoder().decode(PersistedState.self, from: JSONEncoder().encode(saved)).preparedForRestore()
+        f.sessions.restore(sessions: restored.sessions, selected: id, favorites: [])
+        if otherAgent { switchTo(f, id, f.other) } else { select(f, id, b) }
+        let request = try await turn(f, id, otherAgent ? f.second : child, "segue", reply: "ok", run: "b1", ref: "sessao-b")
+        let items = request.history?.entries.map(\.text).joined(separator: "\n") ?? ""
+        for text in [request.text, items] {
+            let leaks = text.contains(value) || text.contains(value.dropFirst(4))
+            #expect(!leaks)
+            for useful in ["trecho útil", "comentário útil", "erro inteiro", "erro em partes", "erro longo"] { #expect(text.contains(useful), "\(useful)") }
+        }
+        let keeps = f.sessions.session(id)?.messages[0].contextSnapshot.first?.scope?.contains(value) == true
+        #expect(keeps)
+    }
 }
