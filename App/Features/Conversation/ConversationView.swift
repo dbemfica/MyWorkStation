@@ -250,32 +250,36 @@ struct ThreadView: View {
         entrances.seed { timeline.openingKeys.union(ThreadEntrance.openCards(projection)) }
         return ScrollView {
             // A linha de ações, com 28 pt no pé de cada mensagem, completa os 40 pt entre pergunta e resposta.
-            LazyVStack(alignment: .leading, spacing: Size.conversationGap) {
-                if thread.isEmpty {
-                    EmptyState(message: UIText(.conversationEmpty))
-                }
-                ForEach(timeline.blockIDs, id: \.self) { id in
-                    // Uma única view por linha: a pilha preguiçosa conta e mede as linhas sem montar todas.
-                    VStack(alignment: .leading, spacing: 0) {
-                        if let node = timeline.block(id) {
-                            ConversationBlockView(node: node, timeline: timeline, projection: projection)
+            VStack(alignment: .leading, spacing: Size.conversationGap) {
+                LazyVStack(alignment: .leading, spacing: Size.conversationGap) {
+                    if thread.isEmpty {
+                        EmptyState(message: UIText(.conversationEmpty))
+                    }
+                    ForEach(timeline.blockIDs, id: \.self) { id in
+                        // Uma única view por linha: a pilha preguiçosa conta e mede as linhas sem montar todas.
+                        VStack(alignment: .leading, spacing: 0) {
+                            if let node = timeline.block(id) {
+                                ConversationBlockView(node: node, timeline: timeline, projection: projection)
+                            }
                         }
                     }
+                    if let plan = thread.plan { PlanCard(plan: plan, projection: projection).entrance(key: PlanEntrance.cardKey(plan)) }
+                    ForEach(thread.approvals) { approval in
+                        ApprovalCard(sessionID: projection.id, approval: approval,
+                                     subagentName: thread.subagentName(for: approval.subagentID))
+                            .entrance(key: ThreadEntrance.approval(approval))
+                    }
+                    ForEach(thread.questions) { question in
+                        QuestionCard(sessionID: projection.id, request: question).entrance(key: ThreadEntrance.question(question))
+                    }
+                    if projection.info.isRefining {
+                        RefinementCardView(projection: projection).entrance(key: ThreadEntrance.refinement)
+                    } else if let decision = thread.planDecision {
+                        PlanDecisionCard(projection: projection).entrance(key: ThreadEntrance.decision(decision))
+                    }
                 }
-                if let plan = thread.plan { PlanCard(plan: plan, projection: projection).entrance(key: PlanEntrance.cardKey(plan)) }
-                ForEach(thread.approvals) { approval in
-                    ApprovalCard(sessionID: projection.id, approval: approval,
-                                 subagentName: thread.subagentName(for: approval.subagentID))
-                        .entrance(key: ThreadEntrance.approval(approval))
-                }
-                ForEach(thread.questions) { question in
-                    QuestionCard(sessionID: projection.id, request: question).entrance(key: ThreadEntrance.question(question))
-                }
-                if projection.info.isRefining {
-                    RefinementCardView(projection: projection).entrance(key: ThreadEntrance.refinement)
-                } else if let decision = thread.planDecision {
-                    PlanDecisionCard(projection: projection).entrance(key: ThreadEntrance.decision(decision))
-                }
+                // Fora da pilha preguiçosa: como última linha dela, à vista, ele a fazia descartar a resposta mais alta que
+                // a janela. A conversa ficava vazia, ou a altura mal estimada soltava a rolagem do fim.
                 Color.clear.frame(height: 1)
                     .onGeometryChange(for: Bool.self) { geometry in
                         geometry.bounds(of: .scrollView).map { $0.maxY + ScrollFollow.tolerance >= 0 } ?? false
