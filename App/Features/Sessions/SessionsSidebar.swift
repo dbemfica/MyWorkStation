@@ -12,7 +12,7 @@ struct SessionsSidebar: View {
     var body: some View {
         let _ = BodyCounter.hit("SessionsSidebar")
         VStack(alignment: .leading, spacing: 0) {
-            Text("My Workstation").font(.system(size: 20, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+            Text(verbatim: "My Workstation").font(.system(size: 20, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
                 .padding(.horizontal, Size.space4)
                 .padding(.top, Size.space2)
                 .padding(.bottom, Size.space4)
@@ -21,16 +21,16 @@ struct SessionsSidebar: View {
                 .accessibilityAddTraits(.isHeader)
 
             HStack {
-                Text("Sessões").type(Typo.body).foregroundStyle(Palette.text).lineLimit(1).minimumScaleFactor(0.85)
+                Text(UIText(.sessionSessions)).type(Typo.body).foregroundStyle(Palette.text).lineLimit(1).minimumScaleFactor(0.85)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                IconButton(symbol: "sidebar.left", label: "Ocultar sessões", size: 28) {
+                IconButton(symbol: "sidebar.left", label: UIText(.sessionHideSessions), size: 28) {
                     model.updatePreferences { $0.sidebarCollapsed = true }
                 }
-                IconButton(symbol: "folder.badge.plus", label: "Novo projeto", size: 28, tint: Palette.text) {
+                IconButton(symbol: "folder.badge.plus", label: UIText(.sessionNewProject), size: 28, tint: Palette.text) {
                     model.workspaceSheet = .newProject
                 }
-                IconButton(symbol: "plus", label: "Nova sessão", size: 28, tint: Palette.text) { model.requestNewSession() }
+                IconButton(symbol: "plus", label: UIText(.sessionNewSession), size: 28, tint: Palette.text) { model.requestNewSession() }
             }
             .padding(.leading, 14)
             .padding(.trailing, Size.space1)
@@ -49,14 +49,14 @@ struct SessionsSidebar: View {
         // A largura do painel muda na hora; só o conteúdo surge.
         .entrance(key: PanelEntrance.sidebar, lift: 0)
         .background(Palette.sidebar)
-        .alert("Excluir sessão?", isPresented: Binding(
+        .alert(UIText(.sessionDeleteSession), isPresented: Binding(
             get: { model.sessionToDelete != nil },
             set: { if !$0 { model.sessionToDelete = nil } }
         ), presenting: model.sessionToDelete) { session in
-            Button("Cancelar", role: .cancel) {}
-            Button("Excluir", role: .destructive) { model.deleteConfirmedSession() }
+            Button(UIText(.commonCancel), role: .cancel) {}
+            Button(UIText(.sessionDelete), role: .destructive) { model.deleteConfirmedSession() }
         } message: { session in
-            Text("Tem certeza de que deseja excluir a sessão “\(session.title)”?")
+            Text(UIText { [title = session.titleText] text in .sessionDeleteQuestion(title: text(UIText(title))) })
         }
     }
 
@@ -76,7 +76,7 @@ struct SessionsSidebar: View {
                         sessionRows(section.sessions)
                     }
                     if sections.isEmpty {
-                        EmptyState(message: "Nenhuma sessão encontrada.", detail: "Ajuste a busca ou os filtros.")
+                        EmptyState(message: UIText(.sessionNoSessionsFound), detail: UIText(.sessionAdjustTheSearchOrTheFilters))
                             .padding(.horizontal, Size.space3)
                     }
                 }
@@ -86,7 +86,7 @@ struct SessionsSidebar: View {
             }
             // Sem memória, as linhas aparecem direto: esta lista muda a cada letra da busca.
             .environment(\.entranceMemory, nil)
-            .accessibilityLabel("Sessões de agentes")
+            .accessibilityLabel(UIText(.sessionAgentSessions))
         }
     }
 
@@ -100,12 +100,12 @@ struct SessionsSidebar: View {
                 VStack(spacing: 0) {
                     sessionRows(order.idle, in: "idle")
                     if order.idle.isEmpty && order.working.isEmpty {
-                        EmptyState(message: "Nenhuma sessão.", detail: "Use Nova sessão para começar.")
+                        EmptyState(message: UIText(.sessionNoSessions), detail: UIText(.sessionUseNewSessionToStart))
                             .padding(.horizontal, Size.space3)
                     }
                     Spacer(minLength: order.working.isEmpty || order.idle.isEmpty ? 0 : Size.space1)
                     if !order.working.isEmpty {
-                        Text("Trabalhando").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+                        Text(UIText(.sessionWorking)).type(Typo.caption).foregroundStyle(Palette.textSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, Size.space2)
                             .accessibilityAddTraits(.isHeader)
@@ -117,7 +117,7 @@ struct SessionsSidebar: View {
                 .frame(minHeight: viewport.size.height)
             }
             .environment(\.entranceMemory, entrances)
-            .accessibilityLabel("Sessões de agentes")
+            .accessibilityLabel(UIText(.sessionAgentSessions))
         }
     }
 
@@ -139,31 +139,31 @@ struct SessionsSidebar: View {
                     }
                 )
                 .contextMenu {
-                    Button("Detalhes da sessão…") { model.showDetails(of: session.id) }
-                    Button("Ver no Git") { Task { await model.openGit(for: session.id) } }
+                    Button(UIText(.sessionSessionDetails158)) { model.showDetails(of: session.id) }
+                    Button(UIText(.sessionViewInGit)) { Task { await model.openGit(for: session.id) } }
                         .disabled(!model.canOpenGit(session))
                     Divider()
-                    Button("Abrir ao lado") { model.openBeside(session.id) }
+                    Button(UIText(.sessionOpenBeside)) { model.openBeside(session.id) }
                         .disabled(model.sessions.selectedSessionID == session.id)
-                    Button("Abrir em nova janela") { openWindow(id: "session", value: session.id) }
+                    Button(UIText(.sessionOpenInNewWindow)) { openWindow(id: "session", value: session.id) }
                     Divider()
-                    Button("Reiniciar sessão do agente") {
+                    Button(UIText(.sessionRestartAgentSession)) {
                         if model.sessions.restartAgentSession(session.id) {
-                            model.showToast("O próximo turno reabre a sessão do agente com skills e MCP atualizados.")
+                            model.showToast(UIText(.sessionTheNextTurnReopensTheAgent))
                         }
                     }
                     .disabled(!model.sessions.canRestartAgentSession(session.id))
                     Divider()
                     SessionOrganizationMenu(session: session)
                     Divider()
-                    Button("Excluir sessão", role: .destructive) { model.sessionToDelete = session }
+                    Button(UIText(.sessionDeleteSession164), role: .destructive) { model.sessionToDelete = session }
                 }
                 .entrance(key: EntranceMemory.key("\(session.id)", at: section), lift: 0)
                 // As ações principais do menu, sem depender do botão direito.
                 .accessibilityActions {
-                    Button("Detalhes da sessão") { model.showDetails(of: session.id) }
-                    if model.canOpenGit(session) { Button("Ver no Git") { Task { await model.openGit(for: session.id) } } }
-                    Button("Excluir sessão") { model.sessionToDelete = session }
+                    Button(UIText(.sessionSessionDetails)) { model.showDetails(of: session.id) }
+                    if model.canOpenGit(session) { Button(UIText(.sessionViewInGit)) { Task { await model.openGit(for: session.id) } } }
+                    Button(UIText(.sessionDeleteSession167)) { model.sessionToDelete = session }
                 }
             }
         }
@@ -176,7 +176,7 @@ struct SessionRow: View {
     let projection: SessionProjection?
     /// Cor do projeto; `nil` na sessão sem projeto.
     let projectColor: ProjectColor?
-    let agentName: String
+    let agentName: UIText
     let isSelected: Bool
     var connection: SessionBadgeConnection?
     let onSelect: () -> Void
@@ -184,7 +184,7 @@ struct SessionRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var status: SessionCardStatus? { projection?.cardStatus(now: Date(), connection: connection) }
-    private var statusDescription: String { status?.label ?? session.status.label }
+    private var statusDescription: UIText { status?.label ?? session.status.label }
 
     var body: some View {
         let status = status
@@ -193,11 +193,11 @@ struct SessionRow: View {
             VStack(alignment: .leading, spacing: Size.space1) {
                 HStack(spacing: Size.space2) {
                     if let projectColor { ProjectColorDot(color: projectColor) }
-                    Text(session.project).type(Typo.metadata).foregroundStyle(Palette.textSecondary).lineLimit(1)
+                    Text(session.projectText).type(Typo.metadata).foregroundStyle(Palette.textSecondary).lineLimit(1)
                     Spacer(minLength: 0)
                     if let status { SessionCardStatusView(status: status) }
                 }
-                Text(session.title).type(Typo.bodyEmphasis).foregroundStyle(Palette.text).lineLimit(1)
+                Text(session.titleText).type(Typo.bodyEmphasis).foregroundStyle(Palette.text).lineLimit(1)
                 HStack(spacing: Size.space2) {
                     referenceLabel(reference)
                     Spacer(minLength: 0)
@@ -216,9 +216,9 @@ struct SessionRow: View {
         .clickableCursor()
         .buttonStyle(.plain)
         .focusRing(radius: 10)
-        .help(session.title)
+        .help(UIText(session.titleText))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(session.title), \(agentName), \(session.project), \(statusDescription), \(reference.spoken)")
+        .accessibilityLabel(UIText.joined([UIText(session.titleText), agentName, session.projectText, statusDescription, reference.spoken], separator: ", "))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .onHover { hovering = $0 }
     }

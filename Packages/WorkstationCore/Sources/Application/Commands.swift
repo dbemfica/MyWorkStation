@@ -102,16 +102,16 @@ public enum PlanCommand: Hashable, Sendable {
 public enum AppCommand: String, CaseIterable, Hashable, Sendable {
     case model, clear, compact, context, fork, goal, restart, plan
 
-    public var detail: String {
+    public var detail: AppText {
         switch self {
-        case .model: "Escolher agente e modelo"
-        case .clear: "Começar uma sessão nova do agente nesta conversa"
-        case .compact: "Compactar o contexto da conversa"
-        case .context: "Mostrar o uso da janela de contexto"
-        case .fork: "Abrir uma cópia desta conversa até a última resposta"
-        case .goal: "Definir um objetivo: o agente continua até cumprir"
-        case .restart: "Reiniciar a sessão do agente para carregar skills e MCP novos"
-        case .plan: "Planejar antes de alterar: o agente propõe e você aprova"
+        case .model: AppText("core.chooseAgentAndModel", "Escolher agente e modelo")
+        case .clear: AppText("core.startANewAgentSessionIn", "Começar uma sessão nova do agente nesta conversa")
+        case .compact: AppText("core.compactTheConversationContext", "Compactar o contexto da conversa")
+        case .context: AppText("core.showContextWindowUsage", "Mostrar o uso da janela de contexto")
+        case .fork: AppText("core.openACopyOfThisConversation", "Abrir uma cópia desta conversa até a última resposta")
+        case .goal: AppText("core.setAGoalTheAgentKeeps", "Definir um objetivo: o agente continua até cumprir")
+        case .restart: AppText("core.restartTheAgentSessionToLoad", "Reiniciar a sessão do agente para carregar skills e MCP novos")
+        case .plan: AppText("core.planBeforeMakingChangesTheAgent", "Planejar antes de alterar: o agente propõe e você aprova")
         }
     }
 }
@@ -178,10 +178,10 @@ public struct CommandSuggestion: Hashable, Sendable, Identifiable {
     public enum Source: Hashable, Sendable { case app, provider }
     public var id: String { name }
     public var name: String
-    public var detail: String
+    public var detail: AppText
     public var source: Source
 
-    public init(name: String, detail: String, source: Source) {
+    public init(name: String, detail: AppText, source: Source) {
         self.name = name
         self.detail = detail
         self.source = source
@@ -213,7 +213,7 @@ public enum CommandCatalog {
         let reserved = Set(AppCommand.allCases.map(\.rawValue))
         var seen = Set<String>()
         let provider = providerCommands.filter { !reserved.contains($0) && seen.insert($0).inserted }
-            .map { CommandSuggestion(name: $0, detail: "Comando do agente", source: .provider) }
+            .map { CommandSuggestion(name: $0, detail: AppText("core.agentCommand", "Comando do agente"), source: .provider) }
         return rank(app + provider, query: query, name: \.name)
     }
 

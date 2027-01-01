@@ -10,27 +10,27 @@ enum WorkSection: String, CaseIterable, Hashable {
 
 /// Termos de cada provedor para a mesma área de trabalho.
 struct WorkVocabulary {
-    var issues = "Issues"
-    var actions = "Actions"
-    var pipelinesTitle = "Workflows"
-    var allPullRequests = "Todos que me envolvem"
-    var dispatchable = "Aceita execução manual"
-    var notDispatchable = "Sem disparo manual (workflow_dispatch)"
-    var rerunFailedDetail: String? = "Repete somente os jobs que falharam."
+    var issues = UIText(.githubIssues)
+    var actions = UIText(.githubActions)
+    var pipelinesTitle = UIText(.workWorkflows)
+    var allPullRequests = UIText(.workAllInvolvingMe)
+    var dispatchable = UIText(.workDispatchable)
+    var notDispatchable = UIText(.workNotDispatchable)
+    var rerunFailedDetail: AppText? = AppText("work.rerunFailedDetail", "Repete somente os jobs que falharam.")
     /// Pipelines pertencem ao projeto (Azure) em vez de a um repositório (GitHub).
     var pipelinesInProject = false
 
     static let gitHub = WorkVocabulary()
-    static let azure = WorkVocabulary(issues: "Itens de trabalho", actions: "Pipelines", pipelinesTitle: "Pipelines",
-                                      allPullRequests: "Todos os repositórios", dispatchable: "Pode ser executado manualmente",
-                                      notDispatchable: "Sem execução manual", rerunFailedDetail: "Inicia uma nova execução na mesma branch.",
+    static let azure = WorkVocabulary(issues: UIText(.commonWorkItems), actions: UIText(.workPipelines), pipelinesTitle: UIText(.workPipelines),
+                                      allPullRequests: UIText(.workAllRepositories), dispatchable: UIText(.workPipelineDispatchable),
+                                      notDispatchable: UIText(.workPipelineNotDispatchable), rerunFailedDetail: AppText("work.rerunSameBranch", "Inicia uma nova execução na mesma branch."),
                                       pipelinesInProject: true)
 
-    func label(_ section: WorkSection) -> String {
+    func label(_ section: WorkSection) -> UIText {
         switch section {
-        case .pullRequests: "Pull requests"
+        case .pullRequests: UIText(.commonPullRequests)
         case .issues: issues
-        case .repositories: "Repositórios"
+        case .repositories: UIText(.commonRepositories)
         case .actions: actions
         }
     }
@@ -48,7 +48,7 @@ final class WorkAreaState {
     var selectedRepository: String?
     /// Projetos da conexão, quando ela não está presa a um.
     var projects: [String] = []
-    var error: String?
+    var error: AppText?
     var loading = false
     var log: (run: PipelineRun, text: String)?
 }
@@ -57,7 +57,7 @@ struct WorkAreaView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     let connector: ConnectorID
-    let title: String
+    let title: UIText
     let sections: [WorkSection]
     let vocabulary: WorkVocabulary
     /// Repositório fixo, escolhido fora desta tela.
@@ -70,7 +70,7 @@ struct WorkAreaView: View {
     @State private var newPR = false
     @State private var newIssue = false
 
-    init(connector: ConnectorID, title: String, sections: [WorkSection], vocabulary: WorkVocabulary = .gitHub, repository: String? = nil, usesCards: Bool = false) {
+    init(connector: ConnectorID, title: UIText, sections: [WorkSection], vocabulary: WorkVocabulary = .gitHub, repository: String? = nil, usesCards: Bool = false) {
         self.usesCards = usesCards
         self.connector = connector
         self.title = title
@@ -94,15 +94,15 @@ struct WorkAreaView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header {
-                Button("Atualizar", systemImage: "arrow.clockwise") { Task { await load() } }
+                Button(UIText(.panelRefresh), systemImage: "arrow.clockwise") { Task { await load() } }
                     .buttonStyle(WSButtonStyle(variant: .quiet))
                     .disabled(state.loading)
                 if section == .pullRequests {
-                    Button("Novo PR", systemImage: "plus") { newPR = true }
+                    Button(UIText(.githubNewPullRequest), systemImage: "plus") { newPR = true }
                         .buttonStyle(WSButtonStyle(variant: .primary)).disabled(isOffline)
                 }
                 if section == .issues {
-                    Button("Nova issue", systemImage: "plus") { newIssue = true }
+                    Button(UIText(.githubNewIssue), systemImage: "plus") { newIssue = true }
                         .buttonStyle(WSButtonStyle(variant: .primary)).disabled(isOffline)
                 }
             }
@@ -116,12 +116,12 @@ struct WorkAreaView: View {
             }
             if !usesCards, choosesProject { ProjectPicker(projects: state.projects, selection: projectSelection) }
             if isOffline {
-                InlineNotice(tone: .warning, title: "Offline", detail: "Mostrando o último resultado. Ações remotas ficam desabilitadas até reconectar.") {}
+                InlineNotice(tone: .warning, title: UIText(.commonOffline), detail: UIText(.workOfflineHint)) {}
                     .padding(.bottom, Size.space3)
             }
             if let error = state.error {
-                InlineNotice(tone: .warning, title: "Não foi possível atualizar", detail: error) {
-                    Button("Tentar novamente") { Task { await load() } }.buttonStyle(WSButtonStyle(variant: .link))
+                InlineNotice(tone: .warning, title: UIText(.teamsUpdateFailed), detail: UIText(error)) {
+                    Button(UIText(.conversationTryAgain)) { Task { await load() } }.buttonStyle(WSButtonStyle(variant: .link))
                 }
                 .padding(.bottom, Size.space3)
             }
@@ -130,9 +130,9 @@ struct WorkAreaView: View {
         .task(id: TaskKey(section: section, repo: state.selectedRepository, project: preferredProject, token: model.workRefreshToken)) { await load() }
         // A busca de uma seção não vale para a outra.
         .onChange(of: section) { search = "" }
-        .sheet(isPresented: $newPR) { PullRequestForm(connector: connector, repositories: state.repositories, initial: state.selectedRepository) }
-        .sheet(isPresented: $newIssue) { IssueForm(connector: connector, repositories: state.repositories) }
-        .sheet(isPresented: Binding(get: { state.log != nil }, set: { if !$0 { state.log = nil } })) {
+        .interfaceSheet(isPresented: $newPR) { PullRequestForm(connector: connector, repositories: state.repositories, initial: state.selectedRepository) }
+        .interfaceSheet(isPresented: $newIssue) { IssueForm(connector: connector, repositories: state.repositories) }
+        .interfaceSheet(isPresented: Binding(get: { state.log != nil }, set: { if !$0 { state.log = nil } })) {
             if let log = state.log { LogSheet(run: log.run, text: log.text) }
         }
     }
@@ -140,7 +140,7 @@ struct WorkAreaView: View {
     struct TaskKey: Hashable { let section: WorkSection; let repo: String?; let project: String?; let token: Int }
 
     @ViewBuilder private func header(@ViewBuilder actions: () -> some View) -> some View {
-        let subtitle = [repository ?? model.displayName(connector), account].compactMap { $0 }.joined(separator: " · ")
+        let subtitle = UIText.verbatim([repository ?? model.displayName(connector), account].compactMap { $0 }.joined(separator: " · "))
         if usesCards {
             AzureHeader(source: title, symbol: section == .actions ? "play" : "folder", title: vocabulary.label(section), subtitle: subtitle, actions: actions)
         } else {
@@ -166,16 +166,16 @@ struct WorkAreaView: View {
     @ViewBuilder private var cardFilters: some View {
         if section == .pullRequests || section == .repositories {
             HStack(alignment: .bottom, spacing: Size.space3) {
-                AzureSearchField(placeholder: section == .pullRequests ? "Título ou ID" : "Nome do repositório", identifier: "azure-repos-search", text: $search)
+                AzureSearchField(placeholder: section == .pullRequests ? UIText(.workTitleOrId) : UIText(.workRepositoryName), identifier: "azure-repos-search", text: $search)
                 if section == .pullRequests, !state.repositories.isEmpty {
-                    AzureSelect(label: "Repositório", options: [("", vocabulary.allPullRequests)] + state.repositories.map { ($0.scope, $0.scope) },
+                    AzureSelect(label: UIText(.commonRepository), options: [("", vocabulary.allPullRequests)] + state.repositories.map { ($0.scope, .verbatim($0.scope)) },
                                 selection: repositorySelection)
                         .frame(width: 220)
                 }
             }
             .padding(.bottom, Size.space5)
         } else if choosesProject {
-            AzureSelect(label: "Projeto", options: state.projects.map { (Optional($0), $0) }, selection: projectSelection)
+            AzureSelect(label: UIText(.workProject), options: state.projects.map { (Optional($0), .verbatim($0)) }, selection: projectSelection)
                 .frame(width: 280)
                 .padding(.bottom, Size.space5)
         }
@@ -187,18 +187,18 @@ struct WorkAreaView: View {
     }
 
     private var repositoryPicker: some View {
-        Picker("Repositório", selection: repositorySelection) {
+        Picker(UIText(.commonRepository), selection: repositorySelection) {
             if section == .pullRequests { Text(vocabulary.allPullRequests).tag("") }
             ForEach(state.repositories) { Text($0.scope).tag($0.scope) }
         }
         .clickableCursor()
         .frame(maxWidth: 360)
-        .accessibilityLabel("Repositório")
+        .accessibilityLabel(UIText(.commonRepository))
     }
 
     @ViewBuilder private var content: some View {
         if state.loading && isEmpty {
-            HStack { ProgressView().controlSize(.small); Text("Carregando…").type(Typo.metadata) }
+            HStack { ProgressView().controlSize(.small); Text(UIText(.teamsLoading)).type(Typo.metadata) }
         } else {
             switch section {
             case .pullRequests: pullRequestList
@@ -222,34 +222,34 @@ struct WorkAreaView: View {
 
     @ViewBuilder private var pullRequestList: some View {
         if state.pullRequests.isEmpty {
-            EmptyState(message: "Nenhum pull request aberto.", symbol: "arrow.triangle.pull")
+            EmptyState(message: UIText(.workNoOpenPullRequests), symbol: "arrow.triangle.pull")
         } else {
             let visible = state.pullRequests.filter { matches("#\($0.number) \($0.title)") }
-            if usesCards { AzureCount(count: visible.count, singular: "pull request", plural: "pull requests") }
-            if visible.isEmpty { EmptyState(message: "Nenhum pull request encontrado.") }
+            if usesCards { AzureCount(text: UIText(.workPullRequestCount(count: visible.count))) }
+            if visible.isEmpty { EmptyState(message: UIText(.workNoPullRequestFound)) }
             WorkRows(cards: usesCards) {
                 ForEach(visible) { pr in
-                    ListRow(symbol: "arrow.triangle.pull", title: "#\(pr.number) · \(pr.title)",
-                            detail: [pr.repository, pr.author, pr.sourceBranch.map { "\($0) → \(pr.targetBranch ?? "")" }]
-                                .compactMap { $0 }.joined(separator: " · "), showsChevron: false) {
+                    ListRow(symbol: "arrow.triangle.pull", title: .verbatim("#\(pr.number) · \(pr.title)"),
+                            detail: .verbatim([pr.repository, pr.author, pr.sourceBranch.map { "\($0) → \(pr.targetBranch ?? "")" }]
+                                .compactMap { $0 }.joined(separator: " · ")), showsChevron: false) {
                         HStack(spacing: Size.space2) {
                             pr.checksPill
                             pr.statePill
                             Menu {
-                                Button("Aprovar") { review(pr, .approve) }
-                                Button("Solicitar alterações") { review(pr, .requestChanges) }
-                                Button("Comentar") { review(pr, .comment) }
+                                Button(UIText(.githubApprove)) { review(pr, .approve) }
+                                Button(UIText(.githubRequestChanges)) { review(pr, .requestChanges) }
+                                Button(UIText(.githubComment)) { review(pr, .comment) }
                                 Divider()
                                 ForEach(MergeMethod.allCases, id: \.self) { method in
-                                    Button("Mesclar (\(method.label))") { merge(pr, method) }
+                                    Button(UIText(.workMergeMethod(label: method.label))) { merge(pr, method) }
                                 }
                                 Divider()
-                                if let url = pr.url { Button("Abrir no navegador") { openURL(url) } }
+                                if let url = pr.url { Button(UIText(.panelOpenInBrowser)) { openURL(url) } }
                             } label: { Image(systemName: "ellipsis") }
                                 .clickableCursor()
                                 .menuStyle(.borderlessButton).fixedSize()
                                 .disabled(isOffline)
-                                .accessibilityLabel("Ações do pull request #\(pr.number)")
+                                .accessibilityLabel(UIText(.workPullRequestActions(number: "\(pr.number)")))
                         }
                     } action: { if let url = pr.url { openURL(url) } }
                 }
@@ -259,18 +259,18 @@ struct WorkAreaView: View {
 
     @ViewBuilder private var issueList: some View {
         if state.issues.isEmpty {
-            EmptyState(message: "Nenhuma issue atribuída a você.", symbol: "smallcircle.filled.circle")
+            EmptyState(message: UIText(.workNoIssueAssigned), symbol: "smallcircle.filled.circle")
         } else {
             GroupedList {
                 ForEach(state.issues) { item in
-                    ListRow(symbol: item.isOpen ? "smallcircle.filled.circle" : "checkmark.circle", title: "#\(item.number) · \(item.title)",
-                            detail: ([item.scope] + item.labels).joined(separator: " · "), showsChevron: false) {
+                    ListRow(symbol: item.isOpen ? "smallcircle.filled.circle" : "checkmark.circle", title: .verbatim("#\(item.number) · \(item.title)"),
+                            detail: .verbatim(([item.scope] + item.labels).joined(separator: " · ")), showsChevron: false) {
                         HStack(spacing: Size.space2) {
-                            Pill(text: item.isOpen ? "Aberta" : "Fechada", tone: item.isOpen ? .good : .neutral)
-                            Button(item.isOpen ? "Fechar" : "Reabrir") { changeIssue(item, item.isOpen ? .close : .reopen) }
+                            Pill(text: item.isOpen ? UIText(.githubIssueOpen) : UIText(.githubIssueClosed), tone: item.isOpen ? .good : .neutral)
+                            Button(item.isOpen ? UIText(.workClose) : UIText(.workReopen)) { changeIssue(item, item.isOpen ? .close : .reopen) }
                                 .buttonStyle(WSButtonStyle(variant: .quiet))
                                 .disabled(isOffline)
-                                .accessibilityLabel("\(item.isOpen ? "Fechar" : "Reabrir") issue #\(item.number)")
+                                .accessibilityLabel(item.isOpen ? UIText(.workCloseIssueNumber(number: "\(item.number)")) : UIText(.workReopenIssueNumber(number: "\(item.number)")))
                         }
                     } action: { if let url = item.url { openURL(url) } }
                 }
@@ -280,15 +280,15 @@ struct WorkAreaView: View {
 
     @ViewBuilder private var repositoryList: some View {
         if state.repositories.isEmpty {
-            EmptyState(message: "Nenhum repositório disponível nesta conta.", symbol: "folder")
+            EmptyState(message: UIText(.workNoRepositories), symbol: "folder")
         } else {
             let visible = state.repositories.filter { matches($0.scope) }
-            if usesCards { AzureCount(count: visible.count, singular: "repositório", plural: "repositórios") }
-            if visible.isEmpty { EmptyState(message: "Nenhum repositório encontrado.") }
+            if usesCards { AzureCount(text: UIText(.workRepositoryCount(count: visible.count))) }
+            if visible.isEmpty { EmptyState(message: UIText(.githubNoRepositoryFound)) }
             WorkRows(cards: usesCards) {
                 ForEach(visible) { repo in
-                    ListRow(symbol: repo.isPrivate ? "lock" : "folder", title: repo.scope,
-                            detail: [repo.detail, repo.defaultBranch.map { "Branch padrão: \($0)" }].compactMap { $0 }.joined(separator: " · ")) {
+                    ListRow(symbol: repo.isPrivate ? "lock" : "folder", title: .verbatim(repo.scope),
+                            detail: .joined([repo.detail.map(UIText.verbatim), repo.defaultBranch.map { UIText(.workDefaultBranch(value: $0)) }])) {
                         EmptyView()
                     } action: {
                         state.selectedRepository = repo.scope
@@ -301,7 +301,7 @@ struct WorkAreaView: View {
 
     @ViewBuilder private var actionsList: some View {
         if automationScope == nil {
-            EmptyState(message: vocabulary.pipelinesInProject ? "Nenhum projeto disponível nesta conta." : "Escolha um repositório para ver as execuções.",
+            EmptyState(message: vocabulary.pipelinesInProject ? UIText(.workNoProjects) : UIText(.workChooseRepositoryForRuns),
                        symbol: "play")
         } else {
             VStack(alignment: .leading, spacing: Size.space4) {
@@ -309,39 +309,39 @@ struct WorkAreaView: View {
                     SectionTitle(text: vocabulary.pipelinesTitle)
                     WorkRows(cards: usesCards) {
                         ForEach(state.pipelines) { p in
-                            ListRow(symbol: "gearshape.2", title: p.name,
+                            ListRow(symbol: "gearshape.2", title: .verbatim(p.name),
                                     detail: p.canDispatch == true ? vocabulary.dispatchable : vocabulary.notDispatchable,
                                     showsChevron: false) {
                                 if p.canDispatch == true {
-                                    Button("Executar") { dispatch(p) }
+                                    Button(UIText(.workRun)) { dispatch(p) }
                                         .buttonStyle(WSButtonStyle(variant: .quiet))
                                         .disabled(isOffline)
-                                        .accessibilityLabel("Executar \(p.name)")
+                                        .accessibilityLabel(UIText(.workRunNamed(name: p.name)))
                                 }
                             } action: {}
                         }
                     }
                 }
-                SectionTitle(text: "Execuções")
+                SectionTitle(text: UIText(.workRuns))
                 if state.runs.isEmpty {
-                    EmptyState(message: "Nenhuma execução recente.")
+                    EmptyState(message: UIText(.workNoRecentRuns))
                 } else {
                     WorkRows(cards: usesCards) {
                         ForEach(state.runs) { run in
-                            ListRow(symbol: "play.circle", title: run.title,
-                                    detail: [run.pipeline, run.branch, run.event, run.createdAt?.formatted(.relative(presentation: .named))]
-                                        .compactMap { $0 }.joined(separator: " · "), showsChevron: false) {
+                            ListRow(symbol: "play.circle", title: .verbatim(run.title),
+                                    detail: .joined([.verbatim([run.pipeline, run.branch, run.event].compactMap { $0 }.joined(separator: " · ")),
+                                                     run.createdAt.map(UIText.relative)]), showsChevron: false) {
                                 HStack(spacing: Size.space2) {
                                     run.statusPill
                                     Menu {
-                                        Button("Ver log") { showLog(run) }
-                                        if run.isActive { Button("Cancelar execução") { cancel(run) } }
-                                        else { Button("Executar novamente") { rerun(run) } }
-                                        if let url = run.url { Button("Abrir no navegador") { openURL(url) } }
+                                        Button(UIText(.workViewLog)) { showLog(run) }
+                                        if run.isActive { Button(UIText(.workCancelRun)) { cancel(run) } }
+                                        else { Button(UIText(.workRerun)) { rerun(run) } }
+                                        if let url = run.url { Button(UIText(.panelOpenInBrowser)) { openURL(url) } }
                                     } label: { Image(systemName: "ellipsis") }
                                         .clickableCursor()
                                         .menuStyle(.borderlessButton).fixedSize()
-                                        .accessibilityLabel("Ações da execução \(run.title)")
+                                        .accessibilityLabel(UIText(.workRunActions(title: run.title)))
                                 }
                             } action: { showLog(run) }
                         }
@@ -390,7 +390,7 @@ struct WorkAreaView: View {
 
     // MARK: Operações (sempre com confirmação)
 
-    private func request(_ kind: String, _ title: String, target: String, detail: String? = nil, destructive: Bool = false,
+    private func request(_ kind: String, _ title: AppText, target: String, detail: AppText? = nil, destructive: Bool = false,
                          reconcile: (@MainActor @Sendable () async -> Bool)? = nil, _ perform: @escaping @MainActor @Sendable () async throws -> Void) {
         let accepted = model.operations.request(OperationRequest(
             kind: kind, title: title, target: target, account: account, detail: detail, isDestructive: destructive, reconcile: reconcile) {
@@ -398,7 +398,7 @@ struct WorkAreaView: View {
                 catch let error as CommandError where error == .timedOut(seconds: 30) { return .unknown }
                 catch { return .recoverableFailure(WorkErrorText.describe(error)) }
             })
-        if !accepted { model.showToast("Já existe uma operação igual em andamento ou aguardando verificação.") }
+        if !accepted { model.showToast(UIText(.workOperationPending)) }
     }
 
     private func review(_ pr: PullRequest, _ action: ReviewAction) { model.requestReview(pr, action, on: connector) }
@@ -407,7 +407,8 @@ struct WorkAreaView: View {
     private func changeIssue(_ item: WorkItem, _ change: WorkItemChange) {
         guard let port = port((any WorkItemsPort).self) else { return }
         let closing = change == .close
-        request(closing ? "close" : "reopen", "\(closing ? "Fechar" : "Reabrir") issue #\(item.number)", target: item.id) {
+        request(closing ? "close" : "reopen", closing ? AppText("work.closeIssueNumber", "Fechar issue #\(item.number)", "\(item.number)")
+                    : AppText("work.reopenIssueNumber", "Reabrir issue #\(item.number)", "\(item.number)"), target: item.id) {
             _ = try await port.change(item, change)
         }
     }
@@ -417,20 +418,20 @@ struct WorkAreaView: View {
         // No Azure a branch padrão é a do próprio pipeline (ref vazio).
         let ref = vocabulary.pipelinesInProject ? "" : state.repositories.first { $0.scope == p.scope }?.defaultBranch ?? "main"
         let noun = vocabulary.pipelinesInProject ? "pipeline" : "workflow"
-        request("dispatch", "Executar \(noun) \(p.name)", target: ref.isEmpty ? p.scope : "\(p.scope) · \(ref)",
-                detail: ref.isEmpty ? "Inicia o pipeline na branch padrão dele." : "Dispara o workflow na branch \(ref).") {
+        request("dispatch", AppText("work.runNoun", "Executar \(noun) \(p.name)", noun, p.name), target: ref.isEmpty ? p.scope : "\(p.scope) · \(ref)",
+                detail: ref.isEmpty ? AppText("work.runsPipelineDefault", "Inicia o pipeline na branch padrão dele.") : AppText("work.dispatchesWorkflow", "Dispara o workflow na branch \(ref).", ref)) {
             try await port.dispatch(p, ref: ref)
         }
     }
 
     private func cancel(_ run: PipelineRun) {
         guard let port = port((any AutomationsPort).self) else { return }
-        request("cancel-run", "Cancelar execução", target: "\(run.scope) · \(run.title)", destructive: true) { try await port.cancel(run) }
+        request("cancel-run", AppText("work.cancelRun", "Cancelar execução"), target: "\(run.scope) · \(run.title)", destructive: true) { try await port.cancel(run) }
     }
 
     private func rerun(_ run: PipelineRun) {
         guard let port = port((any AutomationsPort).self) else { return }
-        request("rerun", "Executar novamente", target: "\(run.scope) · \(run.title)",
+        request("rerun", AppText("work.rerun", "Executar novamente"), target: "\(run.scope) · \(run.title)",
                 detail: vocabulary.pipelinesInProject ? vocabulary.rerunFailedDetail : run.status == .failed ? vocabulary.rerunFailedDetail : nil) { try await port.rerun(run) }
     }
 
@@ -466,28 +467,29 @@ private struct WorkRows<Content: View>: View {
 }
 
 enum WorkErrorText {
-    static func describe(_ error: Error) -> String {
+    static func describe(_ error: Error) -> AppText {
         switch error {
-        case WorkError.conflict: "O item mudou no serviço. Atualize e tente de novo."
+        case WorkError.conflict: AppText("work.conflict", "O item mudou no serviço. Atualize e tente de novo.")
         case WorkError.notPermitted(let m): m
-        case WorkError.failed(let e): [e.message, e.recovery].compactMap { $0 }.joined(separator: " ")
-        case CommandError.timedOut: "O serviço não respondeu a tempo."
-        case CommandError.notFound: "Ferramenta não encontrada. Verifique em Configurações."
-        default: "Falha inesperada."
+        case WorkError.failed(let e): e.shownText
+        case CommandError.timedOut: AppText("work.timedOut", "O serviço não respondeu a tempo.")
+        case CommandError.notFound: AppText("work.toolNotFound", "Ferramenta não encontrada. Verifique em Configurações.")
+        default: AppText("work.unexpected", "Falha inesperada.")
         }
     }
 }
 
 extension ReviewAction {
-    var label: String {
+    var label: AppText {
         switch self {
-        case .approve: "Aprovar"
-        case .requestChanges: "Solicitar alterações em"
-        case .comment: "Comentar"
+        case .approve: AppText("work.approve", "Aprovar")
+        case .requestChanges: AppText("work.requestChangesIn", "Solicitar alterações em")
+        case .comment: AppText("work.comment", "Comentar")
         }
     }
 }
 
+/// Nomes do Git, iguais nos dois idiomas.
 extension MergeMethod {
     var label: String {
         switch self {
@@ -501,23 +503,23 @@ extension MergeMethod {
 extension PullRequest {
     @ViewBuilder var statePill: some View {
         switch state {
-        case .draft: Pill(text: "Rascunho", tone: .neutral)
-        case .merged: Pill(text: "Mesclado", tone: .good)
-        case .closed: Pill(text: "Fechado", tone: .neutral)
+        case .draft: Pill(text: UIText(.dashboardDraft), tone: .neutral)
+        case .merged: Pill(text: UIText(.dashboardMerged), tone: .good)
+        case .closed: Pill(text: UIText(.githubStateClosed), tone: .neutral)
         case .open:
             switch review {
-            case .approved: Pill(text: "Aprovado", symbol: "checkmark", tone: .good)
-            case .changesRequested: Pill(text: "Alterações solicitadas", tone: .warning)
-            case .reviewRequired: Pill(text: "Aguardando revisão", tone: .busy)
-            case .none: Pill(text: "Aberto", tone: .neutral)
+            case .approved: Pill(text: UIText(.dashboardApproved), symbol: "checkmark", tone: .good)
+            case .changesRequested: Pill(text: UIText(.workChangesRequested), tone: .warning)
+            case .reviewRequired: Pill(text: UIText(.workAwaitingReview), tone: .busy)
+            case .none: Pill(text: UIText(.githubStateOpen), tone: .neutral)
             }
         }
     }
     @ViewBuilder var checksPill: some View {
         switch checks {
-        case .failing: Pill(text: "Checks falharam", symbol: "xmark", tone: .error)
-        case .pending: Pill(text: "Checks em andamento", tone: .busy)
-        case .passing: Pill(text: "Checks ok", symbol: "checkmark", tone: .good)
+        case .failing: Pill(text: UIText(.workChecksFailed), symbol: "xmark", tone: .error)
+        case .pending: Pill(text: UIText(.workChecksPending), tone: .busy)
+        case .passing: Pill(text: UIText(.workChecksPassed), symbol: "checkmark", tone: .good)
         case .none: EmptyView()
         }
     }
@@ -526,12 +528,12 @@ extension PullRequest {
 extension PipelineRun {
     var statusPill: Pill {
         switch status {
-        case .queued: Pill(text: "Na fila", tone: .busy)
-        case .running: Pill(text: "Em execução", tone: .busy)
-        case .succeeded: Pill(text: "Concluída", symbol: "checkmark", tone: .good)
-        case .failed: Pill(text: "Falhou", symbol: "xmark", tone: .error)
-        case .cancelled: Pill(text: "Cancelada", tone: .neutral)
-        case .other: Pill(text: "Outro", tone: .neutral)
+        case .queued: Pill(text: UIText(.workQueued), tone: .busy)
+        case .running: Pill(text: UIText(.workRunRunning), tone: .busy)
+        case .succeeded: Pill(text: UIText(.workRunCompleted), symbol: "checkmark", tone: .good)
+        case .failed: Pill(text: UIText(.activityStateFailed), symbol: "xmark", tone: .error)
+        case .cancelled: Pill(text: UIText(.workRunCancelled), tone: .neutral)
+        case .other: Pill(text: UIText(.workRunOther), tone: .neutral)
         }
     }
 }
@@ -542,13 +544,13 @@ struct LogSheet: View {
     let text: String
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space3) {
-            Text("Log · \(run.title)").type(Typo.sectionTitle)
+            Text(UIText(.workLogTitle(title: run.title))).type(Typo.sectionTitle)
             ScrollView {
-                Text(text.isEmpty ? "Log vazio." : text).font(.system(size: 12, design: .monospaced))
+                Text(text.isEmpty ? UIText(.workEmptyLog) : .verbatim(text)).font(.system(size: 12, design: .monospaced))
                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(Size.space3).surface()
-            HStack { Spacer(); Button("Fechar") { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction) }
+            HStack { Spacer(); Button(UIText(.commonClose)) { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction) }
         }
         .padding(Size.space6).frame(width: 720, height: 520).background(Palette.overlay)
     }

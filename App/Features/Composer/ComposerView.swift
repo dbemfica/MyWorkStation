@@ -30,14 +30,14 @@ struct ComposerView: View {
         openTrigger.flatMap { $0.kind == .reference ? model.referenceMenu(for: session.id, query: $0.query) : nil }
     }
 
-    private var menuTitle: String {
+    private var menuTitle: UIText {
         switch openTrigger?.kind {
-        case .command?: "Comandos"
-        case .skillMention?: "Citar skill"
-        case .skillInsert?: "Inserir skill"
-        case .file?: "Citar arquivo"
-        case .reference?: referenceMenu?.title ?? ""
-        case nil: ""
+        case .command?: UIText(.composerCommands)
+        case .skillMention?: UIText(.composerMentionSkill)
+        case .skillInsert?: UIText(.composerInsertSkill)
+        case .file?: UIText(.composerMentionFile)
+        case .reference?: referenceMenu?.title ?? .verbatim("")
+        case nil: .verbatim("")
         }
     }
 
@@ -56,7 +56,7 @@ struct ComposerView: View {
                     AttachmentStrip(session: session)
                 }
                 if isShell {
-                    Pill(text: "Terminal", symbol: "terminal", tone: .warning)
+                    Pill(text: UIText(.composerTerminal), symbol: "terminal", tone: .warning)
                         .accessibilityIdentifier("composer-shell-badge")
                 } else if session.isRefining {
                     RefiningBadge(sessionID: session.id)
@@ -108,8 +108,8 @@ struct ComposerView: View {
     private var inputField: some View {
         ComposerInput(
             projection: projection,
-            placeholder: ComposerPlaceholder.text(suggestion: session.promptSuggestion, hasFolder: session.workingDirectory != nil,
-                                                  hasGitHub: model.isGitHubConnected, hasAzure: model.isAzureConnected),
+            placeholder: model.text(ComposerPlaceholder.text(suggestion: session.promptSuggestion, hasFolder: session.workingDirectory != nil,
+                                                  hasGitHub: model.isGitHubConnected, hasAzure: model.isAzureConnected)),
             onTrigger: { new in
                 if new?.kind != trigger?.kind || new?.location != trigger?.location { menuIndex = 0 }
                 if new == nil { dismissedTrigger = nil }
@@ -184,19 +184,19 @@ struct ComposerView: View {
         model.focusComposerToken += 1
     }
 
-    private func refiningHint(_ refinement: RequirementRefinement) -> String {
-        if !refinement.hasStarted { return "A mensagem sai quando o card for lido." }
-        return refinement.phase == .reviewing ? "Escreva o que mudar na especificação ou aprove no cartão."
-            : "Escreva para continuar o refinamento."
+    private func refiningHint(_ refinement: RequirementRefinement) -> UIText {
+        if !refinement.hasStarted { return UIText(.composerTheMessageGoesOutOnceThe) }
+        return refinement.phase == .reviewing ? UIText(.composerWriteWhatToChangeInThe)
+            : UIText(.composerWriteToContinueTheRefinement)
     }
 
     private var submitAction: SendWhileRunning? { model.sessions.pendingSubmitAction(session.id) }
 
-    private var dictationHint: String? {
+    private var dictationHint: UIText? {
         let phase = model.dictation.phase(for: session.id)
-        if phase == .idle { return model.dictation.activeSession == session.id ? model.dictation.notice : nil }
-        if case .listening(let partial) = phase, !partial.isEmpty { return "Ouvindo: “\(partial)”" }
-        return phase.message
+        if phase == .idle { return model.dictation.activeSession == session.id ? model.dictation.notice.map { UIText($0) } : nil }
+        if case .listening(let partial) = phase, !partial.isEmpty { return UIText(.composerListeningPartial(partial: partial)) }
+        return UIText(phase.message)
     }
 
     private var dictationHintIsProblem: Bool {
@@ -213,36 +213,36 @@ struct ComposerView: View {
                     .accessibilityIdentifier("dictation-status")
                     .accessibilityAddTraits(.updatesFrequently)
             } else if isShell {
-                Text("Enter roda em \(((session.workingDirectory ?? NSHomeDirectory()) as NSString).lastPathComponent) sem chamar o agente. Apague o ! para voltar.")
+                Text(UIText(.composerEnterRunsInWorkingDirectoryWithoutCalling(workingDirectory: ((session.workingDirectory ?? NSHomeDirectory()) as NSString).lastPathComponent)))
                     .lineLimit(1)
             } else if session.status == .paused {
                 HStack(spacing: Size.space1) {
-                    Text("Sessão pausada.")
-                    Button("Retomar sessão") { model.sessions.resume(session.id) }.buttonStyle(WSButtonStyle(variant: .link))
+                    Text(UIText(.composerSessionPaused))
+                    Button(UIText(.composerResumeSession)) { model.sessions.resume(session.id) }.buttonStyle(WSButtonStyle(variant: .link))
                 }
             } else if model.accounts.block(session.selection.account) != nil {
-                Text("O envio está bloqueado até a conta ser resolvida. O rascunho continua aqui.")
+                Text(UIText(.composerSendingIsBlockedUntilTheAccount))
             } else if !model.sessions.isRuntimeAvailable(session.selection.account) {
-                Text("\(model.agentShortName(session.selection.providerID)) não está conectado. Conecte em Configurações ou escolha outro agente.")
+                Text(UIText(.composerAgentShortNameIsntConnectedConnectItIn(agentShortName: model.agentShortName(session.selection.providerID))))
             } else if !session.pendingApprovals.isEmpty {
-                Text("Escreva e tecle Enter para recusar a aprovação e orientar o agente.")
+                Text(UIText(.composerWriteAndPressEnterToDeny))
             } else if let question = session.pendingQuestions.first {
-                Text(question.acceptsReply && session.pendingQuestions.count == 1 ? "Escolha uma opção ou escreva a sua resposta e tecle Enter."
-                        : "Responda no cartão. Enviar um texto dispensa a pergunta e orienta o agente.")
+                Text(question.acceptsReply && session.pendingQuestions.count == 1 ? UIText(.composerChooseAnOptionOrWriteYour)
+                        : UIText(.composerAnswerInTheCardSendingText))
             } else if session.isRefining, !session.status.isActive, let refinement = session.refinement {
                 Text(refiningHint(refinement))
             } else if session.awaitsPlanDecision {
-                Text(session.isPlanning ? "Escreva o que mudar no plano ou escolha Implementar no cartão."
-                        : "Escolha Implementar no cartão. Uma mensagem nova deixa o plano de lado.")
+                Text(session.isPlanning ? UIText(.composerWriteWhatToChangeInThePlan)
+                        : UIText(.composerChooseImplementInTheCardA))
             } else if session.status.isActive {
-                Text(submitAction == .steer ? "Enter orienta o turno em andamento; ⌘ + Enter põe na fila." :
-                        (model.sessions.runtimeCapabilities(session.selection.account).steer ? "Enter põe na fila; ⌘ + Enter orienta o turno em andamento." : "Enter põe na fila; a mensagem sai quando o turno terminar."))
+                Text(submitAction == .steer ? UIText(.composerEnterSteersTheCurrentTurnEnter) :
+                        (model.sessions.runtimeCapabilities(session.selection.account).steer ? UIText(.composerEnterAddsToTheQueueEnter) : UIText(.composerEnterAddsToTheQueueThe)))
             } else if session.isAwaitingBackground {
-                Text("O agente espera uma tarefa em segundo plano. Enter já envia outra mensagem.")
+                Text(UIText(.composerTheAgentIsWaitingForA))
             } else if !session.context.isEmpty {
-                Text("Enter para enviar. \(session.context.count) \(session.context.count == 1 ? "item de contexto será enviado" : "itens de contexto serão enviados") a \(model.agentLabel(session.selection.account)).")
+                Text(UIText { [agent = model.agentLabel(session.selection.account), count = session.context.count] text in .composerEnterSendsContext(count: count, agent: text(agent)) })
             } else {
-                Text("Enter para enviar. Shift + Enter insere uma linha.")
+                Text(UIText(.composerEnterToSendShiftEnterInserts))
             }
         }
         .type(Typo.metadata)
@@ -258,9 +258,9 @@ private struct PlanningBadge: View {
 
     var body: some View {
         HStack(spacing: Size.space1) {
-            Pill(text: "Planejando", symbol: "list.bullet.clipboard", tone: .busy)
-                .help("O agente propõe um plano antes de alterar o projeto")
-            IconButton(symbol: "xmark", label: "Sair do planejamento", size: 24) { _ = model.sessions.setPlanning(sessionID, false) }
+            Pill(text: UIText(.composerPlanning), symbol: "list.bullet.clipboard", tone: .busy)
+                .help(UIText(.composerTheAgentProposesAPlanBefore))
+            IconButton(symbol: "xmark", label: UIText(.composerExitPlanning), size: 24) { _ = model.sessions.setPlanning(sessionID, false) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("composer-planning-badge")
@@ -298,7 +298,7 @@ private struct ComposerInput: View {
             onEditQueued: { model.sessions.editLastQueued(id) },
             onSendQueuedNow: { model.sessions.sendFirstQueuedNow(id) },
             focusToken: model.focusComposerToken,
-            accessibilityLabel: projection.draftMode.isShell ? "Comando do terminal" : "Mensagem para o agente",
+            accessibilityLabel: projection.draftMode.isShell ? model.text(UIText(.composerTerminalCommand)) : model.text(UIText(.composerMessageToTheAgent)),
             onTrigger: onTrigger,
             onMenuKey: onMenuKey,
             onHistory: onHistory,
@@ -331,20 +331,20 @@ struct PermissionModeMenu: View {
                 Button {
                     model.sessions.setPermissionMode(session.id, mode)
                 } label: {
-                    if mode == session.permissionMode { Label(mode.label, systemImage: "checkmark") } else { Text(mode.label) }
+                    if mode == session.permissionMode { Label(UIText(mode.label), systemImage: "checkmark") } else { Text(UIText(mode.label)) }
                 }
-                .help(mode.detail)
+                .help(UIText(mode.detail))
             }
             if !modes.contains(session.permissionMode) {
                 Divider()
-                Text("\(session.permissionMode.label) não é oferecido por este agente; o turno usa Supervisionado.")
+                Text(UIText { [label = session.permissionMode.label] text in .composerModeNotOffered(mode: text(UIText(label))) })
             }
             Divider()
-            Text("Vale a partir do próximo turno.")
+            Text(UIText(.composerAppliesFromTheNextTurn))
         } label: {
             HStack(spacing: Size.space1) {
                 Image(systemName: session.permissionMode.symbol)
-                if !compact { Text(session.permissionMode.label).lineLimit(1) }
+                if !compact { Text(UIText(session.permissionMode.label)).lineLimit(1) }
             }
             .foregroundStyle(session.permissionMode == .fullAccess ? Palette.warning : Palette.textSecondary)
             .frame(minHeight: Size.controlHeight)
@@ -355,9 +355,9 @@ struct PermissionModeMenu: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Permissões: \(session.permissionMode.label). \(session.permissionMode.detail) (⌘ + Shift + A)")
-        .accessibilityLabel("Modo de permissão")
-        .accessibilityValue(session.permissionMode.label)
+        .help(UIText { [mode = session.permissionMode] text in .composerPermissionsHelp(mode: text(UIText(mode.label)), detail: text(UIText(mode.detail))) })
+        .accessibilityLabel(UIText(.composerPermissionMode))
+        .accessibilityValue(UIText(session.permissionMode.label))
     }
 }
 
@@ -383,7 +383,7 @@ struct QueueStrip: View {
         let _ = entrances.track(session.queuedMessages.map { "\($0.id)" })
         if !session.queuedMessages.isEmpty {
             VStack(alignment: .leading, spacing: Size.space1) {
-                Text(session.queuedMessages.count == 1 ? "1 mensagem na fila" : "\(session.queuedMessages.count) mensagens na fila")
+                Text(UIText(.composerQueuedMessages(count: session.queuedMessages.count)))
                     .type(Typo.caption).foregroundStyle(Palette.textSecondary)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(Array(session.queuedMessages.enumerated()), id: \.element.id) { index, queued in
@@ -391,24 +391,24 @@ struct QueueStrip: View {
                         Image(systemName: "clock").font(.system(size: 11)).foregroundStyle(Palette.textSecondary).accessibilityHidden(true)
                         Text(queued.text).type(Typo.body).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.tail)
                         if let agent = model.queuedAgentLabel(queued, in: session) {
-                            Text("para \(agent)").type(Typo.caption).foregroundStyle(Palette.textSecondary).lineLimit(1).layoutPriority(1)
-                                .help("Esta mensagem vai ao agente escolhido quando ela foi escrita.")
+                            Text(UIText { text in .composerForAgent(agent: text(agent)) }).type(Typo.caption).foregroundStyle(Palette.textSecondary).lineLimit(1).layoutPriority(1)
+                                .help(UIText(.composerThisMessageGoesToTheAgent))
                         }
                         Spacer(minLength: Size.space2)
                         if index == 0, model.sessions.pendingSubmitAction(session.id, alternate: false) != nil,
                            model.sessions.canSendFirstQueuedNow(session.id) {
-                            Button("Enviar agora") { model.sessions.sendFirstQueuedNow(session.id) }
+                            Button(UIText(.composerSendNow)) { model.sessions.sendFirstQueuedNow(session.id) }
                                 .buttonStyle(WSButtonStyle(variant: .link))
-                                .help("Orientar o turno em andamento com esta mensagem (⌃ + Enter)")
+                                .help(UIText(.composerSteerTheCurrentTurnWithThis))
                         }
-                        IconButton(symbol: "xmark", label: "Remover da fila: \(queued.text)", size: 24) {
+                        IconButton(symbol: "xmark", label: UIText(.composerRemoveFromQueueText(text: queued.text)), size: 24) {
                             model.sessions.removeQueued(session.id, queued.id)
                         }
                     }
                     .accessibilityElement(children: .contain)
                     .entrance(key: "\(queued.id)")
                 }
-                Text("⌥ + ↑ no compositor vazio edita a última.").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+                Text(UIText(.composerInAnEmptyComposerEditsThe)).type(Typo.caption).foregroundStyle(Palette.textSecondary)
             }
             .padding(.horizontal, Size.space3)
             .padding(.vertical, Size.space2)
@@ -444,23 +444,22 @@ struct ModelTrigger: View {
                 }
                 Text(title).lineLimit(1)
                 if showSummary, let effort = session.selection.effort {
-                    Text("· \(EffortLabel.text(effort))").foregroundStyle(Palette.textSecondary).lineLimit(1)
+                    Text(UIText.joined([.verbatim("·"), EffortLabel.text(effort)], separator: " ")).foregroundStyle(Palette.textSecondary).lineLimit(1)
                 }
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
             }
         }
         .buttonStyle(WSButtonStyle(variant: .quiet, isSelected: model.isModelPickerPresented))
-        .help(model.accounts.hasSeveral(session.selection.providerID) ? "Selecionar agente, conta e modelo (⌘ + Shift + M)" : "Selecionar agente e modelo (⌘ + Shift + M)")
-        .accessibilityLabel("Selecionar agente e modelo")
+        .help(model.accounts.hasSeveral(session.selection.providerID) ? UIText(.composerSelectAgentAccountAndModelShift) : UIText(.composerSelectAgentAndModelShiftM))
+        .accessibilityLabel(UIText(.composerSelectAgentAndModel))
         .accessibilityValue(title)
-        .popover(isPresented: $bindable.isModelPickerPresented, arrowEdge: .top) {
+        .interfacePopover(isPresented: $bindable.isModelPickerPresented, arrowEdge: .top) {
             ModelPickerView(sessionID: session.id)
         }
     }
 
-    var title: String {
-        let agent = model.agentLabel(session.selection.account)
-        if let m = model.sessions.model(for: session.selection) { return "\(agent) · \(m.displayName)" }
-        return session.selection.modelID.isEmpty ? agent : "\(agent) · \(session.selection.modelID)"
+    var title: UIText {
+        let name = model.sessions.model(for: session.selection)?.displayName ?? session.selection.modelID
+        return .joined([model.agentLabel(session.selection.account), KnownName.model(name)])
     }
 }

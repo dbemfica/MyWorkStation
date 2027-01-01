@@ -124,7 +124,7 @@ extension GitHubConnector: RepositoryWorkPort {
     // MARK: Leitura
 
     private static var unexpected: WorkError {
-        .failed(NormalizedError(code: "github-parse", message: "Resposta inesperada do gh."))
+        .failed(NormalizedError(code: "github-parse", message: AppText("adapters.unexpectedResponseFromGh", "Resposta inesperada do gh.")))
     }
 
     private static func issue(_ json: JSONValue, repository: String) -> RepositoryIssue? {

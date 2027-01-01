@@ -248,9 +248,9 @@ private struct MarkdownCodeBlock: View {
         let ready = SyntaxHighlighter.shared.cached(code, language: language)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Size.space2) {
-                Text(language ?? "código").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+                Text(language.map(UIText.verbatim) ?? UIText(.conversationCode)).type(Typo.caption).foregroundStyle(Palette.textSecondary)
                 Spacer(minLength: 0)
-                IconButton(symbol: "document.on.document", label: "Copiar código", size: 24) {
+                IconButton(symbol: "document.on.document", label: UIText(.conversationCopyCode), size: 24) {
                     model.showToast(model.conversationActions.copyCode(code))
                 }
             }
@@ -275,7 +275,7 @@ private struct MarkdownCodeBlock: View {
             late = (Request(language: language, code: code), text)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(language.map { "Bloco de código em \($0)" } ?? "Bloco de código")
+        .accessibilityLabel(language.map { UIText(.conversationCodeBlockIn(value: $0)) } ?? UIText(.conversationCodeBlock))
     }
 }
 
@@ -309,9 +309,9 @@ private struct MarkdownList: View {
         switch item.task {
         case .done:
             Image(systemName: "checkmark.square.fill").foregroundStyle(Palette.success)
-                .accessibilityLabel("Concluído")
+                .accessibilityLabel(UIText(.activityStateCompleted))
         case .open:
-            Image(systemName: "square").accessibilityLabel("Pendente")
+            Image(systemName: "square").accessibilityLabel(UIText(.conversationPending))
         case nil:
             Text(ordered ? "\(number)." : "•").type(Typo.answer).monospacedDigit()
         }

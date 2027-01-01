@@ -136,7 +136,7 @@ public final class TerminalsController {
     @Observable
     final class Entry {
         var process: (any TerminalProcess)?
-        var error: String?
+        var error: AppText?
         /// Cresce a cada mudança do texto.
         private(set) var revision = 0
         @ObservationIgnored var generation = 0
@@ -261,7 +261,7 @@ public final class TerminalsController {
     /// Muda junto com o texto e é barata de comparar.
     public func revision(_ id: SessionID) -> Int { entries[id]?.revision ?? 0 }
     public func isRunning(_ id: SessionID) -> Bool { entries[id]?.process != nil }
-    public func error(_ id: SessionID) -> String? { entries[id]?.error }
+    public func error(_ id: SessionID) -> AppText? { entries[id]?.error }
 
     public func start(_ id: SessionID, directory: String, columns: Int = 100, rows: Int = 30) async {
         guard !isRunning(id) else { return }
@@ -285,7 +285,7 @@ public final class TerminalsController {
                 entry.process = nil
             }
         } catch {
-            entry.error = (error as? NormalizedError)?.message ?? error.localizedDescription
+            entry.error = (error as? NormalizedError)?.shownMessage ?? .diagnostic(error.localizedDescription)
         }
     }
 
@@ -353,7 +353,7 @@ public final class CaptureController {
     public func screenshot(_ device: DeviceTarget) async throws -> Data { try await devicePort.screenshot(device) }
 
     /// Anexa a janela como imagem e o texto de acessibilidade como nota. Devolve a mensagem de erro, se houver.
-    public func attachWindow(_ window: CapturableWindow, to id: SessionID) async -> String? {
+    public func attachWindow(_ window: CapturableWindow, to id: SessionID) async -> AppText? {
         do {
             let capture = try await windowPort.capture(window)
             if let error = try attach(capture.png, name: capture.window.displayName, to: id) { return error }
@@ -368,7 +368,7 @@ public final class CaptureController {
         }
     }
 
-    public func attachDevice(_ device: DeviceTarget, to id: SessionID) async -> String? {
+    public func attachDevice(_ device: DeviceTarget, to id: SessionID) async -> AppText? {
         do {
             let png = try await devicePort.screenshot(device)
             return try attach(png, name: "Tela de \(device.name)", to: id)
@@ -377,19 +377,23 @@ public final class CaptureController {
         }
     }
 
-    public func attachImage(_ png: Data, name: String, to id: SessionID) -> String? {
+    public func attachImage(_ png: Data, name: AppText, to id: SessionID) -> AppText? {
         do { return try attach(png, name: name, to: id) } catch { return Self.describe(error) }
     }
 
-    private func attach(_ png: Data, name: String, to id: SessionID) throws -> String? {
-        let attachment = try importImage(png, name)
+    private func attach(_ png: Data, name: String, to id: SessionID) throws -> AppText? {
+        try attach(png, name: .verbatim(name), to: id)
+    }
+
+    private func attach(_ png: Data, name: AppText, to id: SessionID) throws -> AppText? {
+        let attachment = try importImage(png, name.source).named(name)
         return sessions.addAttachment(id, attachment)?.message
     }
 
-    static func describe(_ error: Error) -> String {
+    static func describe(_ error: Error) -> AppText {
         if let normalized = error as? NormalizedError {
-            return [normalized.message, normalized.recovery].compactMap { $0 }.joined(separator: " ")
+            return normalized.shownText
         }
-        return error.localizedDescription
+        return .diagnostic(error.localizedDescription)
     }
 }

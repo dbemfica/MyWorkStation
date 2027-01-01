@@ -40,11 +40,11 @@ struct ModelPickerView: View {
             searchRow
                 .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top, spacing: 7) {
-                column("Agentes", width: 150) { providers }
+                column(UIText(.composerAgents), width: 150) { providers }
                 Divider().overlay(Palette.separator)
-                column("Modelos", width: nil) { models }
+                column(UIText(.composerModels), width: nil) { models }
                 Divider().overlay(Palette.separator)
-                column("Raciocínio", width: 128) { efforts }
+                column(UIText(.composerReasoning), width: 128) { efforts }
             }
             .frame(maxHeight: .infinity)
             footer
@@ -69,22 +69,22 @@ struct ModelPickerView: View {
         }
         .onKeyPress(.escape) { dismiss(); return .handled }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Selecionar agente e modelo")
+        .accessibilityLabel(UIText(.composerSelectAgentAndModel))
     }
 
     private var searchRow: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(Palette.textSecondary)
-            TextField("Buscar modelos…", text: $query)
+            TextField(UIText(.composerSearchModels), text: $query)
                 .textFieldStyle(.plain)
                 .type(Typo.body)
                 .focused($searchFocused)
-                .accessibilityLabel("Buscar modelos")
+                .accessibilityLabel(UIText(.composerSearchModels114))
                 .onChange(of: query) { _, _ in highlighted = results.first?.catalogID }
             if !query.isEmpty {
-                IconButton(symbol: "xmark.circle.fill", label: "Limpar busca", size: 28) { query = "" }
+                IconButton(symbol: "xmark.circle.fill", label: UIText(.composerClearSearch), size: 28) { query = "" }
             }
-            IconButton(symbol: "xmark", label: "Fechar seletor de modelos", size: 29) { dismiss() }
+            IconButton(symbol: "xmark", label: UIText(.composerCloseModelPicker), size: 29) { dismiss() }
         }
         .padding(.horizontal, Size.space2)
         .frame(minHeight: Size.controlHeight)
@@ -96,7 +96,7 @@ struct ModelPickerView: View {
         }
     }
 
-    private func column<Content: View>(_ title: String, width: CGFloat?, @ViewBuilder content: () -> Content) -> some View {
+    private func column<Content: View>(_ title: UIText, width: CGFloat?, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.textSecondary)
                 .padding(.horizontal, 6).padding(.vertical, 5)
@@ -109,14 +109,14 @@ struct ModelPickerView: View {
     }
 
     @ViewBuilder private var providers: some View {
-        PickerOption(label: "Favoritos", symbol: "star", isSelected: provider == .favorites && query.isEmpty) {
+        PickerOption(label: UIText(.composerFavorites), symbol: "star", isSelected: provider == .favorites && query.isEmpty) {
             chosen = state.modelAccount
             provider = .favorites; query = ""
         }
         let selected = state.selectedRow
         ForEach(model.agentDescriptors) { descriptor in
             ForEach(model.pickerAgents(of: descriptor)) { agent in
-                PickerOption(label: agent.name,
+                PickerOption(label: .verbatim(agent.name),
                              detail: agent.detail,
                              symbol: "sparkles",
                              iconAsset: ModelProviderIcon.asset(for: descriptor.id),
@@ -129,17 +129,23 @@ struct ModelPickerView: View {
 
     /// A conversa já tem turnos em outra conta: em vez de trocar, abre outra conversa.
     private func newConversationOffer(_ ref: AgentAccountRef) -> some View {
-        let name = model.accounts.name(of: ref)
-        let current = model.accounts.name(of: AgentAccountRef(ref.providerID, model.sessions.preferredAccount(for: ref.providerID, in: sessionID)))
+        let name = model.accounts.nameText(of: ref)
+        let current = model.accounts.nameText(of: AgentAccountRef(ref.providerID, model.sessions.preferredAccount(for: ref.providerID, in: sessionID)))
         return VStack(alignment: .leading, spacing: Size.space3) {
-            Text("Esta conversa já usa a conta “\(current)” e continua nela.").type(Typo.body)
-            Text("A conversa nova mantém projeto, pasta e permissões, sem levar o histórico.").type(Typo.metadata).foregroundStyle(Palette.textSecondary)
-            Button("Nova conversa com a conta \(name)") { model.startConversation(from: sessionID, with: ref) }
+            Text(UIText { text in .composerConversationUsesAccount(name: text(UIText(current))) }).type(Typo.body)
+            Text(UIText(.composerTheNewConversationKeepsTheProject)).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+            Button(UIText { text in .composerNewConversationWithAccount(name: text(UIText(name))) }) { model.startConversation(from: sessionID, with: ref) }
                 .buttonStyle(WSButtonStyle(variant: .primary))
                 .disabled(!model.sessions.isRuntimeAvailable(ref))
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(6)
+    }
+
+    private func favoriteLabel(_ entry: ModelDescriptor, _ favorite: Bool) -> UIText {
+        let name = KnownName.model(entry.displayName)
+        return favorite ? UIText { text in .composerRemoveFromFavoritesDisplayName(displayName: text(name)) }
+            : UIText { text in .composerAddToFavoritesDisplayName(displayName: text(name)) }
     }
 
     @ViewBuilder private var models: some View {
@@ -152,8 +158,9 @@ struct ModelPickerView: View {
         ForEach(results, id: \.catalogID) { entry in
             let favorite = model.sessions.favorites.contains(entry.id)
             HStack(spacing: 1) {
-                PickerOption(label: entry.displayName,
-                             detail: query.isEmpty && provider != .favorites ? entry.detail : "\(model.agentLabel(AgentAccountRef(entry.providerID, entry.accountID ?? .main))) · \(entry.vendor)",
+                PickerOption(label: KnownName.model(entry.displayName),
+                             detail: query.isEmpty && provider != .favorites ? entry.detail.map { .verbatim($0) }
+                                 : .joined([model.agentLabel(AgentAccountRef(entry.providerID, entry.accountID ?? .main)), .verbatim(entry.vendor)]),
                              iconAsset: ModelProviderIcon.asset(for: entry),
                              isSelected: entry.catalogID == activeModel?.catalogID,
                              isHighlighted: highlighted == entry.catalogID,
@@ -172,30 +179,30 @@ struct ModelPickerView: View {
                 .clickableCursor()
                 .buttonStyle(.plain)
                 .focusRing()
-                .help(favorite ? "Remover dos favoritos: \(entry.displayName)" : "Favoritar: \(entry.displayName)")
-                .accessibilityLabel(favorite ? "Remover dos favoritos: \(entry.displayName)" : "Favoritar: \(entry.displayName)")
+                .help(favoriteLabel(entry, favorite))
+                .accessibilityLabel(favoriteLabel(entry, favorite))
                 .accessibilityAddTraits(favorite ? .isSelected : [])
             }
         }
     }
 
-    private var emptyMessage: String {
-        if !query.isEmpty { return "Nenhum modelo encontrado." }
+    private var emptyMessage: UIText {
+        if !query.isEmpty { return UIText(.composerNoModelsFound) }
         switch provider {
-        case .favorites: return "Nenhum modelo favorito."
+        case .favorites: return UIText(.composerNoFavoriteModels)
         case .agent(let id):
             let open = state.openAccount ?? AgentAccountRef(id, .main)
             if model.accounts.hasSeveral(id), !model.sessions.isRuntimeAvailable(open) {
-                return "Conecte a conta “\(model.accounts.name(of: open))” em Configurações → Conectores."
+                return UIText { [name = model.accounts.nameText(of: open)] text in .composerConnectAccountInSettings(name: text(UIText(name))) }
             }
-            return model.sessions.catalogNote(open) ?? "Nenhum modelo disponível para esta conta."
+            return model.sessions.catalogNote(open).map { UIText($0) } ?? UIText(.composerNoModelsAvailableForThisAccount)
         }
     }
 
     @ViewBuilder private var efforts: some View {
         if let active = activeModel, results.contains(where: { $0.catalogID == active.catalogID }), let session {
             if active.efforts.isEmpty {
-                Text("Este modelo usa o raciocínio padrão.").type(Typo.metadata).foregroundStyle(Palette.textSecondary).padding(6)
+                Text(UIText(.composerThisModelUsesTheDefaultReasoning)).type(Typo.metadata).foregroundStyle(Palette.textSecondary).padding(6)
             } else {
                 ForEach(active.efforts, id: \.self) { level in
                     PickerOption(label: EffortLabel.text(level), isSelected: session.selection.effort == level) {
@@ -206,14 +213,14 @@ struct ModelPickerView: View {
                 }
             }
         } else {
-            Text("Selecione um modelo para ver as opções.").type(Typo.metadata).foregroundStyle(Palette.textSecondary).padding(6)
+            Text(UIText(.composerSelectAModelToSeeThe)).type(Typo.metadata).foregroundStyle(Palette.textSecondary).padding(6)
         }
     }
 
     private var footer: some View {
         HStack(spacing: 4) {
             if let active = activeModel, active.speeds.count > 1, let session {
-                Text("Velocidade").type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+                Text(UIText(.composerSpeed)).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
                 ForEach(active.speeds, id: \.self) { speed in
                     Button(SpeedLabel.text(speed)) {
                         var s = session.selection
@@ -224,7 +231,7 @@ struct ModelPickerView: View {
                 }
             }
             Spacer()
-            Text("↑ ↓ navegar · Enter selecionar · Esc fechar").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+            Text(UIText(.composerNavigateEnterSelectEscClose)).type(Typo.caption).foregroundStyle(Palette.textSecondary)
         }
         .padding(.top, 7)
         .padding(.horizontal, 2)
@@ -244,17 +251,18 @@ struct ModelPickerView: View {
             providerID: entry.providerID, accountID: entry.accountID, modelID: entry.id, effort: session.selection.effort, speed: session.selection.speed))
         highlighted = entry.catalogID
         if !adjustments.isEmpty {
-            model.showToast("Opções ajustadas para \(entry.displayName): " + adjustments.map(describe).joined(separator: "; ") + ".")
+            let changes = UIText.joined(adjustments.map(describe), separator: "; ")
+            model.showToast(UIText { text in .composerOptionsAdjusted(model: text(KnownName.model(entry.displayName)), changes: text(changes)) })
         }
         if close { dismiss() }
     }
 
-    private func describe(_ adjustment: AgentSelection.Adjustment) -> String {
+    private func describe(_ adjustment: AgentSelection.Adjustment) -> UIText {
         switch adjustment {
-        case .effortRemoved: "raciocínio padrão do modelo"
-        case .effortChanged(_, let to): "raciocínio \(EffortLabel.text(to))"
-        case .speedRemoved: "velocidade padrão"
-        case .speedChanged(_, let to): "velocidade \(SpeedLabel.text(to))"
+        case .effortRemoved: UIText(.composerModelDefaultReasoning)
+        case .effortChanged(_, let to): UIText { [label = EffortLabel.text(to)] text in .composerReasoningChanged(level: text(label)) }
+        case .speedRemoved: UIText(.composerDefaultSpeed)
+        case .speedChanged(_, let to): UIText { [label = SpeedLabel.text(to)] text in .composerSpeedChanged(level: text(label)) }
         }
     }
 }
@@ -315,8 +323,8 @@ struct ModelProviderIcon: View {
 
 /// Opção do seletor (`.model-option`).
 struct PickerOption: View {
-    let label: String
-    var detail: String?
+    let label: UIText
+    var detail: UIText?
     var symbol: String?
     var iconAsset: String?
     var isSelected: Bool

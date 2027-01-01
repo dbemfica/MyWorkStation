@@ -57,15 +57,16 @@ extension SessionsController {
             s.pendingHandoff = hasNews || isRunning(s.id)
             // Foi e voltou sem enviar nada: a conversa está como antes.
             if !s.pendingHandoff, replaces { return }
-            let news = s.pendingHandoff ? " e leva só o que ele ainda não viu" : ""
-            s.messages.append(Message(role: .system, text: "\(Self.handoffPrefix) o próximo turno retoma a conversa que este agente já tinha aqui\(news)\(suffix)."))
+            let news = s.pendingHandoff ? AppText("handoff.onlyNews", " e leva só o que ele ainda não viu") : .verbatim("")
+            s.messages.append(Message(notice: AppText("handoff.resumesNext", "\(Self.handoffPrefix) o próximo turno retoma a conversa que este agente já tinha aqui\(news)\(suffix).", news, suffix)))
             return
         }
         let spoken = s.messages.reversed().prefix { $0.marker != .newProviderSession }.contains { $0.role != .system }
         s.pendingHandoff = spoken
         guard spoken || s.messages.contains(where: { $0.role != .system }) else { return }
-        let text = spoken ? "o próximo turno leva um resumo do histórico para o novo agente" : "o próximo turno começa uma conversa nova"
-        s.messages.append(Message(role: .system, text: "\(Self.handoffPrefix) \(text)\(suffix)."))
+        s.messages.append(Message(notice: spoken
+            ? AppText("handoff.summaryNext", "\(Self.handoffPrefix) o próximo turno leva um resumo do histórico para o novo agente\(suffix).", suffix)
+            : AppText("handoff.freshNext", "\(Self.handoffPrefix) o próximo turno começa uma conversa nova\(suffix).", suffix)))
     }
 
     // MARK: Pedido
@@ -136,8 +137,8 @@ extension SessionsController {
         guard let commitState, let record = deliveries[id]?.recordID else { return nil }
         mutate(id) { $0.updateHandoff(record) { $0.state = .sending } }
         guard await !commitState() else { return nil }
-        return NormalizedError(code: "handoff-not-saved", message: "Não foi possível salvar a conversa antes de levar o histórico ao agente. Nada foi enviado.",
-                               recovery: "Confira o espaço em disco e envie de novo.")
+        return NormalizedError(code: "handoff-not-saved", message: AppText("core.couldntSaveTheConversationBeforePassing", "Não foi possível salvar a conversa antes de levar o histórico ao agente. Nada foi enviado."),
+                               recovery: AppText("core.checkYourDiskSpaceAndSend", "Confira o espaço em disco e envie de novo."))
     }
 
     /// A sessão nativa não existe mais: abre outra na mesma conta, com o histórico, uma única vez.
@@ -160,14 +161,14 @@ extension SessionsController {
             return nil
         }
         guard !delivery.restarted, turn.command == nil else {
-            finish(.failed(NormalizedError(code: "resume-refused", message: "O agente não tem mais a conversa anterior.",
-                                           recovery: "Envie uma mensagem para começar outra com o histórico daqui.")))
+            finish(.failed(NormalizedError(code: "resume-refused", message: AppText("core.theAgentNoLongerHasThe", "O agente não tem mais a conversa anterior."),
+                                           recovery: AppText("core.sendAMessageToStartAnother", "Envie uma mensagem para começar outra com o histórico daqui."))))
             return nil
         }
         guard var s = session(id) else { return nil }
         let plan = handoffPlan(s, for: turn)
         let request = makeRequest(s, turn, plan: plan)
-        let notice = Message(role: .system, text: "O agente não tem mais a conversa anterior. Este turno começou outra\(accountSuffix(account)), com o histórico daqui.")
+        let notice = Message(notice: AppText("core.theAgentNoLongerHasThePrevious", "O agente não tem mais a conversa anterior. Este turno começou outra\(accountSuffix(account)), com o histórico daqui.", accountSuffix(account)))
         s.messages.insert(notice, at: s.messages.firstIndex { $0.id == turn.userMessageID } ?? s.messages.endIndex)
         beginDelivery(&s, turn, plan: plan, request: request, restarted: true)
         mutate(id) { $0 = s }
@@ -234,18 +235,23 @@ extension SessionsController {
     /// Troca o aviso da ida pelo resultado: quem recebeu e quanto. Sem aviso, só uma omissão merece um.
     private func announce(_ s: inout AgentSession, _ record: HandoffRecord) {
         guard let index = s.messages.firstIndex(where: { $0.id == record.messageID }) else { return }
-        let name = agentName(record.account.providerID) ?? "o agente"
-        let count = record.included.count == 1 ? "1 mensagem" : "\(record.included.count) mensagens"
-        let omissions = HandoffText.omissions(omitted: record.omittedCount, trimmed: record.trimmedCount).map { " (\($0))" } ?? ""
-        let text = record.mode == .resume
-            ? "\(name) retomou a conversa que já tinha aqui e recebeu \(count) do que ainda não tinha visto\(omissions)\(accountSuffix(record.account))."
-            : "\(name) recebeu \(count) do histórico\(omissions)\(accountSuffix(record.account))."
         // Entre o aviso e a mensagem pode haver outra nota, como a da sessão que não existe mais.
         let notes = s.messages[..<index].indices.reversed().prefix { s.messages[$0].role == .system }
-        if let notice = notes.first(where: { s.messages[$0].text.hasPrefix(Self.handoffPrefix) }) {
-            s.messages[notice].text = "\(Self.handoffPrefix) \(text)"
-        } else if !omissions.isEmpty {
-            s.messages.insert(Message(role: .system, text: text.prefix(1).uppercased() + text.dropFirst()), at: index)
+        let notice = notes.first { s.messages[$0].text.hasPrefix(Self.handoffPrefix) }
+        let name = agentName(record.account.providerID).map { AppText.verbatim($0) }
+            ?? (notice == nil ? AppText("handoff.theAgentStart", "O agente") : AppText("handoff.theAgent", "o agente"))
+        let included = record.included.count
+        let count = AppText("handoff.messageCount", included == 1 ? "1 mensagem" : "\(included) mensagens", included)
+        let omissions = HandoffText.omissions(omitted: record.omittedCount, trimmed: record.trimmedCount)
+            .map { AppText("handoff.omissions", " (\($0))", $0) }
+        let omitted = omissions ?? .verbatim(""), account = accountSuffix(record.account)
+        let text = record.mode == .resume
+            ? AppText("handoff.resumed", "\(name) retomou a conversa que já tinha aqui e recebeu \(count) do que ainda não tinha visto\(omitted)\(account).", name, count, omitted, account)
+            : AppText("handoff.received", "\(name) recebeu \(count) do histórico\(omitted)\(account).", name, count, omitted, account)
+        if let notice {
+            s.messages[notice].replaceNotice(AppText("handoff.switched", "\(Self.handoffPrefix) \(text)", text))
+        } else if omissions != nil {
+            s.messages.insert(Message(notice: text), at: index)
         }
     }
 
@@ -265,7 +271,7 @@ extension SessionsController {
         }
         if !delivery.historyArrived { s.updateHandoff(delivery.recordID) { $0.state = .uncertain } }
         guard !cancelled else { return false }
-        s.messages.append(Message(role: .system, text: "O agente não confirmou o recebimento desta mensagem. Nada foi reenviado: ao tentar novamente, ele pode receber parte da conversa outra vez."))
+        s.messages.append(Message(notice: AppText("core.theAgentDidntConfirmThatIt", "O agente não confirmou o recebimento desta mensagem. Nada foi reenviado: ao tentar novamente, ele pode receber parte da conversa outra vez.")))
         return true
     }
 

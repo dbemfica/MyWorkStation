@@ -82,7 +82,7 @@ extension AppModel {
     func copyGeneratedFile(_ file: GeneratedFile) { copyFile(URL(fileURLWithPath: file.path)) }
 
     private func copyFile(_ url: URL?) {
-        guard let url, generatedFiles.locator.exists(url.path) else { return showToast("O arquivo não existe mais.") }
+        guard let url, generatedFiles.locator.exists(url.path) else { return showToast(UIText(.appTheFileNoLongerExists)) }
         showToast(conversationActions.copyFile(url))
     }
 
@@ -94,7 +94,7 @@ extension AppModel {
     }
 
     func copyGeneratedImage(_ shown: ActivityItem, in id: SessionID) {
-        guard let source = generatedImageSource(shown, in: id) else { return showToast("O arquivo não existe mais.") }
+        guard let source = generatedImageSource(shown, in: id) else { return showToast(UIText(.appTheFileNoLongerExists)) }
         showToast(conversationActions.copyImage(source))
     }
 

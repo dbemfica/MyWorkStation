@@ -13,14 +13,14 @@ struct PullRequestDetailView: View {
         GitHubBackButton()
         if let item = area.pullRequestDetail?.item ?? area.pullRequests.first(where: { $0.pullRequest.number == number }) {
             let pr = item.pullRequest
-            ViewHeader(title: "PR #\(number) · \(pr.title)",
-                       subtitle: [pr.author, area.pullRequestDetail?.createdAt?.formatted(date: .abbreviated, time: .shortened),
-                                  pr.sourceBranch.map { "\($0) → \(pr.targetBranch ?? "")" }].compactMap { $0 }.joined(separator: " · ")) {
-                if let url = pr.url { Button("Abrir no navegador", systemImage: "safari") { openURL(url) }.buttonStyle(WSButtonStyle(variant: .quiet)).fixedSize() }
+            ViewHeader(title: UIText(.githubPullRequestTitle(number: "\(number)", title: pr.title)),
+                       subtitle: .joined([pr.author.map(UIText.verbatim), area.pullRequestDetail?.createdAt.map(UIText.dateTime),
+                                  pr.sourceBranch.map { .verbatim("\($0) → \(pr.targetBranch ?? "")") }])) {
+                if let url = pr.url { Button(UIText(.panelOpenInBrowser), systemImage: "safari") { openURL(url) }.buttonStyle(WSButtonStyle(variant: .quiet)).fixedSize() }
                 if item.isOpen {
-                    Menu("Mesclar") {
+                    Menu(UIText(.githubMerge)) {
                         ForEach(MergeMethod.allCases, id: \.self) { method in
-                            Button(method.label) { model.requestMerge(pr, method, on: AppModel.gitHubID) }
+                            Button(.verbatim(method.label)) { model.requestMerge(pr, method, on: AppModel.gitHubID) }
                         }
                     }
                     .clickableCursor()
@@ -33,13 +33,13 @@ struct PullRequestDetailView: View {
                 pr.statePill
                 pr.checksPill
                 ForEach(item.closes, id: \.self) { issue in
-                    Button("Issue #\(issue)", systemImage: "smallcircle.filled.circle") { area.open(.issue(issue)) }
+                    Button(UIText(.githubIssueNumber(issue: "\(issue)")), systemImage: "smallcircle.filled.circle") { area.open(.issue(issue)) }
                         .buttonStyle(WSButtonStyle(variant: .link))
                 }
             }
             .padding(.bottom, Size.space4)
-            GitHubPanel(title: "Descrição") {
-                if let detail = area.pullRequestDetail { RemoteMarkdown(text: detail.body, empty: "Sem descrição.") }
+            GitHubPanel(title: UIText(.githubFieldDescription)) {
+                if let detail = area.pullRequestDetail { RemoteMarkdown(text: detail.body, empty: UIText(.dashboardNoDescription)) }
                 else if area.isLoadingDetail { GitHubLoading() }
             }
             if item.isOpen { review(pr) }
@@ -52,13 +52,13 @@ struct PullRequestDetailView: View {
 
     private func review(_ pr: PullRequest) -> some View {
         let isEmpty = comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return GitHubPanel(title: "Revisão") {
-            LabeledEditor(label: "Comentário da revisão", text: $comment, height: 70)
+        return GitHubPanel(title: UIText(.githubReview)) {
+            LabeledEditor(label: UIText(.githubReviewComment), text: $comment, height: 70)
             HStack {
                 Spacer()
-                Button("Comentar") { send(pr, .comment) }.buttonStyle(WSButtonStyle()).disabled(isEmpty)
-                Button("Solicitar alterações") { send(pr, .requestChanges) }.buttonStyle(WSButtonStyle()).disabled(isEmpty)
-                Button("Aprovar", systemImage: "checkmark") { send(pr, .approve) }.buttonStyle(WSButtonStyle(variant: .primary))
+                Button(UIText(.githubComment)) { send(pr, .comment) }.buttonStyle(WSButtonStyle()).disabled(isEmpty)
+                Button(UIText(.githubRequestChanges)) { send(pr, .requestChanges) }.buttonStyle(WSButtonStyle()).disabled(isEmpty)
+                Button(UIText(.githubApprove), systemImage: "checkmark") { send(pr, .approve) }.buttonStyle(WSButtonStyle(variant: .primary))
             }
             .disabled(model.isGitHubOffline)
         }
@@ -70,16 +70,16 @@ struct PullRequestDetailView: View {
 
     private func files(_ pr: PullRequest) -> some View {
         let area = model.gitHub
-        let totals = area.pullRequestDetail.map { "\($0.changedFiles) \($0.changedFiles == 1 ? "arquivo" : "arquivos") · +\($0.additions) −\($0.deletions)" }
-        return GitHubPanel(title: "Arquivos alterados") {
+        let totals = area.pullRequestDetail.map { UIText(.githubFileTotals(count: $0.changedFiles, additions: "\($0.additions)", deletions: "\($0.deletions)")) }
+        return GitHubPanel(title: UIText(.githubChangedFiles)) {
             if let totals { Text(totals).type(Typo.metadata).foregroundStyle(Palette.textSecondary) }
             if let error = area.diffError {
-                InlineNotice(tone: .warning, title: "O diff não está disponível", detail: error) {
-                    if let url = pr.url { Button("Ver no GitHub") { openURL(url) }.buttonStyle(WSButtonStyle(variant: .link)) }
+                InlineNotice(tone: .warning, title: UIText(.githubDiffUnavailable), detail: UIText(error)) {
+                    if let url = pr.url { Button(UIText(.githubViewOnGitHub)) { openURL(url) }.buttonStyle(WSButtonStyle(variant: .link)) }
                 }
             }
             if let files = area.files {
-                if files.isEmpty { Text("Nenhuma mudança textual.").type(Typo.body).foregroundStyle(Palette.textSecondary) }
+                if files.isEmpty { Text(UIText(.githubNoTextChanges)).type(Typo.body).foregroundStyle(Palette.textSecondary) }
                 LazyVStack(alignment: .leading, spacing: Size.space2) {
                     ForEach(files) { file in PullRequestFileView(file: file, startsOpen: file.id == files.first?.id) }
                 }
@@ -117,8 +117,9 @@ private struct PullRequestFileView: View {
             .clickableCursor()
             .buttonStyle(.plain)
             .focusRing()
-            .accessibilityLabel("Arquivo \(file.path)")
-            .accessibilityValue("\(isOpen ? "aberto" : "fechado"), linhas adicionadas: \(file.additions), removidas: \(file.deletions)")
+            .accessibilityLabel(UIText(.githubFileNamed(path: file.path)))
+            .accessibilityValue(UIText(isOpen ? .githubFileOpen(additions: "\(file.additions)", deletions: "\(file.deletions)")
+                                : .githubFileClosed(additions: "\(file.additions)", deletions: "\(file.deletions)")))
             if isOpen {
                 // O diff rola dentro da própria altura, limitada para a página continuar navegável.
                 GitDiffView(patch: file.patch, path: file.path)

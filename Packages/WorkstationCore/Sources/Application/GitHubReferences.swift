@@ -20,7 +20,7 @@ public struct ReferenceTarget: Hashable, Sendable {
 public final class ReferencesController {
     public enum Status: Hashable, Sendable {
         case loading, empty, disconnected
-        case failed(String)
+        case failed(AppText)
     }
 
     public struct Menu: Hashable, Sendable {
@@ -45,7 +45,7 @@ public final class ReferencesController {
         var isConnected = true
         var open: [RepositoryReference] = []
         var isLoadingOpen = true
-        var openError: String?
+        var openError: AppText?
         var showsClosed = false
         /// Tudo o que as buscas desta abertura já trouxeram.
         var closed: [String: RepositoryReference] = [:]
@@ -53,7 +53,7 @@ public final class ReferencesController {
         var isLoadingRecent = false
         /// Há uma busca para o texto atual em espera ou em andamento.
         var isSearching = false
-        var closedError: String?
+        var closedError: AppText?
         var reading: Task<Void, Never>?
         var recent: Task<Void, Never>?
         var searching: Task<Void, Never>?
@@ -78,14 +78,14 @@ public final class ReferencesController {
     @ObservationIgnored private var cache: [(repository: String, items: [RepositoryReference])] = []
     @ObservationIgnored private let target: @MainActor (_ directory: String?) async -> ReferenceTarget?
     @ObservationIgnored private let port: @MainActor () -> (any RepositoryReferencesPort)?
-    @ObservationIgnored private let describe: @MainActor (any Error) -> String
+    @ObservationIgnored private let describe: @MainActor (any Error) -> AppText
     @ObservationIgnored private let debounce: Duration
     @ObservationIgnored private let cacheLimit: Int
 
     /// `target` devolve o repositório da pasta ou o alternativo; `nil` quando não há nenhum.
     public init(target: @escaping @MainActor (_ directory: String?) async -> ReferenceTarget?,
                 port: @escaping @MainActor () -> (any RepositoryReferencesPort)?,
-                describe: @escaping @MainActor (any Error) -> String,
+                describe: @escaping @MainActor (any Error) -> AppText,
                 debounce: Duration = .milliseconds(300), cacheLimit: Int = 2 * 1024 * 1024) {
         self.target = target
         self.port = port

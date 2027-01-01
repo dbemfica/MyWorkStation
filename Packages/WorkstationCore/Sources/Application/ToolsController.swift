@@ -104,7 +104,7 @@ public final class ToolsController {
             lastError = nil
             return true
         } catch {
-            lastError = error as? NormalizedError ?? NormalizedError(code: "skill-write", message: String(describing: error))
+            lastError = error as? NormalizedError ?? NormalizedError(code: "skill-write", message: .diagnostic(String(describing: error)))
             return false
         }
     }
@@ -119,7 +119,7 @@ public final class ToolsController {
             for id in accountSkills.keys { accountSkills[id]?.removeAll { $0.path == skill.path } }
             lastError = nil
         } catch {
-            lastError = error as? NormalizedError ?? NormalizedError(code: "skill-remove", message: String(describing: error))
+            lastError = error as? NormalizedError ?? NormalizedError(code: "skill-remove", message: .diagnostic(String(describing: error)))
         }
     }
 

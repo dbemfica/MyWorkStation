@@ -32,7 +32,7 @@ final class MSALTokenProvider: AccessTokenProvider {
     func signIn(scopes: [String]) async throws -> DelegatedAccount {
         guard let application else { throw TokenError.registrationMissing }
         guard let controller = NSApp.keyWindow?.contentViewController ?? NSApp.windows.first(where: \.isVisible)?.contentViewController else {
-            throw TokenError.failed(NormalizedError(code: "teams-msal", message: "Abra a janela do app para entrar."))
+            throw TokenError.failed(NormalizedError(code: "teams-msal", message: AppText("app.openTheAppWindowToSign", "Abra a janela do app para entrar.")))
         }
         let parameters = MSALInteractiveTokenParameters(scopes: scopes, webviewParameters: MSALWebviewParameters(authPresentationViewController: controller))
         parameters.promptType = .selectAccount
@@ -64,7 +64,7 @@ final class MSALTokenProvider: AccessTokenProvider {
     /// Normaliza erros do MSAL sem expor tokens ou detalhes sensíveis.
     nonisolated static func map(_ error: Error?) -> TokenError {
         guard let error = error as NSError?, error.domain == MSALErrorDomain else {
-            return .failed(NormalizedError(code: "teams-msal", message: "Falha no login Microsoft."))
+            return .failed(NormalizedError(code: "teams-msal", message: AppText("app.microsoftSignInFailed", "Falha no login Microsoft.")))
         }
         let description = [error.userInfo[MSALErrorDescriptionKey] as? String, error.userInfo[MSALOAuthErrorKey] as? String]
             .compactMap { $0 }.joined(separator: " ")
@@ -72,15 +72,15 @@ final class MSALTokenProvider: AccessTokenProvider {
             return .consentRequired("delegada")
         }
         if description.contains("AADSTS53003") || description.contains("AADSTS530") {
-            return .policyBlocked("Bloqueado por uma política de acesso condicional da organização.")
+            return .policyBlocked(AppText("app.policyBlocked", "Bloqueado por uma política de acesso condicional da organização."))
         }
         switch error.code {
         case -50005: return .cancelled
         case -50002, -50004: return .interactionRequired
         case -50003: return .consentRequired("solicitada")
         default:
-            return .failed(NormalizedError(code: "teams-msal", message: "Falha no login Microsoft.",
-                                           recovery: DiagnosticRedactor.redact(String(description.prefix(200)))))
+            return .failed(NormalizedError(code: "teams-msal", message: AppText("app.microsoftSignInFailed", "Falha no login Microsoft."),
+                                           recovery: AppText.verbatim(DiagnosticRedactor.redact(String(description.prefix(200))))))
         }
     }
 }

@@ -155,7 +155,7 @@ struct WSLabelStyle: LabelStyle {
 /// Botão só com ícone: nome acessível, tooltip e alvo de 36 pt.
 struct IconButton: View {
     let symbol: String
-    let label: String
+    let label: UIText
     var size: CGFloat = Size.controlHeight
     var iconSize: CGFloat = Size.iconSmall
     var tint: Color = Palette.textSecondary
@@ -221,7 +221,7 @@ struct StatusGlyph: View {
 }
 
 struct Pill: View {
-    let text: String
+    let text: UIText
     var symbol: String?
     var tone: Tone = .neutral
     var body: some View {
@@ -241,8 +241,8 @@ struct Pill: View {
 }
 
 struct ViewHeader<Actions: View>: View {
-    let title: String
-    let subtitle: String
+    let title: UIText
+    let subtitle: UIText
     @ViewBuilder var actions: Actions
 
     var body: some View {
@@ -260,12 +260,12 @@ struct ViewHeader<Actions: View>: View {
 }
 
 extension ViewHeader where Actions == EmptyView {
-    init(title: String, subtitle: String) { self.init(title: title, subtitle: subtitle) { EmptyView() } }
+    init(title: UIText, subtitle: UIText) { self.init(title: title, subtitle: subtitle) { EmptyView() } }
 }
 
 /// Filtros segmentados do protótipo (`.filters .button[aria-pressed]`).
 struct SegmentedFilters<Value: Hashable>: View {
-    let options: [(Value, String)]
+    let options: [(Value, UIText)]
     @Binding var selection: Value
     var body: some View {
         HStack(spacing: Size.space2) {
@@ -283,8 +283,8 @@ struct SegmentedFilters<Value: Hashable>: View {
 struct ListRow<Accessory: View>: View {
     var symbol: String?
     var symbolTint: Color = Palette.textSecondary
-    let title: String
-    var detail: String?
+    let title: UIText
+    var detail: UIText?
     var isCurrent = false
     var showsChevron = true
     /// Bolinha da cor do projeto, antes do ícone.
@@ -335,7 +335,7 @@ struct ListRow<Accessory: View>: View {
 }
 
 extension ListRow where Accessory == EmptyView {
-    init(symbol: String? = nil, title: String, detail: String? = nil, isCurrent: Bool = false, projectColor: ProjectColor? = nil,
+    init(symbol: String? = nil, title: UIText, detail: UIText? = nil, isCurrent: Bool = false, projectColor: ProjectColor? = nil,
          reservesProjectColor: Bool = false, action: @escaping () -> Void) {
         self.init(symbol: symbol, title: title, detail: detail, isCurrent: isCurrent, projectColor: projectColor,
                   reservesProjectColor: reservesProjectColor, accessory: { EmptyView() }, action: action)
@@ -360,8 +360,8 @@ struct GroupedList<Content: View>: View {
 }
 
 struct EmptyState: View {
-    let message: String
-    var detail: String?
+    let message: UIText
+    var detail: UIText?
     var symbol: String?
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space2) {
@@ -379,8 +379,8 @@ struct EmptyState: View {
 /// Aviso no contexto (erro, espera, sucesso), com ícone e texto além da cor.
 struct InlineNotice<Actions: View>: View {
     let tone: Tone
-    let title: String
-    var detail: String?
+    let title: UIText
+    var detail: UIText?
     @ViewBuilder var actions: Actions
 
     var symbol: String {
@@ -411,13 +411,13 @@ struct InlineNotice<Actions: View>: View {
 }
 
 extension InlineNotice where Actions == EmptyView {
-    init(tone: Tone, title: String, detail: String? = nil) {
+    init(tone: Tone, title: UIText, detail: UIText? = nil) {
         self.init(tone: tone, title: title, detail: detail) { EmptyView() }
     }
 }
 
 struct ToastView: View {
-    let message: String
+    let message: UIText
     var tone: Tone = .good
 
     var body: some View {
@@ -448,9 +448,9 @@ struct ToastView: View {
 /// Campo de texto com rótulo persistente (placeholder não substitui o rótulo).
 /// Campo de credencial: o texto digitado fica oculto e o valor salvo nunca volta para a tela.
 struct SecretField: View {
-    let label: String
-    var help: String?
-    let placeholder: String
+    let label: UIText
+    var help: UIText?
+    let placeholder: UIText
     let isSaved: Bool
     let identifier: String
     @Binding var text: String
@@ -460,9 +460,9 @@ struct SecretField: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: Size.space2) {
                 Text(label).type(Typo.label).foregroundStyle(Palette.textSecondary)
-                if isSaved { Pill(text: "Salvo no Keychain", symbol: "lock", tone: .good) }
+                if isSaved { Pill(text: UIText(.commonSavedInKeychain), symbol: "lock", tone: .good) }
             }
-            SecureField(isSaved ? "Informe outro para substituir" : placeholder, text: $text)
+            SecureField(isSaved ? UIText(.commonEnterAnotherOneToReplaceIt) : placeholder, text: $text)
                 .textFieldStyle(.plain)
                 .type(Typo.body)
                 .foregroundStyle(Palette.text)
@@ -480,9 +480,9 @@ struct SecretField: View {
 }
 
 struct LabeledField: View {
-    let label: String
-    var help: String?
-    let placeholder: String
+    let label: UIText
+    var help: UIText?
+    let placeholder: UIText
     @Binding var text: String
     var onCommit: () -> Void = {}
 
@@ -506,7 +506,7 @@ struct LabeledField: View {
 }
 
 struct SectionTitle: View {
-    let text: String
+    let text: UIText
     var body: some View {
         Text(text).type(Typo.sectionTitle).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
     }

@@ -139,7 +139,7 @@ extension AzureDevOpsConnector: WorkItemDetailPort, AssignedWorkHistoryPort {
             case .edit: nil
             }
             guard let target else {
-                throw WorkError.notPermitted("Estado inválido para \(item.kind). Use um dos estados do processo do projeto.")
+                throw WorkError.notPermitted(AppText("adapters.invalidStateForKindUseOne", "Estado inválido para \(item.kind). Use um dos estados do processo do projeto.", item.kind))
             }
             patch.append(Self.set("System.State", target))
         case .edit(let title, let body):

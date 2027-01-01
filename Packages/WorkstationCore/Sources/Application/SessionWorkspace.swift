@@ -323,13 +323,13 @@ public final class SessionWorkspaceController {
         connector == ConnectorID("azure-devops") ? .azureDevOps : .github
     }
 
-    private func fail(_ code: String, _ message: String, _ recovery: String? = nil) -> NormalizedError {
+    private func fail(_ code: String, _ message: AppText, _ recovery: AppText? = nil) -> NormalizedError {
         NormalizedError(code: code, message: message, recovery: recovery)
     }
 
     private func directory(_ id: SessionID) throws -> String {
         guard let dir = sessions.session(id)?.workingDirectory else {
-            throw fail("no-folder", "A sessão não tem pasta de trabalho.", "Escolha um projeto com pasta para a sessão.")
+            throw fail("no-folder", AppText("core.theSessionHasNoWorkingFolder", "A sessão não tem pasta de trabalho."), AppText("core.chooseAProjectWithAFolder", "Escolha um projeto com pasta para a sessão."))
         }
         return dir
     }
@@ -338,19 +338,19 @@ public final class SessionWorkspaceController {
 
     public func changes(_ id: SessionID, _ scope: ChangeScope) async throws -> [PatchFile] {
         guard let checkpoints, let s = sessions.session(id) else {
-            throw fail("no-checkpoints", "As mudanças precisam do Git na pasta da sessão.")
+            throw fail("no-checkpoints", AppText("core.changesRequireGitInTheSession", "As mudanças precisam do Git na pasta da sessão."))
         }
         let patch: String
         switch scope {
         case .turn(let messageID):
             guard let cp = s.fileCheckpoint(for: messageID) else {
-                throw fail("no-checkpoint", "Este turno não tem ponto de restauração (pasta fora do Git ou turno antigo).")
+                throw fail("no-checkpoint", AppText("core.thisTurnHasNoRestorePoint", "Este turno não tem ponto de restauração (pasta fora do Git ou turno antigo)."))
             }
             if let key = TurnDiffKey(cp) { return try await turnFiles(key, checkpoints) }
             patch = try await checkpoints.diff(from: cp.before, to: cp.after, at: cp.directory)
         case .session:
             guard let base = s.sessionBaseCheckpoint else {
-                throw fail("no-checkpoint", "A sessão ainda não tem turnos com ponto de restauração nesta pasta.")
+                throw fail("no-checkpoint", AppText("core.theSessionDoesntHaveTurnsWith", "A sessão ainda não tem turnos com ponto de restauração nesta pasta."))
             }
             patch = try await checkpoints.diff(from: base.before, to: nil, at: base.directory)
         case .uncommitted:
@@ -391,19 +391,19 @@ public final class SessionWorkspaceController {
     public func revertFiles(_ id: SessionID, toBefore messageID: UUID) async throws {
         guard canRevertFiles(id, toBefore: messageID), let checkpoints,
               let cp = sessions.session(id)?.fileCheckpoint(for: messageID) else {
-            throw fail("no-checkpoint", "Não há ponto de restauração para esta mensagem.")
+            throw fail("no-checkpoint", AppText("core.thereIsNoRestorePointFor", "Não há ponto de restauração para esta mensagem."))
         }
         let backup = AuxiliaryText.backupRef(id)
         try await checkpoints.restore(cp.before, at: cp.directory, backupRef: backup)
-        sessions.appendSystemMessage(id, "Arquivos revertidos para antes desta mensagem. O estado anterior ficou guardado em \(backup).")
+        sessions.appendSystemMessage(id, AppText("core.filesRevertedToBeforeThisMessage", "Arquivos revertidos para antes desta mensagem. O estado anterior ficou guardado em \(backup).", backup))
     }
 
     // MARK: Worktree
 
     public func createSessionInWorktree(from directory: String, project: String, branch: String) async throws -> SessionID {
-        guard let git else { throw fail("no-git", "O Git não está disponível.") }
+        guard let git else { throw fail("no-git", AppText("core.gitIsntAvailable", "O Git não está disponível.")) }
         guard AuxiliaryText.isValidBranch(branch) else {
-            throw fail("invalid-branch", "Nome de branch inválido: \(branch).", "Use letras, números, hífens e barras, sem espaços.")
+            throw fail("invalid-branch", AppText("core.invalidBranchNameBranch", "Nome de branch inválido: \(branch).", branch), AppText("core.useLettersNumbersHyphensAndSlashes", "Use letras, números, hífens e barras, sem espaços."))
         }
         let root = try await git.root(at: directory)
         let name = URL(fileURLWithPath: root).lastPathComponent + "-" + UUID().uuidString.prefix(8).lowercased()
@@ -430,7 +430,7 @@ public final class SessionWorkspaceController {
     }
 
     public func removeWorktree(_ orphan: OrphanWorktree) async throws {
-        guard let git else { throw fail("no-git", "O Git não está disponível.") }
+        guard let git else { throw fail("no-git", AppText("core.gitIsntAvailable", "O Git não está disponível.")) }
         try await git.removeWorktree(orphan.worktree.path, at: orphan.repositoryRoot)
     }
 
@@ -458,22 +458,23 @@ public final class SessionWorkspaceController {
 
     public func commit(_ id: SessionID, message: String) async throws {
         let message = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !message.isEmpty else { throw fail("empty-message", "Escreva a mensagem do commit.") }
-        guard let git else { throw fail("no-git", "O Git não está disponível.") }
+        guard !message.isEmpty else { throw fail("empty-message", AppText("core.writeTheCommitMessage", "Escreva a mensagem do commit.")) }
+        guard let git else { throw fail("no-git", AppText("core.gitIsntAvailable", "O Git não está disponível.")) }
         try await git.commitAll(message, at: try directory(id))
-        sessions.appendSystemMessage(id, "Commit criado: \(message.components(separatedBy: "\n")[0])")
+        let subject = message.components(separatedBy: "\n")[0]
+        sessions.appendSystemMessage(id, AppText("notice.commitCreated", "Commit criado: \(subject)", subject))
     }
 
     /// Pede confirmação para enviar a branch atual ao `origin`.
     public func requestPush(_ id: SessionID) async -> Bool {
         guard let git, let dir = try? directory(id), let branch = try? await git.currentBranch(at: dir) else { return false }
         return operations.request(OperationRequest(
-            kind: "session-push", title: "Enviar branch", target: "origin · \(branch)", detail: dir) {
+            kind: "session-push", title: AppText("core.pushBranch", "Enviar branch"), target: "origin · \(branch)", detail: .verbatim(dir)) {
                 do {
                     try await git.publish(remote: "origin", branch: branch, at: dir)
                     return .confirmed
                 } catch {
-                    return .recoverableFailure((error as? NormalizedError)?.message ?? String(describing: error))
+                    return .recoverableFailure((error as? NormalizedError)?.shownMessage ?? .diagnostic(String(describing: error)))
                 }
             })
     }
@@ -485,17 +486,17 @@ public final class SessionWorkspaceController {
     }
 
     public func pullRequestTarget(_ id: SessionID) async throws -> PullRequestTarget {
-        guard let git else { throw fail("no-git", "O Git não está disponível.") }
+        guard let git else { throw fail("no-git", AppText("core.gitIsntAvailable", "O Git não está disponível.")) }
         let dir = try directory(id)
         guard let url = try await git.remoteURL("origin", at: dir), let remote = RemoteRepository.parse(url) else {
-            throw fail("unknown-remote", "O remoto origin não é do GitHub nem do Azure DevOps.")
+            throw fail("unknown-remote", AppText("core.theOriginRemoteIsntOnGitHub", "O remoto origin não é do GitHub nem do Azure DevOps."))
         }
         guard let (connector, _) = pullRequests(remote.kind) else {
             let name = remote.kind == .github ? "GitHub" : "Azure DevOps"
-            throw fail("pr-unavailable", "Conecte o \(name) para abrir o pull request.", "Configurações → Conectores.")
+            throw fail("pr-unavailable", AppText("core.connectNameToOpenThePull", "Conecte o \(name) para abrir o pull request.", name), AppText("core.settingsConnectors", "Configurações → Conectores."))
         }
         guard let branch = try await git.currentBranch(at: dir) else {
-            throw fail("detached", "A pasta da sessão não está numa branch.")
+            throw fail("detached", AppText("core.theSessionFolderIsntOnA", "A pasta da sessão não está numa branch."))
         }
         let target = try await git.defaultBranch(at: dir) ?? "main"
         return PullRequestTarget(connector: connector, repository: remote.scope, sourceBranch: branch, targetBranch: target)
@@ -508,17 +509,17 @@ public final class SessionWorkspaceController {
         let draft = PullRequestDraft(repository: target.repository, title: title, body: body,
                                      sourceBranch: target.sourceBranch, targetBranch: target.targetBranch, isDraft: isDraft)
         return operations.request(OperationRequest(
-            kind: "session-pr", title: "Criar pull request",
+            kind: "session-pr", title: AppText("core.createPullRequest", "Criar pull request"),
             target: "\(target.repository) · \(target.sourceBranch) → \(target.targetBranch)",
-            account: account(target.connector), detail: "“\(title)”",
+            account: account(target.connector), detail: .verbatim("“\(title)”"),
             reconcile: { (try? await port.listPullRequests(repository: draft.repository))?.contains { $0.sourceBranch == draft.sourceBranch } ?? false }) { [weak self] in
                 do {
                     let pr = try await port.createPullRequest(draft)
                     self?.sessions.setLinkedPullRequest(id, LinkedPullRequest(connector: target.connector, pullRequest: pr))
-                    self?.sessions.appendSystemMessage(id, "Pull request aberto: \(pr.repository)#\(pr.number) — \(pr.title)")
+                    self?.sessions.appendSystemMessage(id, AppText("notice.pullRequestOpened", "Pull request aberto: \(pr.repository)#\(pr.number) — \(pr.title)", "\(pr.repository)#\(pr.number)", pr.title))
                     return .confirmed
                 } catch {
-                    return .recoverableFailure((error as? NormalizedError)?.message ?? String(describing: error))
+                    return .recoverableFailure((error as? NormalizedError)?.shownMessage ?? .diagnostic(String(describing: error)))
                 }
             })
     }
@@ -540,12 +541,12 @@ public final class SessionWorkspaceController {
     }
 
     public func generate(_ kind: AuxiliaryTextKind, for id: SessionID) async throws -> String {
-        guard let s = sessions.session(id) else { throw fail("no-session", "Sessão não encontrada.") }
+        guard let s = sessions.session(id) else { throw fail("no-session", AppText("core.sessionNotFound", "Sessão não encontrada.")) }
         let selection = sessions.auxiliarySelection(auxiliarySelection, for: s)
         if let block = sessions.accounts?.block(selection.account) { throw block.error }
         guard let runtime = sessions.runtime(for: selection.account), runtime.runtimeCapabilities.textGeneration else {
-            throw fail("generation-unsupported", "O agente escolhido não gera textos auxiliares.",
-                       "Escolha outro agente em Configurações → Conversa.")
+            throw fail("generation-unsupported", AppText("core.theSelectedAgentDoesntGenerateAuxiliary", "O agente escolhido não gera textos auxiliares."),
+                       AppText("core.chooseAnotherAgentInSettingsChat", "Escolha outro agente em Configurações → Conversa."))
         }
         var diff = ""
         if kind == .commitMessage || kind == .pullRequest, let checkpoints, let dir = s.workingDirectory {
@@ -569,13 +570,13 @@ public final class SessionWorkspaceController {
     private func turnCompleted(_ id: SessionID) {
         guard generateSessionTitles, !titled.contains(id), let s = sessions.session(id),
               s.messages.filter({ $0.role == .user }).count == 1, let first = s.messages.first(where: { $0.role == .user }),
-              s.title == AgentSession.suggestedTitle(for: first.text), canGenerate(for: id) else { return }
+              s.titleOrigin != .explicit, s.title == AgentSession.suggestedTitle(for: first.text), canGenerate(for: id) else { return }
         titled.insert(id)
         let original = s.title
         titleTasks.append(Task { [weak self] in
             guard let self, let title = try? await self.generate(.sessionTitle, for: id), !title.isEmpty,
-                  title != "Nova sessão", self.sessions.session(id)?.title == original else { return }
-            self.sessions.rename(id, title: title)
+                  title != AgentSession.defaultTitle, self.sessions.session(id)?.title == original else { return }
+            self.sessions.applyGeneratedTitle(id, title)
         })
     }
 

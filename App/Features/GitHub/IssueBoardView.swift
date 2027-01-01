@@ -3,12 +3,12 @@ import Domain
 import Application
 
 private extension IssueBoard.Period {
-    var label: String {
+    var label: UIText {
         switch self {
-        case .open: "Em aberto"
-        case .currentWeek: "Concluídas nesta semana"
-        case .previousWeek: "Concluídas na semana passada"
-        case .older: "Concluídas há mais tempo"
+        case .open: UIText(.githubPeriodOpen)
+        case .currentWeek: UIText(.githubPeriodThisWeek)
+        case .previousWeek: UIText(.githubPeriodLastWeek)
+        case .older: UIText(.githubPeriodOlder)
         }
     }
 }
@@ -22,8 +22,8 @@ struct IssueBoardView: View {
     var body: some View {
         @Bindable var area = model.gitHub
         let sessions = model.issuesInSession
-        ViewHeader(title: "Issues", subtitle: [area.repository, model.account(AppModel.gitHubID)].compactMap { $0 }.joined(separator: " · ")) {
-            Button("Atualizar", systemImage: "arrow.clockwise") { Task { await area.load() } }
+        ViewHeader(title: UIText(.githubIssues), subtitle: .verbatim([area.repository, model.account(AppModel.gitHubID)].compactMap { $0 }.joined(separator: " · "))) {
+            Button(UIText(.panelRefresh), systemImage: "arrow.clockwise") { Task { await area.load() } }
                 .buttonStyle(WSButtonStyle(variant: .quiet)).disabled(area.isLoading)
         }
         if area.repository == nil {
@@ -40,37 +40,37 @@ struct IssueBoardView: View {
             .onChange(of: area.issueTypes) { _, types in
                 if let issueType, !types.contains(issueType) { self.issueType = nil }
             }
-            if area.isTruncated { hint("Mostrando as 200 issues abertas mais recentes.") }
-            if !area.hasIssueLinks { hint("Esta versão do gh não informa quais issues cada PR fecha. Atualize o gh para identificar as issues ativas.") }
+            if area.isTruncated { hint(UIText(.githubIssuesTruncated)) }
+            if !area.hasIssueLinks { hint(UIText(.githubOldCli)) }
             if !area.hasLoaded && area.isLoading {
                 GitHubLoading()
             } else if area.issues.isEmpty {
-                if area.issuesError == nil { EmptyState(message: "Este repositório ainda não tem issues.", symbol: "smallcircle.filled.circle") }
+                if area.issuesError == nil { EmptyState(message: UIText(.githubNoIssuesYet), symbol: "smallcircle.filled.circle") }
             } else {
                 let board = area.board(inSession: sessions).matching(area.search, type: issueType)
-                if board.isEmpty { EmptyState(message: "Nenhuma issue encontrada.", detail: "Ajuste a busca.") } else { sections(board, sessions) }
+                if board.isEmpty { EmptyState(message: UIText(.githubNoIssueFound), detail: UIText(.githubAdjustSearch)) } else { sections(board, sessions) }
             }
         }
     }
 
-    private func hint(_ text: String) -> some View {
+    private func hint(_ text: UIText) -> some View {
         Text(text).type(Typo.metadata).foregroundStyle(Palette.textSecondary).padding(.bottom, Size.space3)
     }
 
     @ViewBuilder private func filters() -> some View {
         @Bindable var area = model.gitHub
-        AzureSearchField(placeholder: "#id, título ou #label", identifier: "github-issues-search", text: $area.search)
-            .accessibilityLabel("Buscar issues")
-        FilterLabel(label: "Repositório") {
+        AzureSearchField(placeholder: UIText(.githubIssueSearchPlaceholder), identifier: "github-issues-search", text: $area.search)
+            .accessibilityLabel(UIText(.githubSearchIssues))
+        FilterLabel(label: UIText(.commonRepository)) {
             Button { choosingRepository = true } label: {
-                Label(area.repository ?? "Escolher repositório", systemImage: "folder")
+                Label(area.repository.map(UIText.verbatim) ?? UIText(.githubChooseRepository), systemImage: "folder")
                     .lineLimit(1)
             }
             .buttonStyle(WSButtonStyle(variant: .secondary))
-            .accessibilityLabel("Repositório das issues")
-            .popover(isPresented: $choosingRepository) { RepositoryPicker() }
+            .accessibilityLabel(UIText(.githubIssuesRepository))
+            .interfacePopover(isPresented: $choosingRepository) { RepositoryPicker() }
         }
-        AzureSelect(label: "Tipo", options: [(String?.none, "Todos os tipos")] + area.issueTypes.map { (Optional($0), $0) },
+        AzureSelect(label: UIText(.workType), options: [(String?.none, UIText(.workAllTypes))] + area.issueTypes.map { (Optional($0), .verbatim($0)) },
                     selection: $issueType)
             .frame(minWidth: 150, maxWidth: 210)
     }
@@ -87,7 +87,7 @@ struct IssueBoardView: View {
                 ForEach(section.issues) { issue in
                     IssueCard(issue: issue, hasSession: sessions.contains(issue.number),
                               pullRequests: model.gitHub.pullRequests(closing: issue.number).filter(\.isOpen).map(\.pullRequest.number),
-                              openStatus: issue.isOpen ? (active.contains(issue.number) ? "Ativo" : "A fazer") : nil)
+                              openStatus: issue.isOpen ? (active.contains(issue.number) ? UIText(.githubActive) : UIText(.dashboardToDo)) : nil)
                 }
             }
         }
@@ -102,7 +102,7 @@ struct IssueCard: View {
     let issue: RepositoryIssue
     let hasSession: Bool
     let pullRequests: [Int]
-    var openStatus: String? = nil
+    var openStatus: UIText? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space2) {
@@ -110,7 +110,7 @@ struct IssueCard: View {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: Size.space2) {
                         Text("#\(issue.number)").type(Typo.metadata).foregroundStyle(Palette.textSecondary)
-                        if let type = issue.issueType { Pill(text: type) }
+                        if let type = issue.issueType { Pill(text: .verbatim(type)) }
                         if let openStatus { Pill(text: openStatus) }
                     }
                     Text(issue.title).type(Typo.bodyEmphasis).foregroundStyle(Palette.text)
@@ -126,19 +126,19 @@ struct IssueCard: View {
             .clickableCursor()
             .buttonStyle(.plain)
             .focusRing()
-            .accessibilityLabel("Abrir issue #\(issue.number), \(issue.title)")
+            .accessibilityLabel(UIText(.githubOpenIssue(number: "\(issue.number)", title: issue.title)))
             HStack {
                 if issue.isOpen { ImplementButton(issue: issue, hasSession: hasSession, variant: .secondary) }
                 Spacer(minLength: 0)
                 Menu {
-                    Button(issue.isOpen ? "Fechar issue" : "Reabrir issue") { model.requestIssueState(issue) }.disabled(model.isGitHubOffline)
-                    if let url = issue.url { Button("Abrir no navegador") { openURL(url) } }
+                    Button(issue.isOpen ? UIText(.githubCloseIssue) : UIText(.githubReopenIssue)) { model.requestIssueState(issue) }.disabled(model.isGitHubOffline)
+                    if let url = issue.url { Button(UIText(.panelOpenInBrowser)) { openURL(url) } }
                 } label: { Image(systemName: "ellipsis").padding(Size.space1).contentShape(Rectangle()) }
                     .clickableCursor()
                     // `.borderlessButton` refaz o layout sem parar dentro da `LazyVStack` e trava o app.
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                     .focusRing()
-                    .accessibilityLabel("Ações da issue #\(issue.number)")
+                    .accessibilityLabel(UIText(.githubIssueActions(number: "\(issue.number)")))
             }
         }
         .padding(10)
@@ -154,9 +154,9 @@ struct IssueTags: View {
     var body: some View {
         if hasSession || !pullRequests.isEmpty || !labels.isEmpty {
             FlowLayout(spacing: Size.space1) {
-                if hasSession { Pill(text: "Sessão", symbol: "sparkles", tone: .busy) }
-                ForEach(pullRequests, id: \.self) { Pill(text: "PR #\($0)", symbol: "arrow.triangle.pull", tone: .busy) }
-                ForEach(labels, id: \.self) { Pill(text: $0) }
+                if hasSession { Pill(text: UIText(.conversationSession), symbol: "sparkles", tone: .busy) }
+                ForEach(pullRequests, id: \.self) { Pill(text: .verbatim("PR #\($0)"), symbol: "arrow.triangle.pull", tone: .busy) }
+                ForEach(labels, id: \.self) { Pill(text: .verbatim($0)) }
             }
         }
     }
@@ -172,13 +172,13 @@ struct ImplementButton: View {
     @State private var starting = false
 
     var body: some View {
-        Button(hasSession ? "Abrir sessão" : "Implementar", systemImage: hasSession ? "sparkles" : "chevron.left.forwardslash.chevron.right") {
+        Button(hasSession ? UIText(.githubOpenSession) : UIText(.conversationImplement), systemImage: hasSession ? "sparkles" : "chevron.left.forwardslash.chevron.right") {
             run { await model.implementIssue(issue) }
         }
         .buttonStyle(WSButtonStyle(variant: variant))
         .disabled(starting)
-        .accessibilityLabel("\(hasSession ? "Abrir sessão da" : "Implementar") issue #\(issue.number)")
-        .sheet(isPresented: Binding(get: { !choices.isEmpty }, set: { if !$0 { choices = [] } })) {
+        .accessibilityLabel(UIText(hasSession ? .githubOpenIssueSession(number: "\(issue.number)") : .githubImplementIssue(number: "\(issue.number)")))
+        .interfaceSheet(isPresented: Binding(get: { !choices.isEmpty }, set: { if !$0 { choices = [] } })) {
             ProjectChoiceSheet(repository: issue.repository, projects: choices) { project in
                 run { await model.implementIssue(issue, in: project) }
             }
@@ -203,8 +203,8 @@ struct ImplementButton: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "Usar pasta"
-        panel.message = "Nenhum projeto local é de \(issue.repository). Escolha a pasta do repositório."
+        panel.prompt = model.text(UIText(.githubUseFolder))
+        panel.message = model.text(UIText(.githubNoLocalProject(repository: issue.repository)))
         guard panel.runModal() == .OK, let folder = panel.url else { return }
         run { await model.implementIssue(issue, folder: folder) }
     }
@@ -218,16 +218,16 @@ private struct ProjectChoiceSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space4) {
-            Text("Em qual projeto?").type(Typo.sectionTitle)
-            Text("Mais de um projeto local é de \(repository).").type(Typo.body).foregroundStyle(Palette.textSecondary)
+            Text(UIText(.githubWhichProject)).type(Typo.sectionTitle)
+            Text(UIText(.githubManyLocalProjects(repository: repository))).type(Typo.body).foregroundStyle(Palette.textSecondary)
             GroupedList {
                 ForEach(projects) { project in
-                    ListRow(symbol: "folder", title: project.name, detail: project.workingDirectory) { dismiss(); choose(project) }
+                    ListRow(symbol: "folder", title: .verbatim(project.name), detail: .verbatim(project.workingDirectory)) { dismiss(); choose(project) }
                 }
             }
             HStack {
                 Spacer()
-                Button("Cancelar") { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction)
+                Button(UIText(.commonCancel)) { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction)
             }
         }
         .padding(Size.space6).frame(width: 480).background(Palette.overlay)

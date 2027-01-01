@@ -56,20 +56,20 @@ struct GraphClient: Sendable {
         }
         if data.isEmpty { return .null }
         do { return try JSONValue.parse(data) } catch {
-            throw WorkError.failed(NormalizedError(code: "teams-parse", message: "Resposta inesperada do Microsoft Graph."))
+            throw WorkError.failed(NormalizedError(code: "teams-parse", message: AppText("adapters.unexpectedResponseFromMicrosoftGraph", "Resposta inesperada do Microsoft Graph.")))
         }
     }
 
     static func workError(_ e: TokenError) -> WorkError {
         switch e {
         case .consentRequired(let scope):
-            return .notPermitted("Esta leitura requer a permissão \(scope), que precisa de consentimento do administrador do locatário.")
+            return .notPermitted(AppText("adapters.readingThisRequiresTheScopePermission", "Esta leitura requer a permissão \(scope), que precisa de consentimento do administrador do locatário.", TokenError.scopeText(scope)))
         case .policyBlocked(let m): return .notPermitted(m)
         case .noAccount, .interactionRequired, .cancelled:
-            return .failed(NormalizedError(code: "teams-session", message: "A sessão Microsoft expirou ou foi encerrada.",
-                                           recovery: "Use Reconectar em Configurações."))
+            return .failed(NormalizedError(code: "teams-session", message: AppText("adapters.theMicrosoftSessionExpiredOrWas", "A sessão Microsoft expirou ou foi encerrada."),
+                                           recovery: AppText("adapters.useReconnectInSettings", "Use Reconectar em Configurações.")))
         case .registrationMissing:
-            return .failed(NormalizedError(code: "teams-registration", message: "Registro do aplicativo ausente."))
+            return .failed(NormalizedError(code: "teams-registration", message: AppText("adapters.appRegistrationMissing", "Registro do aplicativo ausente.")))
         case .failed(let n): return .failed(n)
         }
     }
@@ -83,20 +83,19 @@ struct GraphClient: Sendable {
             return workError(.interactionRequired)
         case 403:
             if lower.contains("conditional access") || lower.contains("policy") || lower.contains("blocked") {
-                return .notPermitted("Bloqueado por uma política da organização (acesso condicional ou política do Teams).")
+                return .notPermitted(AppText("adapters.blockedByAnOrganizationPolicyConditional", "Bloqueado por uma política da organização (acesso condicional ou política do Teams)."))
             }
             if lower.contains("consent") || lower.contains("scope") || lower.contains("permission") {
-                return .notPermitted("Falta permissão para esta ação; ela pode exigir consentimento do administrador do locatário.")
+                return .notPermitted(AppText("adapters.permissionIsMissingForThisAction", "Falta permissão para esta ação; ela pode exigir consentimento do administrador do locatário."))
             }
-            return .notPermitted("Sem permissão para esta conversa.")
+            return .notPermitted(AppText("adapters.youDontHavePermissionForThisConversation", "Sem permissão para esta conversa."))
         case 404:
-            return .failed(NormalizedError(code: "teams-not-found", message: "Conversa ou mensagem não encontrada."))
+            return .failed(NormalizedError(code: "teams-not-found", message: AppText("adapters.conversationOrMessageNotFound", "Conversa ou mensagem não encontrada.")))
         case 429, 503:
-            let wait = retryAfter.map { " Tente de novo em \($0) s." } ?? " Tente de novo em instantes."
-            return .failed(NormalizedError(code: "teams-throttled", message: "O Microsoft Graph limitou as requisições.\(wait)"))
+            return .failed(NormalizedError(code: "teams-throttled", message: .joined([AppText("teams.throttled", "O Microsoft Graph limitou as requisições."), .retryIn(retryAfter)])))
         default:
             let detail = message.isEmpty ? "HTTP \(status)" : DiagnosticRedactor.redact(message)
-            return .failed(NormalizedError(code: "teams-error", message: "Falha no Microsoft Graph: \(detail)"))
+            return .failed(NormalizedError(code: "teams-error", message: AppText("adapters.microsoftGraphErrorDetail", "Falha no Microsoft Graph: \(detail)", detail)))
         }
     }
 

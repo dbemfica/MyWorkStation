@@ -13,12 +13,12 @@ struct GitFilterBar: View {
             HStack(spacing: Size.space2) {
                 Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Palette.textSecondary)
                     .accessibilityHidden(true)
-                TextField("Filtrar arquivos…", text: $screen.query, prompt: Text("Filtrar arquivos…").foregroundStyle(Palette.textTertiary))
+                TextField(UIText(.gitFilterFiles), text: $screen.query, prompt: Text(UIText(.gitFilterFiles)).foregroundStyle(Palette.textTertiary))
                     .textFieldStyle(.plain)
                     .type(Typo.body)
                     .accessibilityIdentifier("git-filter")
                 if !screen.query.isEmpty {
-                    Button("Limpar filtro", systemImage: "xmark.circle.fill") { screen.query = "" }
+                    Button(UIText(.gitClearFilter), systemImage: "xmark.circle.fill") { screen.query = "" }
                         .clickableCursor()
                         .labelStyle(.iconOnly)
                         .buttonStyle(PressFeedbackStyle())
@@ -69,16 +69,16 @@ struct GitFilterBar: View {
         .clickableCursor()
         .buttonStyle(PressFeedbackStyle())
         .focusRing()
-        .accessibilityLabel("\(title(filter)), \(count)")
+        .accessibilityLabel(UIText.joined([title(filter), .verbatim("\(count)")], separator: ", "))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private func title(_ filter: GitChangeFilter) -> String {
+    private func title(_ filter: GitChangeFilter) -> UIText {
         switch filter {
-        case .all: "Todos"
-        case .conflict: "Conflitos"
-        case .staged: "Preparados"
-        case .pending: "Alterados"
+        case .all: UIText(.gitFilterAll)
+        case .conflict: UIText(.gitFilterConflicts)
+        case .staged: UIText(.gitFilterStaged)
+        case .pending: UIText(.gitFilterChanged)
         }
     }
 }
@@ -121,8 +121,8 @@ struct GitSections: View {
         }
         if !isCollapsed {
             if changes.isEmpty {
-                GitEmptyLine(text: !screen.query.isEmpty ? "Nenhum arquivo corresponde à busca."
-                             : group == .staged ? "Nenhuma alteração preparada." : "Nenhuma alteração pendente.")
+                GitEmptyLine(text: !screen.query.isEmpty ? UIText(.gitNoFileMatches)
+                             : group == .staged ? UIText(.gitNothingStaged) : UIText(.gitNothingPending))
             } else if screen.showsTree {
                 ForEach(GitChangeTree.rows(for: changes, collapsed: collapsedFolders(group))) { row in
                     if let change = row.change { GitChangeRow(root: root, change: change, depth: row.depth, showsFolder: false) }
@@ -145,21 +145,21 @@ struct GitSections: View {
             switch group {
             case .conflict: EmptyView()
             case .staged:
-                GitRowButton(symbol: "minus", label: "Retirar todas") { Task { await git.changePreparation(changes, group: .staged, at: root) } }
+                GitRowButton(symbol: "minus", label: UIText(.gitUnstageAll)) { Task { await git.changePreparation(changes, group: .staged, at: root) } }
             case .pending:
-                GitRowButton(symbol: "arrow.uturn.backward", label: "Descartar todas…") {
+                GitRowButton(symbol: "arrow.uturn.backward", label: UIText(.gitDiscardAllMenu)) {
                     git.screen.confirmation = GitConfirmation(root: root, kind: .discard(changes))
                 }
-                GitRowButton(symbol: "plus", label: "Preparar todas") { Task { await git.changePreparation(changes, group: .pending, at: root) } }
+                GitRowButton(symbol: "plus", label: UIText(.gitStageAll)) { Task { await git.changePreparation(changes, group: .pending, at: root) } }
             }
         }
     }
 
-    private func title(_ group: GitChangeGroup) -> String {
+    private func title(_ group: GitChangeGroup) -> UIText {
         switch group {
-        case .conflict: "Conflitos de mesclagem"
-        case .staged: "Alterações preparadas"
-        case .pending: "Alterações"
+        case .conflict: UIText(.gitMergeConflicts)
+        case .staged: UIText(.gitStagedChanges)
+        case .pending: UIText(.gitChanges)
         }
     }
 
@@ -173,7 +173,7 @@ struct GitSections: View {
 }
 
 struct GitEmptyLine: View {
-    let text: String
+    let text: UIText
     var body: some View {
         Text(text).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
             .padding(.leading, 30).padding(.trailing, Size.space3)
@@ -183,7 +183,7 @@ struct GitEmptyLine: View {
 
 /// Título recolhível de uma seção, com contagem e ações.
 struct GitSectionHeader<Actions: View>: View {
-    let title: String
+    let title: UIText
     var count: Int?
     var tone: Tone = .neutral
     let isCollapsed: Bool
@@ -207,7 +207,7 @@ struct GitSectionHeader<Actions: View>: View {
             .buttonStyle(.plain)
             .focusRing(radius: 0)
             .accessibilityLabel(title)
-            .accessibilityValue((count.map { "\($0), " } ?? "") + (isCollapsed ? "recolhida" : "aberta"))
+            .accessibilityValue(UIText.joined([count.map { .verbatim("\($0)") }, UIText(isCollapsed ? .gitCollapsed : .gitExpanded)], separator: ", "))
             .accessibilityAddTraits(.isHeader)
             actions
             if let count {
@@ -228,7 +228,7 @@ struct GitSectionHeader<Actions: View>: View {
 /// Botão pequeno de uma linha ou seção.
 struct GitRowButton: View {
     let symbol: String
-    let label: String
+    let label: UIText
     let action: () -> Void
 
     var body: some View { IconButton(symbol: symbol, label: label, size: 22, iconSize: 12, action: action) }
@@ -260,16 +260,16 @@ struct GitFolderRow: View {
         }
         .clickableCursor()
         .buttonStyle(.plain)
-        .accessibilityLabel("Pasta \(row.name)")
-        .accessibilityValue(isCollapsed ? "recolhida" : "aberta")
+        .accessibilityLabel(UIText(.gitFolderNamed(name: row.name)))
+        .accessibilityValue(isCollapsed ? UIText(.gitCollapsed) : UIText(.gitExpanded))
         .contextMenu {
             if group != .conflict {
-                Button(group == .staged ? "Retirar da preparação" : "Preparar") {
+                Button(group == .staged ? UIText(.gitUnstage) : UIText(.gitStage)) {
                     Task { await model.git.changePreparation(row.changes, group: group, at: root) }
                 }
             }
             if group == .pending {
-                Button("Descartar alterações…", role: .destructive) {
+                Button(UIText(.gitDiscardChangesMenu), role: .destructive) {
                     model.git.screen.confirmation = GitConfirmation(root: root, kind: .discard(row.changes))
                 }
             }
@@ -311,7 +311,7 @@ struct GitChangeRow: View {
             .clickableCursor()
             .buttonStyle(.plain)
             .accessibilityLabel(change.path)
-            .accessibilityValue(change.stateName + (isSelected ? ", selecionado" : ""))
+            .accessibilityValue(UIText.joined([change.stateName, isSelected ? UIText(.gitSelected) : nil], separator: ", "))
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .accessibilityActions { actions }
             if isHovering { hoverActions } else { totals }
@@ -329,9 +329,9 @@ struct GitChangeRow: View {
         .contextMenu {
             actions
             Divider()
-            Button("Histórico do arquivo") { git.screen.sheet = .fileHistory(path: change.path) }
+            Button(UIText(.gitFileHistory)) { git.screen.sheet = .fileHistory(path: change.path) }
             if change.group != .conflict {
-                Button("Autoria por linha") { git.screen.showsBlame = true; open() }
+                Button(UIText(.gitLineAuthorship)) { git.screen.showsBlame = true; open() }
             }
         }
     }
@@ -344,22 +344,22 @@ struct GitChangeRow: View {
 
     @ViewBuilder private var actions: some View {
         switch change.group {
-        case .conflict: Button("Resolver conflito…") { open() }.clickableCursor()
-        case .staged: Button("Retirar da preparação", action: prepare).clickableCursor()
+        case .conflict: Button(UIText(.gitResolveConflictMenu)) { open() }.clickableCursor()
+        case .staged: Button(UIText(.gitUnstage), action: prepare).clickableCursor()
         case .pending:
-            Button("Preparar", action: prepare).clickableCursor()
-            Button("Descartar alterações…", role: .destructive, action: discard).clickableCursor()
+            Button(UIText(.gitStage), action: prepare).clickableCursor()
+            Button(UIText(.gitDiscardChangesMenu), role: .destructive, action: discard).clickableCursor()
         }
     }
 
     @ViewBuilder private var hoverActions: some View {
         HStack(spacing: 0) {
             switch change.group {
-            case .conflict: GitRowButton(symbol: "exclamationmark.triangle", label: "Resolver conflito…") { open() }
-            case .staged: GitRowButton(symbol: "minus", label: "Retirar da preparação", action: prepare)
+            case .conflict: GitRowButton(symbol: "exclamationmark.triangle", label: UIText(.gitResolveConflictMenu)) { open() }
+            case .staged: GitRowButton(symbol: "minus", label: UIText(.gitUnstage), action: prepare)
             case .pending:
-                GitRowButton(symbol: "arrow.uturn.backward", label: "Descartar alterações…", action: discard)
-                GitRowButton(symbol: "plus", label: "Preparar", action: prepare)
+                GitRowButton(symbol: "arrow.uturn.backward", label: UIText(.gitDiscardChangesMenu), action: discard)
+                GitRowButton(symbol: "plus", label: UIText(.gitStage), action: prepare)
             }
         }
         .disabled(git.busy.contains(root))
@@ -373,21 +373,21 @@ struct GitChangeRow: View {
             }
             .font(.system(size: 11, design: .monospaced))
             .fixedSize()
-            .accessibilityLabel("\(totals.added) linhas a mais, \(totals.removed) a menos")
+            .accessibilityLabel(UIText(.gitLineTotals(added: "\(totals.added)", removed: "\(totals.removed)")))
         }
     }
 }
 
 extension GitChange {
-    var stateName: String {
-        if group == .conflict { return "Em conflito" }
+    var stateName: UIText {
+        if group == .conflict { return UIText(.gitStateConflicted) }
         return switch code {
-        case "A": "Adicionado"
-        case "?": "Não rastreado"
-        case "D": "Excluído"
-        case "R": "Renomeado"
-        case "C": "Copiado"
-        default: "Modificado"
+        case "A": UIText(.gitStateAdded)
+        case "?": UIText(.gitStateUntracked)
+        case "D": UIText(.gitStateDeleted)
+        case "R": UIText(.gitStateRenamed)
+        case "C": UIText(.gitStateCopied)
+        default: UIText(.gitStateModified)
         }
     }
 

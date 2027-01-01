@@ -47,7 +47,7 @@ public struct LocalDevices: DevicePort {
             let r = try await runner.run(xcrun, ["simctl", "io", device.id, "screenshot", file.path], workingDirectory: nil, timeout: 20)
             guard r.exitCode == 0 else { throw failure(device, r.stderr) }
         case .androidEmulator:
-            guard let adb else { throw NormalizedError(code: "adb-missing", message: "adb não encontrado.", recovery: "Instale o Android SDK Platform Tools.") }
+            guard let adb else { throw NormalizedError(code: "adb-missing", message: AppText("adapters.adbNotFound", "adb não encontrado."), recovery: AppText("adapters.installAndroidSdkPlatformTools", "Instale o Android SDK Platform Tools.")) }
             let remote = "/data/local/tmp/mw-tela.png"
             let shot = try await runner.run(adb, ["-s", device.id, "shell", "screencap", "-p", remote], workingDirectory: nil, timeout: 20)
             guard shot.exitCode == 0 else { throw failure(device, shot.stderr) }
@@ -58,8 +58,8 @@ public struct LocalDevices: DevicePort {
     }
 
     private func failure(_ device: DeviceTarget, _ stderr: String) -> NormalizedError {
-        NormalizedError(code: "device-screenshot", message: "Não foi possível capturar a tela de \(device.name).",
-                        recovery: device.isRunning ? stderr.trimmingCharacters(in: .whitespacesAndNewlines) : "Ligue o dispositivo primeiro.")
+        NormalizedError(code: "device-screenshot", message: AppText("adapters.couldntCaptureTheScreenOfName", "Não foi possível capturar a tela de \(device.name).", device.name),
+                        recovery: device.isRunning ? .diagnostic(stderr.trimmingCharacters(in: .whitespacesAndNewlines)) : AppText("adapters.turnOnTheDeviceFirst", "Ligue o dispositivo primeiro."))
     }
 
     static func parseSimulators(_ json: String) -> [DeviceTarget] {

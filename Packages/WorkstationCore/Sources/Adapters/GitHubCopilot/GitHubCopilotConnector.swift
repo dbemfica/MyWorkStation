@@ -96,16 +96,16 @@ public actor GitHubCopilotConnector: WorkstationConnector, AgentRuntimePort, Age
         guard let path = await locate() else { return nil }
         guard !profile.isEmpty else { return path }
         do { _ = try await login(path) } catch {
-            throw NormalizedError(code: "copilot-login", message: "O login desta conta do GitHub Copilot não foi confirmado. Nada foi enviado.",
-                                  recovery: "Reconecte a conta em Configurações.")
+            throw NormalizedError(code: "copilot-login", message: AppText("adapters.thisGitHubCopilotAccountsSignIn", "O login desta conta do GitHub Copilot não foi confirmado. Nada foi enviado."),
+                                  recovery: AppText("adapters.reconnectTheAccountInSettings", "Reconecte a conta em Configurações."))
         }
         return path
     }
 
     public nonisolated var configurationFields: [ConnectorConfigurationField] {
-        [ConnectorConfigurationField(key: "executablePath", label: "Caminho do executável copilot",
-                                     help: "Opcional. Indique o caminho se o GitHub Copilot CLI não for encontrado automaticamente.",
-                                     placeholder: "/opt/homebrew/bin/copilot", kind: .executablePath)]
+        [ConnectorConfigurationField(key: "executablePath", label: AppText("adapters.pathToTheCopilotExecutable", "Caminho do executável copilot"),
+                                     help: AppText("adapters.optionalEnterThePathIfGitHub", "Opcional. Indique o caminho se o GitHub Copilot CLI não for encontrado automaticamente."),
+                                     placeholder: .verbatim("/opt/homebrew/bin/copilot"), kind: .executablePath)]
     }
 
     public func apply(configuration: [String: String]) async {

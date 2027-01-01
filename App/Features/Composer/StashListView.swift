@@ -10,9 +10,9 @@ struct StashListView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space3) {
-            Text("Rascunhos guardados").type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
+            Text(UIText(.composerSavedDrafts)).type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
             if model.sessions.stash.entries.isEmpty {
-                Text("Nenhum rascunho guardado. ⌘S guarda o rascunho e o contexto do compositor.")
+                Text(UIText(.composerNoSavedDraftsSSavesThe))
                     .type(Typo.body).foregroundStyle(Palette.textSecondary)
             }
             ScrollView {
@@ -20,19 +20,19 @@ struct StashListView: View {
                     ForEach(model.sessions.stash.entries) { entry in
                         HStack(alignment: .top, spacing: Size.space3) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.text.isEmpty ? "(só contexto)" : entry.text).type(Typo.body).foregroundStyle(Palette.text).lineLimit(3)
+                                Text(entry.text.isEmpty ? UIText(.composerContextOnly) : .verbatim(entry.text)).type(Typo.body).foregroundStyle(Palette.text).lineLimit(3)
                                 Text(detail(entry)).type(Typo.caption).foregroundStyle(Palette.textSecondary)
                             }
                             Spacer()
-                            Button("Restaurar") {
+                            Button(UIText(.composerRestore)) {
                                 if model.sessions.restoreStashed(sessionID, entry.id) {
                                     model.focusComposerToken += 1
                                     dismiss()
                                 }
                             }
                             .buttonStyle(WSButtonStyle(variant: .secondary))
-                            .accessibilityLabel("Restaurar rascunho \(entry.text.prefix(40))")
-                            IconButton(symbol: "trash", label: "Excluir rascunho \(entry.text.prefix(40))", size: 28) {
+                            .accessibilityLabel(UIText(.composerRestoreDraftPrefix(prefix: "\(entry.text.prefix(40))")))
+                            IconButton(symbol: "trash", label: UIText(.composerDeleteDraftPrefix(prefix: "\(entry.text.prefix(40))")), size: 28) {
                                 model.sessions.removeStashed(entry.id)
                             }
                         }
@@ -44,7 +44,7 @@ struct StashListView: View {
             .frame(maxHeight: 360)
             HStack {
                 Spacer()
-                Button("Fechar") { dismiss() }.buttonStyle(WSButtonStyle(variant: .secondary)).keyboardShortcut(.cancelAction)
+                Button(UIText(.commonClose)) { dismiss() }.buttonStyle(WSButtonStyle(variant: .secondary)).keyboardShortcut(.cancelAction)
             }
         }
         .padding(Size.space6)
@@ -52,9 +52,8 @@ struct StashListView: View {
         .accessibilityIdentifier("draft-stash")
     }
 
-    private func detail(_ entry: StashedDraft) -> String {
-        var parts = [entry.sessionTitle, entry.createdAt.formatted(date: .abbreviated, time: .shortened)]
-        if !entry.context.isEmpty { parts.append("\(entry.context.count) \(entry.context.count == 1 ? "item" : "itens") de contexto") }
-        return parts.joined(separator: " · ")
+    private func detail(_ entry: StashedDraft) -> UIText {
+        .joined([UIText(entry.sessionTitleText), .date(entry.createdAt, Date.FormatStyle(date: .abbreviated, time: .shortened)),
+                 entry.context.isEmpty ? nil : UIText(.composerContextItems(count: entry.context.count))])
     }
 }

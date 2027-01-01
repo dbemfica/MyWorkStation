@@ -15,7 +15,7 @@ struct RailView: View {
         VStack(spacing: Size.space1) {
             Spacer().frame(height: Size.space3)
             if model.preferences.sidebarCollapsed {
-                RailButton(title: model.isGitHubDestination ? "Mostrar painel" : "Mostrar sessões", symbol: "sidebar.left", isSelected: false) {
+                RailButton(title: model.isGitHubDestination ? UIText(.settingsShowPanel) : UIText(.settingsShowSessions), symbol: "sidebar.left", isSelected: false) {
                     model.updatePreferences { $0.sidebarCollapsed = false }
                 }
                 Divider().overlay(Palette.separator).padding(.horizontal, Size.space2)
@@ -39,7 +39,7 @@ struct RailView: View {
         .background(Palette.rail)
         .overlay(alignment: .trailing) { Rectangle().fill(Palette.separator).frame(width: 1) }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Navegação")
+        .accessibilityLabel(UIText(.settingsNavigation))
     }
 
     private func badge(for item: RailItem) -> RailBadge? {
@@ -58,26 +58,29 @@ enum RailBadge: Equatable {
 }
 
 struct RailButton: View {
-    let title: String
+    let title: UIText
     let symbol: String
     var brandMark: String?
     var badge: RailBadge?
     var isOffline = false
+    /// No Git a contagem é de arquivos; nas outras, de itens não lidos.
+    var countsFiles = false
     let isSelected: Bool
     let action: () -> Void
     @State private var hovering = false
 
     init(item: RailItem, badge: RailBadge?, isSelected: Bool, action: @escaping () -> Void) {
-        self.title = item.title
+        self.title = UIText(item.title)
         self.symbol = item.symbol
         self.brandMark = item.brandMark
         self.badge = badge
         self.isOffline = item.isOffline
+        self.countsFiles = item.destination == .git
         self.isSelected = isSelected
         self.action = action
     }
 
-    init(title: String, symbol: String, isSelected: Bool, action: @escaping () -> Void) {
+    init(title: UIText, symbol: String, isSelected: Bool, action: @escaping () -> Void) {
         self.title = title
         self.symbol = symbol
         self.isSelected = isSelected
@@ -85,20 +88,18 @@ struct RailButton: View {
     }
 
     /// Nome estável (título); contagem e offline vão no valor, lido pelo VoiceOver após o nome.
-    var accessibleName: String { title }
+    var accessibleName: UIText { title }
 
-    var accessibleValue: String {
-        var parts: [String] = []
+    var accessibleValue: UIText {
+        var parts: [UIText] = []
         switch badge {
-        case .count(let n):
-            if title == "Git" { parts.append("\(n) \(n == 1 ? "arquivo alterado" : "arquivos alterados")") }
-            else { parts.append("\(n) não \(n == 1 ? "lida" : "lidas")") }
-        case .alert(let n): parts.append("\(n) \(n == 1 ? "arquivo alterado" : "arquivos alterados"), com conflito")
-        case .dot(let n): parts.append("\(n) \(n == 1 ? "novidade" : "novidades")")
+        case .count(let n): parts.append(countsFiles ? UIText(.railChangedFiles(n: n)) : UIText(.railUnread(n: n)))
+        case .alert(let n): parts.append(UIText(.railChangedFilesConflict(n: n)))
+        case .dot(let n): parts.append(UIText(.railUpdates(n: n)))
         case nil: break
         }
-        if isOffline { parts.append("offline") }
-        return parts.joined(separator: ", ")
+        if isOffline { parts.append(UIText(.railOffline)) }
+        return .joined(parts, separator: ", ")
     }
 
     var body: some View {
@@ -120,7 +121,7 @@ struct RailButton: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .focusRing(radius: 10)
-        .help(isOffline ? "\(title) (offline)" : title)
+        .help(isOffline ? UIText { [title] text in .railTitleOffline(title: text(title)) } : title)
         .accessibilityLabel(accessibleName)
         .accessibilityValue(accessibleValue)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])

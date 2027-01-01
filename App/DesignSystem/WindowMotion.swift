@@ -53,7 +53,7 @@ struct ActivitySpinner: View {
                 .frame(width: Self.side, height: Self.side)
                 .overlay { Image(systemName: "circle.dotted").font(.system(size: Self.side, weight: .semibold)).foregroundStyle(Palette.textSecondary) }
                 .accessibilityElement()
-                .accessibilityLabel("Em andamento")
+                .accessibilityLabel(UIText(.dashboardInProgress))
         }
     }
 }

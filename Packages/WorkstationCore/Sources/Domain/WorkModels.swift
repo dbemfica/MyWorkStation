@@ -167,10 +167,10 @@ public struct InboxItem: Identifiable, Hashable, Sendable, Codable {
     public var source: ConnectorID
     public var kind: Kind
     public var title: String
-    public var detail: String
+    public var detail: AppText
     public var url: URL?
     public var date: Date?
-    public init(id: String, source: ConnectorID, kind: Kind, title: String, detail: String, url: URL? = nil, date: Date? = nil) {
+    public init(id: String, source: ConnectorID, kind: Kind, title: String, detail: AppText, url: URL? = nil, date: Date? = nil) {
         self.id = id
         self.source = source
         self.kind = kind

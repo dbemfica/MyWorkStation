@@ -7,7 +7,7 @@ import Application
 public final class SimulatedAgentConnector: WorkstationConnector, AgentRuntimePort, @unchecked Sendable {
     public let descriptor = ConnectorDescriptor(
         id: ConnectorID("simulated-agent"), displayName: "Agente simulado", kind: .agent,
-        summary: "Runtime fictício para testar sessões, streaming e cancelamento sem contas.",
+        summary: .verbatim("Runtime fictício para testar sessões, streaming e cancelamento sem contas."),
         navigation: .none, declaredCapabilities: [.agentRuntime], isSimulated: true)
     public var providerID: ConnectorID { descriptor.id }
     public var runtimeCapabilities: AgentRuntimeCapabilities {
@@ -172,7 +172,7 @@ public final class SimulatedAgentConnector: WorkstationConnector, AgentRuntimePo
     private func runCommand(_ command: AgentCommand, ref: String, continuation: AsyncThrowingStream<AgentEvent, Error>.Continuation) {
         switch command {
         case .compact:
-            continuation.yield(.providerNotice(ProviderNotice(level: .info, text: "Contexto compactado.")))
+            continuation.yield(.providerNotice(ProviderNotice(level: .info, text: .verbatim("Contexto compactado."))))
             continuation.yield(.usageUpdated(TokenUsage(contextTokens: 2_000, contextWindow: 200_000)))
         case .goal(let goal):
             let current = lock.withLock { goals[ref] }
@@ -221,10 +221,10 @@ public final class SimulatedAgentConnector: WorkstationConnector, AgentRuntimePo
 public final class SimulatedServiceConnector: WorkstationConnector, @unchecked Sendable {
     public let descriptor = ConnectorDescriptor(
         id: ConnectorID("simulated-service"), displayName: "Serviço simulado",
-        summary: "Contribui com duas entradas fictícias no trilho para validar navegação, desconexão e estados.",
+        summary: .verbatim("Contribui com duas entradas fictícias no trilho para validar navegação, desconexão e estados."),
         navigation: .contributions([
-            RailContribution(id: "simulated.board", title: "Quadro simulado", symbol: "square.grid.2x2", requiredCapability: .workItems),
-            RailContribution(id: "simulated.runs", title: "Execuções simuladas", symbol: "bolt", requiredCapability: .automations),
+            RailContribution(id: "simulated.board", title: .verbatim("Quadro simulado"), symbol: "square.grid.2x2", requiredCapability: .workItems),
+            RailContribution(id: "simulated.runs", title: .verbatim("Execuções simuladas"), symbol: "bolt", requiredCapability: .automations),
         ]),
         declaredCapabilities: [.workItems, .automations], isSimulated: true)
     private let lock = NSLock()

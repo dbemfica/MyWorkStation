@@ -31,12 +31,12 @@ public final class TeamsConnector: WorkstationConnector, ConnectorConfigurable, 
     // MARK: Configuração
 
     public var configurationFields: [ConnectorConfigurationField] {
-        [ConnectorConfigurationField(key: "clientID", label: "ID do aplicativo (cliente)",
-                                     help: "Registro de aplicativo público do seu locatário no Microsoft Entra ID, com redirecionamento msauth.local.myworkstation.app://auth. Não é um segredo.",
-                                     placeholder: "00000000-0000-0000-0000-000000000000", kind: .text),
-         ConnectorConfigurationField(key: "tenant", label: "Locatário",
-                                     help: "organizations, o ID do locatário ou o domínio (ex.: contoso.onmicrosoft.com).",
-                                     placeholder: "organizations", kind: .text)]
+        [ConnectorConfigurationField(key: "clientID", label: AppText("adapters.applicationClientId", "ID do aplicativo (cliente)"),
+                                     help: AppText("adapters.yourTenantsPublicAppRegistrationIn", "Registro de aplicativo público do seu locatário no Microsoft Entra ID, com redirecionamento msauth.local.myworkstation.app://auth. Não é um segredo."),
+                                     placeholder: .verbatim("00000000-0000-0000-0000-000000000000"), kind: .text),
+         ConnectorConfigurationField(key: "tenant", label: AppText("adapters.tenant", "Locatário"),
+                                     help: AppText("adapters.organizationsTheTenantIdOrThe", "organizations, o ID do locatário ou o domínio (ex.: contoso.onmicrosoft.com)."),
+                                     placeholder: .verbatim("organizations"), kind: .text)]
     }
 
     public func apply(configuration: [String: String]) async {
@@ -63,14 +63,14 @@ public final class TeamsConnector: WorkstationConnector, ConnectorConfigurable, 
         let (id, t) = registration
         if id.isEmpty {
             return .error(NormalizedError(code: "teams-registration",
-                                          message: "Registro do aplicativo ausente: o Teams precisa de um aplicativo público registrado no seu locatário Microsoft Entra ID.",
-                                          recovery: "Informe o ID do aplicativo em Avançado. Nenhum segredo de cliente é usado."))
+                                          message: AppText("adapters.appRegistrationMissingTeamsNeedsA", "Registro do aplicativo ausente: o Teams precisa de um aplicativo público registrado no seu locatário Microsoft Entra ID."),
+                                          recovery: AppText("adapters.enterTheApplicationIdUnderAdvanced", "Informe o ID do aplicativo em Avançado. Nenhum segredo de cliente é usado.")))
         }
         if !Self.isValidClientID(id) {
-            return .error(NormalizedError(code: "teams-registration", message: "ID do aplicativo inválido: use o GUID do registro."))
+            return .error(NormalizedError(code: "teams-registration", message: AppText("adapters.invalidApplicationIdUseTheRegistrations", "ID do aplicativo inválido: use o GUID do registro.")))
         }
         if !Self.isValidTenant(t) {
-            return .error(NormalizedError(code: "teams-registration", message: "Locatário inválido."))
+            return .error(NormalizedError(code: "teams-registration", message: AppText("adapters.invalidTenant", "Locatário inválido.")))
         }
         return nil
     }
@@ -81,8 +81,8 @@ public final class TeamsConnector: WorkstationConnector, ConnectorConfigurable, 
         if let e = registrationError() { return e }
         let (id, t) = registration
         do { try await tokens.configure(clientID: id, tenant: t) } catch {
-            return .error(NormalizedError(code: "teams-msal", message: "Não foi possível preparar o login Microsoft.",
-                                          recovery: DiagnosticRedactor.redact(String(describing: error))))
+            return .error(NormalizedError(code: "teams-msal", message: AppText("adapters.couldntPrepareTheMicrosoftSignIn", "Não foi possível preparar o login Microsoft."),
+                                          recovery: .verbatim(DiagnosticRedactor.redact(String(describing: error)))))
         }
         return .checking
     }
@@ -113,9 +113,9 @@ public final class TeamsConnector: WorkstationConnector, ConnectorConfigurable, 
         switch e {
         case .noAccount, .cancelled: .loginRequired
         case .interactionRequired: .sessionExpired
-        case .consentRequired(let s): .insufficientPermission("A permissão \(s) precisa de consentimento do administrador.")
+        case .consentRequired(let s): .insufficientPermission(AppText("adapters.theSPermissionNeedsAdministratorConsent", "A permissão \(s) precisa de consentimento do administrador.", TokenError.scopeText(s)))
         case .policyBlocked(let m): .insufficientPermission(m)
-        case .registrationMissing: .error(NormalizedError(code: "teams-registration", message: "Registro do aplicativo ausente."))
+        case .registrationMissing: .error(NormalizedError(code: "teams-registration", message: AppText("adapters.appRegistrationMissing", "Registro do aplicativo ausente.")))
         case .failed(let n): .error(n)
         }
     }
@@ -157,7 +157,7 @@ public final class TeamsConnector: WorkstationConnector, ConnectorConfigurable, 
         if let me = lock.withLock({ me }) { return me }
         let json = try await graph.get("/me?$select=id,displayName,userPrincipalName", scopes: Self.baseScopes)
         guard let id = json["id"]?.string else {
-            throw WorkError.failed(NormalizedError(code: "teams-parse", message: "Resposta inesperada do Microsoft Graph."))
+            throw WorkError.failed(NormalizedError(code: "teams-parse", message: AppText("adapters.unexpectedResponseFromMicrosoftGraph", "Resposta inesperada do Microsoft Graph.")))
         }
         let user = (id, json["userPrincipalName"]?.string ?? json["displayName"]?.string ?? id)
         lock.withLock { me = user }
@@ -173,9 +173,12 @@ public final class TeamsConnector: WorkstationConnector, ConnectorConfigurable, 
             let others = (c["members"]?.array ?? []).filter { $0["userId"]?.string != myID }.compactMap { $0["displayName"]?.string }
             let topic = c["topic"]?.string?.nonEmpty
             let type = c["chatType"]?.string
-            let title = topic ?? (others.isEmpty ? (type == "meeting" ? "Reunião" : "Chat") : others.joined(separator: ", "))
+            let title: AppText = if let topic { .verbatim(topic) }
+                else if !others.isEmpty { .verbatim(others.joined(separator: ", ")) }
+                else if type == "meeting" { AppText("teams.meeting", "Reunião") }
+                else { .verbatim("Chat") }
             chats.append(Conversation(id: id, kind: .chat, title: title,
-                                      detail: topic != nil && !others.isEmpty ? others.joined(separator: ", ") : nil,
+                                      detail: topic != nil && !others.isEmpty ? .verbatim(others.joined(separator: ", ")) : nil,
                                       lastActivity: GitHubConnector.date(c["lastUpdatedDateTime"]),
                                       url: c["webUrl"]?.string.flatMap(URL.init(string:))))
         }
@@ -183,11 +186,11 @@ public final class TeamsConnector: WorkstationConnector, ConnectorConfigurable, 
         var channels: [Conversation] = []
         for team in try await graph.list("/me/joinedTeams", scopes: Self.baseScopes) {
             guard let teamID = team["id"]?.string else { continue }
-            let teamName = team["displayName"]?.string ?? "Equipe"
+            let teamName = team["displayName"]?.string.map { AppText.verbatim($0) } ?? AppText("teams.team", "Equipe")
             let list = (try? await graph.list("/teams/\(GraphClient.segment(teamID))/channels", scopes: Self.baseScopes)) ?? []
             for ch in list {
                 guard let id = ch["id"]?.string, seen.insert(id).inserted else { continue }
-                channels.append(Conversation(id: id, kind: .channel, title: ch["displayName"]?.string ?? "Canal", detail: teamName,
+                channels.append(Conversation(id: id, kind: .channel, title: ch["displayName"]?.string.map { .verbatim($0) } ?? AppText("teams.channel", "Canal"), detail: teamName,
                                              teamID: teamID, url: ch["webUrl"]?.string.flatMap(URL.init(string:))))
             }
         }
@@ -199,7 +202,7 @@ public final class TeamsConnector: WorkstationConnector, ConnectorConfigurable, 
         case .chat: return "/chats/\(GraphClient.segment(c.id))"
         case .channel:
             guard let team = c.teamID else {
-                throw WorkError.failed(NormalizedError(code: "teams-not-found", message: "Equipe do canal não encontrada."))
+                throw WorkError.failed(NormalizedError(code: "teams-not-found", message: AppText("adapters.theChannelsTeamWasntFound", "Equipe do canal não encontrada.")))
             }
             return "/teams/\(GraphClient.segment(team))/channels/\(GraphClient.segment(c.id))"
         }
@@ -211,7 +214,8 @@ public final class TeamsConnector: WorkstationConnector, ConnectorConfigurable, 
         guard let id = m["id"]?.string, (m["messageType"]?.string ?? "message") == "message" else { return nil }
         let user = m["from"]?["user"]
         let mentions = (m["mentions"]?.array ?? []).compactMap { $0["mentioned"]?["user"]?["id"]?.string }
-        return TeamsMessage(id: id, conversationID: conversation, author: user?["displayName"]?.string ?? "Desconhecido",
+        return TeamsMessage(id: id, conversationID: conversation,
+                            author: user?["displayName"]?.string.map { .verbatim($0) } ?? AppText("teams.unknownAuthor", "Desconhecido"),
                             authorID: user?["id"]?.string, text: GraphClient.plainText(m["body"]),
                             date: GitHubConnector.date(m["createdDateTime"]), replyToID: m["replyToId"]?.string,
                             mentionsMe: myID.map(mentions.contains) ?? false, url: m["webUrl"]?.string.flatMap(URL.init(string:)))
@@ -238,17 +242,17 @@ public final class TeamsConnector: WorkstationConnector, ConnectorConfigurable, 
 
     public func send(_ text: String, in conversation: Conversation, replyTo: TeamsMessage?) async throws -> TeamsMessage {
         let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !content.isEmpty else { throw WorkError.notPermitted("A mensagem está vazia.") }
+        guard !content.isEmpty else { throw WorkError.notPermitted(AppText("adapters.theMessageIsEmpty", "A mensagem está vazia.")) }
         var path = try basePath(conversation) + "/messages"
         if let replyTo {
-            guard conversation.kind == .channel else { throw WorkError.notPermitted("Respostas em thread existem só em canais.") }
+            guard conversation.kind == .channel else { throw WorkError.notPermitted(AppText("adapters.threadedRepliesExistOnlyInChannels", "Respostas em thread existem só em canais.")) }
             path += "/\(GraphClient.segment(replyTo.id))/replies"
         }
         // Texto do usuário vai como valor JSON (contentType text), sem interpolação em HTML.
         let json = try await graph.post(path, json: ["body": ["contentType": "text", "content": content]], scopes: Self.baseScopes)
         let myID = try? await loadMe().id
         guard let sent = message(json, conversation: conversation.id, myID: myID) else {
-            throw WorkError.failed(NormalizedError(code: "teams-parse", message: "Resposta inesperada do Microsoft Graph."))
+            throw WorkError.failed(NormalizedError(code: "teams-parse", message: AppText("adapters.unexpectedResponseFromMicrosoftGraph", "Resposta inesperada do Microsoft Graph.")))
         }
         return sent
     }
@@ -274,7 +278,7 @@ public final class TeamsConnector: WorkstationConnector, ConnectorConfigurable, 
                 guard seen.insert(id).inserted else { continue }
                 let place = conversation.kind == .channel ? "\(conversation.detail ?? "Equipe") › \(conversation.title)" : conversation.title
                 items.append(InboxItem(id: id, source: descriptor.id, kind: .mention, title: String(m.text.prefix(140)),
-                                       detail: "Menção de \(m.author) · \(place)", url: m.url ?? conversation.url, date: m.date))
+                                       detail: AppText("adapters.mentionByAuthorPlace", "Menção de \(m.author) · \(place)", m.author, place), url: m.url ?? conversation.url, date: m.date))
             }
         }
         return items

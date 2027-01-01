@@ -3,10 +3,10 @@ import Domain
 
 /// Cabeçalho das áreas do Azure: selo e nome da origem, título, subtítulo e ações.
 struct AzureHeader<Actions: View>: View {
-    let source: String
+    let source: UIText
     let symbol: String
-    let title: String
-    let subtitle: String
+    let title: UIText
+    let subtitle: UIText
     @ViewBuilder var actions: Actions
 
     var body: some View {
@@ -47,7 +47,7 @@ struct AzureHeader<Actions: View>: View {
 
 /// Rótulo persistente acima de um filtro.
 struct FilterLabel<Field: View>: View {
-    let label: String
+    let label: UIText
     @ViewBuilder var field: Field
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -67,21 +67,21 @@ private extension View {
 }
 
 struct AzureSearchField: View {
-    let placeholder: String
+    let placeholder: UIText
     let identifier: String
     @Binding var text: String
     @FocusState private var focused: Bool
 
     var body: some View {
-        FilterLabel(label: "Buscar") {
-            TextField("Buscar", text: $text, prompt: Text(placeholder).foregroundStyle(Palette.textSecondary))
+        FilterLabel(label: UIText(.workSearch)) {
+            TextField(UIText(.workSearch), text: $text, prompt: Text(placeholder).foregroundStyle(Palette.textSecondary))
                 .textFieldStyle(.plain).type(Typo.body).foregroundStyle(Palette.text)
                 .focused($focused)
                 .azureField()
                 .contentShape(Rectangle())
                 .onTapGesture { focused = true }
                 .focusRing()
-                .accessibilityLabel("Buscar")
+                .accessibilityLabel(UIText(.workSearch))
                 .accessibilityIdentifier(identifier)
         }
         .frame(minWidth: 180, maxWidth: .infinity)
@@ -90,12 +90,12 @@ struct AzureSearchField: View {
 
 /// Seletor com a aparência dos campos do Azure. O menu é o do sistema.
 struct AzureSelect<Value: Hashable>: View {
-    let label: String
+    let label: UIText
     var showsLabel = true
-    let options: [(Value, String)]
+    let options: [(Value, UIText)]
     @Binding var selection: Value
 
-    private var current: String { options.first { $0.0 == selection }?.1 ?? "" }
+    private var current: UIText { options.first { $0.0 == selection }?.1 ?? .verbatim("") }
 
     var body: some View {
         if showsLabel { FilterLabel(label: label) { menu } } else { menu }
@@ -124,11 +124,9 @@ struct AzureSelect<Value: Hashable>: View {
 
 /// Contagem acima da lista.
 struct AzureCount: View {
-    let count: Int
-    let singular: String
-    let plural: String
+    let text: UIText
     var body: some View {
-        Text("\(count) \(count == 1 ? singular : plural)").type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+        Text(text).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
             .accessibilityAddTraits(.updatesFrequently)
             .padding(.bottom, Size.space2)
     }
@@ -190,7 +188,7 @@ struct WorkItemTags: View {
     var limit: Int?
 
     /// Texto para o VoiceOver, sempre com todas as tags.
-    static func spoken(_ tags: [String]) -> String { tags.isEmpty ? "" : "Tags: \(tags.joined(separator: ", "))" }
+    static func spoken(_ tags: [String]) -> UIText { tags.isEmpty ? .verbatim("") : UIText(.workTags(tags: tags.joined(separator: ", "))) }
 
     var body: some View {
         if !tags.isEmpty {

@@ -15,7 +15,7 @@ struct ImagePreview: Identifiable {
     static let maximumSheet = CGSize(width: 1600, height: 1200)
 
     let id = UUID()
-    let title: String
+    let title: UIText
     let source: Source
 
     /// A modal ocupa quase toda a janela, com uma margem que mostra onde ela está.
@@ -33,18 +33,18 @@ struct ImagePreview: Identifiable {
 
 extension AppModel {
     func openGeneratedFile(_ file: GeneratedFile) {
-        guard generatedFiles.locator.exists(file.path) else { return showToast("O arquivo não existe mais.") }
-        imagePreview = ImagePreview(title: file.name, source: .local(.file(path: file.path, byteCount: file.byteCount)))
+        guard generatedFiles.locator.exists(file.path) else { return showToast(UIText(.appTheFileNoLongerExists)) }
+        imagePreview = ImagePreview(title: .verbatim(file.name), source: .local(.file(path: file.path, byteCount: file.byteCount)))
     }
 
     /// Prefere o original, como ao copiar: a prévia guardada na sessão é reduzida.
     func openGeneratedImage(_ shown: ActivityItem, in id: SessionID) {
-        guard let original = generatedImageSource(shown, in: id) else { return showToast("O arquivo não existe mais.") }
+        guard let original = generatedImageSource(shown, in: id) else { return showToast(UIText(.appTheFileNoLongerExists)) }
         let source: ImageThumbnailSource = switch original {
         case .file(let url): .file(path: url.path, byteCount: 0)
         case .image(let data): .data(data)
         }
-        imagePreview = ImagePreview(title: shown.input ?? "Imagem gerada", source: .local(source))
+        imagePreview = ImagePreview(title: shown.input.map(UIText.verbatim) ?? UIText(.conversationGeneratedImage), source: .local(source))
     }
 
     /// Decide de forma síncrona se o link da conversa é local (tratado pelo app) ou externo (delegado ao sistema).
@@ -67,14 +67,14 @@ extension AppModel {
             }
         }
         guard let resolved else {
-            showToast("O arquivo não existe mais.")
+            showToast(UIText(.appTheFileNoLongerExists))
             return true
         }
         if ConversationLink.isPreviewableImage(resolved.path) {
-            imagePreview = ImagePreview(title: resolved.lastPathComponent,
+            imagePreview = ImagePreview(title: .verbatim(resolved.lastPathComponent),
                                         source: .local(.file(path: resolved.path, byteCount: 0)))
         } else if !openLocalFile(resolved) {
-            showToast("Não foi possível abrir o arquivo.")
+            showToast(UIText(.appOpenFileFailed))
         }
         return true
     }

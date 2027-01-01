@@ -36,16 +36,16 @@ extension AppModel {
     }
 
     /// Pede a mudança de um item de trabalho.
-    func requestChange(of item: WorkItem, _ change: WorkItemChange, title: String, on connector: ConnectorID) {
+    func requestChange(of item: WorkItem, _ change: WorkItemChange, title: AppText, on connector: ConnectorID) {
         guard let port = composition.port(connector, (any WorkItemsPort).self) else { return }
         let accepted = operations.request(OperationRequest(
             kind: "work-item-\(item.id)", title: title, target: item.id, account: account(connector),
-            detail: "“\(item.title)”") {
+            detail: .verbatim("“\(item.title)”")) {
                 do { _ = try await port.change(item, change); return .confirmed }
                 catch CommandError.timedOut { return .unknown }
                 catch { return .recoverableFailure(WorkErrorText.describe(error)) }
             })
-        if !accepted { showToast("Já existe uma operação igual em andamento ou aguardando verificação.") }
+        if !accepted { showToast(AppText("app.anIdenticalOperationIsAlreadyInProgress", "Já existe uma operação igual em andamento ou aguardando verificação.")) }
     }
 
     /// Chave do rascunho de resposta: um por conversa ou thread.
@@ -61,13 +61,14 @@ extension AppModel {
         let place = conversation.kind == .channel ? "\(conversation.detail ?? "Equipe") › \(conversation.title)" : conversation.title
         let start = Date().addingTimeInterval(-5)
         let preview = text.count > 280 ? String(text.prefix(280)) + "…" : text
-        let recipients = conversation.kind == .chat ? conversation.detail ?? conversation.title : "Membros do canal \(conversation.title)"
+        let recipients = conversation.kind == .chat ? AppText.verbatim(conversation.detail ?? conversation.title) : AppText("app.channelMembers", "Membros do canal \(conversation.title)", conversation.title)
         let accepted = operations.request(OperationRequest(
             kind: "teams-send-\(key)",
-            title: replyTo == nil ? "Enviar mensagem no Teams" : "Responder na thread",
+            title: replyTo == nil ? AppText("app.sendMessageInTeams", "Enviar mensagem no Teams") : AppText("app.replyInThread", "Responder na thread"),
             target: replyTo.map { "\(place) · thread de \($0.author)" } ?? place,
+            targetText: replyTo.map { AppText("app.threadBy", "\(place) · thread de \($0.author)", place, $0.author) },
             account: account(connector),
-            detail: "Para: \(recipients)\n“\(preview)”",
+            detail: AppText("app.sendPreview", "Para: \(recipients)\n“\(preview)”", recipients, preview),
             reconcile: { (try? await port.findSent(text, in: conversation, replyTo: replyTo, since: start)) != nil }) { [self] in
                 do {
                     _ = try await port.send(text, in: conversation, replyTo: replyTo)
@@ -80,7 +81,7 @@ extension AppModel {
                     return .recoverableFailure(WorkErrorText.describe(error))
                 }
             })
-        if !accepted { showToast("Já existe um envio igual em andamento ou aguardando verificação.") }
+        if !accepted { showToast(AppText("app.anIdenticalMessageIsAlreadyBeing", "Já existe um envio igual em andamento ou aguardando verificação.")) }
         return accepted
     }
 }

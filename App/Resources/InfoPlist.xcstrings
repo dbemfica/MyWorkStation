@@ -1,0 +1,40 @@
+{
+  "sourceLanguage" : "pt-BR",
+  "strings" : {
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My Workstation uses the microphone only while you dictate a task. The audio is transcribed on your Mac and discarded."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O My Workstation usa o microfone somente enquanto você dita uma tarefa. O áudio é transcrito no Mac e descartado."
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation uses Apple speech recognition running on this Mac to turn your speech into editable text."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O ditado usa o reconhecimento de fala da Apple executado neste Mac para transformar sua fala em texto editável."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

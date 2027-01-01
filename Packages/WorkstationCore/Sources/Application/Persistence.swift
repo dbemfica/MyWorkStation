@@ -41,6 +41,8 @@ public struct Preferences: Hashable, Sendable, Codable {
     public var selectedProjects: [String: String] = [:]
     /// Contas de cada agente e a padrão. Nome, identidade e pasta ficam só aqui.
     public var agentAccounts = AgentAccountBook()
+    /// Configurações → Aplicativo: idioma dos textos do app. Não afeta conversas, agentes nem ditado.
+    public var interfaceLanguage = InterfaceLanguage.system
 
     public init() {}
 
@@ -70,6 +72,8 @@ public struct Preferences: Hashable, Sendable, Codable {
         gitHubRepository = try c.decodeIfPresent(String.self, forKey: .gitHubRepository)
         selectedProjects = try c.decodeIfPresent([String: String].self, forKey: .selectedProjects) ?? [:]
         agentAccounts = try c.decodeIfPresent(AgentAccountBook.self, forKey: .agentAccounts) ?? AgentAccountBook()
+        // Um valor desconhecido não pode derrubar as outras preferências.
+        interfaceLanguage = (try? c.decodeIfPresent(InterfaceLanguage.self, forKey: .interfaceLanguage)) ?? .system
     }
 }
 
@@ -122,7 +126,7 @@ public struct PersistedState: Hashable, Sendable, Codable {
                     if m.state == .sending || m.state == .streaming { m.state = .cancelled }
                     return m
                 }
-                s.messages.append(Message(role: .system, text: "A execução foi interrompida quando o app fechou. Revise e envie novamente se necessário."))
+                s.messages.append(Message(notice: AppText("core.theRunWasInterruptedWhenThe", "A execução foi interrompida quando o app fechou. Revise e envie novamente se necessário.")))
             }
             s.settleInterruptedDeliveries()
             s.refinement?.interrupt()

@@ -8,36 +8,36 @@ struct ChatSettingsSection: View {
     let padding: CGFloat
 
     var body: some View {
-        SettingsPage(title: "Chat", subtitle: "Como a conversa, o envio e as permissões funcionam.", padding: padding) {
-            SettingsGroup(title: "Conversa") {
-                SettingsToggle(title: "Ocultar chamadas de ferramenta",
-                               detail: "Esconde comandos, alterações de arquivos e ferramentas entre as mensagens. A atividade continua registrada na sessão.",
+        SettingsPage(title: UIText(.settingsChat), subtitle: UIText(.settingsHowTheConversationSendingAndPermissions), padding: padding) {
+            SettingsGroup(title: UIText(.commonConversation)) {
+                SettingsToggle(title: UIText(.settingsHideToolCalls),
+                               detail: UIText(.settingsHidesCommandsFileChangesAndTools),
                                isOn: Binding(get: { model.preferences.hideToolCalls }, set: { v in model.updatePreferences { $0.hideToolCalls = v } }))
                     .accessibilityIdentifier("hide-tool-calls")
-                SettingsToggle(title: "Sugerir o próximo prompt",
-                               detail: "Ao fim do turno, o compositor vazio mostra o próximo prompt previsto pelo agente; Tab usa. Só nos agentes que oferecem a previsão (Claude Code).",
+                SettingsToggle(title: UIText(.settingsSuggestTheNextPrompt),
+                               detail: UIText(.settingsAtTheEndOfATurn),
                                isOn: Binding(get: { model.preferences.promptSuggestions }, set: { v in model.updatePreferences { $0.promptSuggestions = v } }))
                     .accessibilityIdentifier("prompt-suggestions")
             }
-            SettingsGroup(title: "Envio") {
-                SettingsPicker(title: "Enviar com o agente trabalhando",
-                               detail: "⌘ + Enter faz a ação oposta. Agentes que não aceitam orientação sempre usam a fila.",
+            SettingsGroup(title: UIText(.settingsSending)) {
+                SettingsPicker(title: UIText(.settingsSendWhileTheAgentIsWorking),
+                               detail: UIText(.settingsEnterDoesTheOppositeActionAgents),
                                selection: Binding(get: { model.preferences.sendWhileRunning }, set: { v in model.updatePreferences { $0.sendWhileRunning = v } })) {
                     ForEach(SendWhileRunning.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
             }
-            SettingsGroup(title: "Modo de permissão das sessões novas",
-                          note: "Se o agente não oferecer o modo, o turno usa Supervisionado e avisa na conversa. ⌘ + Shift + A troca o modo da sessão.") {
+            SettingsGroup(title: UIText(.settingsPermissionModeForNewSessions),
+                          note: UIText(.settingsIfTheAgentDoesntOfferThe)) {
                 // Todas as opções à vista: a explicação de cada modo pesa na escolha.
-                Picker("Modo de permissão das sessões novas", selection: Binding(get: { model.preferences.defaultPermissionMode }, set: { v in model.updatePreferences { $0.defaultPermissionMode = v } })) {
+                Picker(UIText(.settingsPermissionModeForNewSessions), selection: Binding(get: { model.preferences.defaultPermissionMode }, set: { v in model.updatePreferences { $0.defaultPermissionMode = v } })) {
                     ForEach(PermissionMode.allCases, id: \.self) { mode in
-                        Text("\(mode.label) — \(mode.detail)").tag(mode)
+                        Text(UIText.joined([UIText(mode.label), UIText(mode.detail)], separator: " — ")).tag(mode)
                     }
                 }
                 .clickableCursor()
                 .pickerStyle(.radioGroup)
                 .labelsHidden()
-                .accessibilityLabel("Modo de permissão das sessões novas")
+                .accessibilityLabel(UIText(.settingsPermissionModeForNewSessions))
                 .settingsRowPadding()
             }
         }

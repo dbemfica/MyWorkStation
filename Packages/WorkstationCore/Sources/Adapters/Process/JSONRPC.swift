@@ -1,4 +1,5 @@
 import Foundation
+import Domain
 
 /// Canal de linhas JSON (JSON-RPC sobre stdio, uma mensagem por linha).
 public protocol LineTransport: AnyObject, Sendable {
@@ -17,6 +18,15 @@ public struct JSONRPCError: Error, Equatable, Sendable {
     }
     public static let closed = JSONRPCError(code: -32000, message: "O processo encerrou a conexão.")
     public static let timeout = JSONRPCError(code: -32001, message: "Tempo esgotado aguardando a resposta.")
+
+    /// Mensagem para mostrar: a do app nas falhas daqui, a do servidor nas respostas dele.
+    var text: AppText {
+        switch self {
+        case .closed: AppText("rpc.closed", "O processo encerrou a conexão.")
+        case .timeout: AppText("rpc.timeout", "Tempo esgotado aguardando a resposta.")
+        default: .verbatim(DiagnosticRedactor.redact(message))
+        }
+    }
 
     /// O servidor respondeu ao pedido. Queda e tempo esgotado são falhas daqui: não dizem se ele chegou.
     var isAnswer: Bool { self != .closed && self != .timeout }
@@ -329,29 +339,7 @@ private final class ChannelReader: @unchecked Sendable {
     }
 }
 
-/// Oculta padrões de credenciais em textos de diagnóstico.
+/// Oculta padrões de credenciais em textos de diagnóstico. A regra fica em `CredentialRedaction`, no `Domain`.
 public enum DiagnosticRedactor {
-    public static func redact(_ text: String) -> String {
-        var t = text
-        let key = #"(?:api[_-]?key|token|secret|password|passwd|pat|private[_-]?key|secret[_-]?access[_-]?key|database[_-]?ur[li]|connection[_-]?string)"#
-        let patterns = [
-            #"(?i)(bearer\s+)[A-Za-z0-9\-\._~\+\/]+=*"#,
-            #"(?i)(authorization:\s*basic\s+)[A-Za-z0-9\+\/]+=*"#,
-            // Consome a string JSON inteira, inclusive espaços e aspas escapadas.
-            #"(?i)("[\w.-]*(?:\#(key)|authorization)"\s*:\s*")(?:\\.|[^"\\])*(?=")"#,
-            #"(?i)(\#(key)\s*[=:]\s*)(?:"(?:\\.|[^"\\])*"|'[^']*'|\S+)"#,
-            #"github_pat_[A-Za-z0-9_]{20,}"#,
-            #"[A-Za-z0-9_-]{75,76}AZDO[A-Za-z0-9_-]{4,5}"#,
-            #"\b[a-z0-9]{52}\b"#,
-            #"sk-[A-Za-z0-9_\-]{8,}"#, #"gh[pousr]_[A-Za-z0-9]{20,}"#, #"eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+"#,
-        ]
-        for p in patterns {
-            if let regex = try? NSRegularExpression(pattern: p) {
-                let range = NSRange(t.startIndex..., in: t)
-                let template = regex.numberOfCaptureGroups > 0 ? "$1[oculto]" : "[oculto]"
-                t = regex.stringByReplacingMatches(in: t, range: range, withTemplate: template)
-            }
-        }
-        return t
-    }
+    public static func redact(_ text: String) -> String { CredentialRedaction.redact(text) }
 }

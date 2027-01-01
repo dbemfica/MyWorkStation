@@ -56,32 +56,32 @@ final class ConversationActions {
         }, copyItem: { $0.write(to: .general) }, speech: LocalConversationSpeech())
     }
 
-    func copy(_ message: Message) -> String {
-        writeText(message.text) ? "Copiado" : "Não foi possível copiar a mensagem."
+    func copy(_ message: Message) -> UIText {
+        writeText(message.text) ? UIText(.appCopied) : UIText(.appCouldntCopyTheMessage)
     }
 
-    func copyCode(_ code: String) -> String {
-        writeText(code) ? "Código copiado" : "Não foi possível copiar o código."
+    func copyCode(_ code: String) -> UIText {
+        writeText(code) ? UIText(.appCodeCopied) : UIText(.appCouldntCopyTheCode)
     }
 
     /// Comando, entrada ou saída de uma ação, por inteiro.
-    func copyText(_ text: String) -> String {
-        writeText(text) ? "Copiado" : "Não foi possível copiar."
+    func copyText(_ text: String) -> UIText {
+        writeText(text) ? UIText(.appCopied) : UIText(.appCouldntCopy)
     }
 
-    func copyFile(_ url: URL) -> String {
-        writeItem(.file(url)) ? "Arquivo copiado" : "Não foi possível copiar o arquivo."
+    func copyFile(_ url: URL) -> UIText {
+        writeItem(.file(url)) ? UIText(.appFileCopied) : UIText(.appCouldntCopyTheFile)
     }
 
-    func copyImage(_ item: CopiedItem) -> String {
-        writeItem(item) ? "Imagem copiada" : "Não foi possível copiar a imagem."
+    func copyImage(_ item: CopiedItem) -> UIText {
+        writeItem(item) ? UIText(.appImageCopied) : UIText(.appCouldntCopyTheImage)
     }
 
     func canSpeak(_ message: Message) -> Bool {
         message.role == .agent && !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    func toggleSpeech(_ message: Message) -> String? {
+    func toggleSpeech(_ message: Message) -> UIText? {
         guard canSpeak(message) else { return nil }
         let stopOnly = speakingMessage == message.id
         stop()
@@ -91,7 +91,7 @@ final class ConversationActions {
         speakingMessage = message.id
         if speech.speak(message.text, completion: { [weak self] in self?.finish(id) }) { return nil }
         finish(id)
-        return "Nenhuma voz local em português está disponível."
+        return UIText(.appNoLocalPortugueseVoiceIsAvailable)
     }
 
     func stop() {

@@ -12,34 +12,34 @@ struct InboxView: View {
         @Bindable var bindable = model
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                ViewHeader(title: "Entrada", subtitle: "Atribuições, menções e atualizações dos teus projetos.") {
-                    Button("Atualizar", systemImage: "arrow.clockwise") { Task { await model.refreshInbox() } }
+                ViewHeader(title: UIText(.inboxTitle), subtitle: UIText(.inboxSubtitle)) {
+                    Button(UIText(.panelRefresh), systemImage: "arrow.clockwise") { Task { await model.refreshInbox() } }
                         .buttonStyle(WSButtonStyle(variant: .quiet))
                         .disabled(model.isLoadingInbox)
-                    Button("Marcar tudo como lido", systemImage: "checkmark") { model.markRead(model.inboxEntries.map(\.id)) }
+                    Button(UIText(.inboxMarkAllAsRead), systemImage: "checkmark") { model.markRead(model.inboxEntries.map(\.id)) }
                         .buttonStyle(WSButtonStyle())
                         .disabled(!model.inboxEntries.contains(where: \.isUnread))
                 }
                 SegmentedFilters(options: InboxFilter.allCases.map { ($0, $0.label) }, selection: $bindable.inboxFilter)
                 ForEach(model.inboxErrors.sorted(by: { $0.key.rawValue < $1.key.rawValue }), id: \.key) { _, message in
-                    InlineNotice(tone: .warning, title: "Atualização incompleta", detail: message) {}
+                    InlineNotice(tone: .warning, title: UIText(.inboxIncompleteUpdate), detail: message) {}
                         .padding(.bottom, Size.space3)
                 }
                 if model.filteredInbox.isEmpty {
-                    EmptyState(message: model.inboxEntries.isEmpty ? "Nenhuma notificação." : "Nenhuma notificação neste filtro.",
+                    EmptyState(message: model.inboxEntries.isEmpty ? UIText(.inboxEmpty) : UIText(.inboxEmptyFilter),
                                detail: model.activePorts((any InboxSourcePort).self).isEmpty
-                                   ? "Conecte GitHub, Azure DevOps ou Microsoft Teams em Configurações para receber atribuições, revisões e menções."
+                                   ? UIText(.inboxConnectHint)
                                    : nil,
                                symbol: "tray")
                 } else {
                     GroupedList {
                         ForEach(model.filteredInbox) { entry in
                             ListRow(symbol: entry.item.kind.symbol, symbolTint: entry.isUnread ? Palette.accent : Palette.textSecondary,
-                                    title: entry.item.title,
-                                    detail: [model.displayName(entry.item.source), entry.item.detail,
-                                             entry.item.date?.formatted(.relative(presentation: .named))].compactMap { $0 }.joined(separator: " · ")) {
+                                    title: .verbatim(entry.item.title),
+                                    detail: .joined([.verbatim(model.displayName(entry.item.source)), UIText(entry.item.detail),
+                                                     entry.item.date.map(UIText.relative)])) {
                                 if entry.isUnread {
-                                    Circle().fill(Palette.accent).frame(width: 8, height: 8).accessibilityLabel("Não lida")
+                                    Circle().fill(Palette.accent).frame(width: 8, height: 8).accessibilityLabel(UIText(.inboxUnread))
                                 }
                             } action: {
                                 model.markRead([entry.id])

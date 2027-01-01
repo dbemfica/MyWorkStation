@@ -11,16 +11,22 @@ final class SessionNotifier: NSObject, UNUserNotificationCenterDelegate {
     nonisolated static let openAction = "open"
 
     private let onOpen: @MainActor (SessionID) -> Void
+    private let text: @MainActor (UIText) -> String
     private var authorized: Bool?
 
-    init(onOpen: @escaping @MainActor (SessionID) -> Void) {
+    init(text: @escaping @MainActor (UIText) -> String, onOpen: @escaping @MainActor (SessionID) -> Void) {
+        self.text = text
         self.onOpen = onOpen
         super.init()
-        let center = UNUserNotificationCenter.current()
-        center.delegate = self
-        center.setNotificationCategories([UNNotificationCategory(
+        UNUserNotificationCenter.current().delegate = self
+        registerCategory()
+    }
+
+    /// O sistema lê o título da ação da categoria registrada, então ela é refeita a cada aviso, no idioma da hora.
+    private func registerCategory() {
+        UNUserNotificationCenter.current().setNotificationCategories([UNNotificationCategory(
             identifier: Self.category,
-            actions: [UNNotificationAction(identifier: Self.openAction, title: "Abrir", options: [.foreground])],
+            actions: [UNNotificationAction(identifier: Self.openAction, title: text(UIText(.notificationOpen)), options: [.foreground])],
             intentIdentifiers: [])])
     }
 
@@ -33,8 +39,9 @@ final class SessionNotifier: NSObject, UNUserNotificationCenterDelegate {
             }
             guard authorized == true else { return }
             let content = UNMutableNotificationContent()
-            content.title = notice.title
-            content.body = notice.body
+            registerCategory()
+            content.title = text(UIText(notice.titleText))
+            content.body = text(UIText(notice.bodyText))
             content.categoryIdentifier = Self.category
             content.userInfo = ["session": notice.sessionID.rawValue.uuidString]
             if notice.kind != .completed { content.sound = .default }

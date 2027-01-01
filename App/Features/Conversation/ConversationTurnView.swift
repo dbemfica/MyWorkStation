@@ -64,7 +64,7 @@ struct ConversationTurnView: View {
             }
             .frame(width: 18, height: 18)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(turn.providerID.map(model.agentShortName) ?? "Agente")
+            .accessibilityLabel(turn.providerID.map { .verbatim(model.agentShortName($0)) } ?? UIText(.conversationAgent))
 
             if let label = turn.selection.flatMap(model.turnLabel) {
                 Text(label).type(Typo.metadata).foregroundStyle(Palette.textSecondary).lineLimit(1).truncationMode(.tail)
@@ -74,7 +74,7 @@ struct ConversationTurnView: View {
             if turn.status == .working {
                 PacedTimeline(\.elapsed) { now in
                     if let time = turn.duration(at: now) {
-                        durationLabel("\(DurationFormat.text(time)) decorridos")
+                        durationLabel(UIText { [time = DurationFormat.text(time)] text in .activityElapsed(time: text(time)) })
                     }
                 }
             } else if let time = turn.duration(at: .now) {
@@ -85,16 +85,16 @@ struct ConversationTurnView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    private func durationLabel(_ text: String) -> some View {
+    private func durationLabel(_ text: UIText) -> some View {
         Text(text).type(Typo.caption).foregroundStyle(Palette.textSecondary).monospacedDigit().fixedSize()
     }
 
-    private var statusLabel: String {
+    private var statusLabel: UIText {
         switch turn.status {
-        case .working: "Trabalhando"
-        case .completed: "Concluído"
-        case .failed: "Falhou"
-        case .interrupted: "Interrompido"
+        case .working: UIText(.conversationTurnWorking)
+        case .completed: UIText(.activityStateCompleted)
+        case .failed: UIText(.activityStateFailed)
+        case .interrupted: UIText(.activityStateDeclined)
         }
     }
 }
@@ -112,18 +112,18 @@ struct GeneratedImageView: View {
         if let data = item.previewImage, let size = ThumbnailStore.shared.size(of: data) {
             PreviewImage(source: .data(data), size: size, box: CGSize(width: min(480, size.width), height: min(480, size.height)))
                 .clipShape(RoundedRectangle(cornerRadius: Size.radiusSurface))
-                .accessibilityLabel(item.input.map { "Imagem gerada: \($0)" } ?? "Imagem gerada")
-                .imageActions(openLabel: item.input.map { "Abrir imagem: \($0)" } ?? "Abrir imagem", open: open,
-                              copyLabel: item.input.map { "Copiar imagem: \($0)" } ?? "Copiar imagem", copy: copy)
+                .accessibilityLabel(item.input.map { UIText(.conversationGeneratedImageNamed(value: $0)) } ?? UIText(.conversationGeneratedImage))
+                .imageActions(openLabel: item.input.map { UIText(.conversationOpenImageNamed(value: $0)) } ?? UIText(.conversationOpenImage), open: open,
+                              copyLabel: item.input.map { UIText(.conversationCopyImageNamed(value: $0)) } ?? UIText(.conversationCopyImage), copy: copy)
         } else {
-            Text("Prévia da imagem indisponível.").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+            Text(UIText(.activityImagePreviewUnavailable)).type(Typo.caption).foregroundStyle(Palette.textSecondary)
         }
     }
 }
 
 extension View {
     /// Clicar na imagem a abre ampliada. Os botões ficam sempre visíveis, ao lado do canto superior para não cobri-la.
-    func imageActions(openLabel: String, open: @escaping () -> Void, copyLabel: String, copy: @escaping () -> Void) -> some View {
+    func imageActions(openLabel: UIText, open: @escaping @MainActor () -> Void, copyLabel: UIText, copy: @escaping @MainActor () -> Void) -> some View {
         HStack(alignment: .top, spacing: Size.space1) {
             opensImage(open)
             VStack(spacing: 0) {
@@ -132,8 +132,8 @@ extension View {
             }
         }
         .contextMenu {
-            Button("Abrir imagem", action: open)
-            Button("Copiar imagem", action: copy)
+            Button(UIText(.conversationOpenImage), action: open)
+            Button(UIText(.conversationCopyImage), action: copy)
         }
     }
 
@@ -197,7 +197,7 @@ struct GeneratedFilesView: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Arquivos gerados, \(files.count)")
+        .accessibilityLabel(UIText(.conversationGeneratedFiles(filesCount: "\(files.count)")))
         .accessibilityIdentifier("generated-files")
     }
 }
@@ -230,14 +230,14 @@ private struct GeneratedFileCard: View {
         VStack(alignment: .leading, spacing: Size.space2) {
             HStack(spacing: Size.space2) {
                 if file.isImage { summary.opensImage(open) } else { summary }
-                if file.isImage { IconButton(symbol: Self.openImageSymbol, label: "Abrir imagem \(file.name)", action: open) }
-                IconButton(symbol: "document.on.document", label: "Copiar arquivo \(file.name)", action: copy)
+                if file.isImage { IconButton(symbol: Self.openImageSymbol, label: UIText(.conversationOpenImageFile(name: file.name)), action: open) }
+                IconButton(symbol: "document.on.document", label: UIText(.conversationCopyFileNamed(name: file.name)), action: copy)
             }
             if let large {
                 PreviewImage(source: .file(path: file.path, byteCount: file.byteCount), size: large, box: large)
                     .background(Palette.codeBackground)
                     .clipShape(RoundedRectangle(cornerRadius: Size.radiusControl))
-                    .accessibilityLabel("Imagem \(file.name)")
+                    .accessibilityLabel(UIText(.conversationImageFile(name: file.name)))
                     .opensImage(open)
             }
         }
@@ -248,8 +248,8 @@ private struct GeneratedFileCard: View {
         .overlay(RoundedRectangle(cornerRadius: Size.radiusSurface).strokeBorder(Palette.componentBorder))
         .help(file.path)
         .contextMenu {
-            if file.isImage { Button("Abrir imagem", action: open) }
-            Button("Copiar arquivo", action: copy)
+            if file.isImage { Button(UIText(.conversationOpenImage), action: open) }
+            Button(UIText(.conversationCopyFile), action: copy)
         }
         .accessibilityElement(children: .contain)
     }
@@ -263,7 +263,7 @@ private struct GeneratedFileCard: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(file.name).type(Typo.metadata).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.middle)
-                Text("\(file.fileExtension.uppercased()) · \(ByteCountFormatter.string(fromByteCount: Int64(file.byteCount), countStyle: .file))")
+                Text(UIText.joined([.verbatim(file.fileExtension.uppercased()), .bytes(file.byteCount)]))
                     .type(Typo.caption).foregroundStyle(Palette.textSecondary).lineLimit(1)
             }
             .accessibilityElement(children: .combine)
@@ -300,11 +300,11 @@ struct TurnFileRow: View {
             Spacer(minLength: 0)
             Text("+\(file.additions)").foregroundStyle(Palette.success)
             Text("−\(file.deletions)").foregroundStyle(Palette.error)
-            Button("Abrir diff") { model.workspaceSheet = .turnDiff(file) }
+            Button(UIText(.conversationOpenDiff)) { model.workspaceSheet = .turnDiff(file) }
                 .buttonStyle(WSButtonStyle(variant: .link))
-                .accessibilityLabel("Abrir diff de \(file.path)")
+                .accessibilityLabel(UIText(.conversationOpenDiffOf(path: file.path)))
             if let onCopy, file.status != .deleted {
-                IconButton(symbol: "document.on.document", label: "Copiar arquivo \(file.path)", size: 24, action: onCopy)
+                IconButton(symbol: "document.on.document", label: UIText(.conversationCopyFilePath(path: file.path)), size: 24, action: onCopy)
             }
         }
         .type(Typo.metadata)

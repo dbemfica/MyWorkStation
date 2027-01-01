@@ -8,7 +8,7 @@ import Application
 @Observable
 final class DeviceMirror {
     private(set) var frame: NSImage?
-    var error: String?
+    var error: AppText?
     private(set) var deviceID: String?
     /// Captura enquanto uma janela à vista mostra o dispositivo.
     @ObservationIgnored private(set) var round: PeriodicRound?

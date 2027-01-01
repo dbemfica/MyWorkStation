@@ -19,6 +19,8 @@ struct LaunchOptions {
     var agents: [any WorkstationConnector] = []
     /// Estado fixo das janelas. Nos testes de interface elas ficam fora da tela, mas valem como em foco.
     var windowActivity: WindowActivity?
+    /// Idiomas e região simulados. Sem eles, testes e armazenamento simulado usam português do Brasil.
+    var system: SystemLanguage?
 
     static func current() -> LaunchOptions {
         let args = ProcessInfo.processInfo.arguments
@@ -45,10 +47,14 @@ final class AppModel {
     let composition: AppComposition
     var git: GitController { composition.git }
     var preferences: Preferences
+    /// Idioma em uso na interface.
+    let language: InterfaceLocalizer
     var pendingParallel: ParallelConfirmation?
-    var toast: String?
+    private(set) var toastMessage: UIText?
+    /// Aviso à vista, no idioma atual da interface.
+    var toast: String? { toastMessage.map(text) }
     private(set) var toastTone = Tone.good
-    var recoveryWarning: String?
+    var recoveryWarning: AppText?
     var isModelPickerPresented = false
     /// Lista de rascunhos guardados (⌘S com o compositor vazio).
     var isStashPresented = false
@@ -103,7 +109,7 @@ final class AppModel {
     /// Imagem da conversa aberta em tamanho maior.
     var imagePreview: ImagePreview?
     var inboxEntries: [InboxEntry] = []
-    var inboxErrors: [ConnectorID: String] = [:]
+    var inboxErrors: [ConnectorID: UIText] = [:]
     var isLoadingInbox = false
     /// Incrementado após operações para que as telas de trabalho recarreguem.
     var workRefreshToken = 0
@@ -146,7 +152,7 @@ final class AppModel {
         self.conversationActions = .make(simulated: options.simulated || options.uiTesting)
 
         var restored: PersistedState?
-        var warning: String?
+        var warning: AppText?
         switch store.load() {
         case .empty: break
         case .loaded(let state): restored = state.preparedForRestore()
@@ -155,10 +161,13 @@ final class AppModel {
         var prefs = restored?.preferences ?? Preferences()
         if options.simulated { prefs.showSimulatedConnectors = true }
         self.preferences = prefs
+        let isTest = options.uiTesting || options.store != nil
+        self.language = InterfaceLocalizer(choice: prefs.interfaceLanguage,
+                                           system: options.system ?? (isTest ? SimulatedSystemLanguage() : SystemLanguage()))
         self.recoveryWarning = warning
 
         let composition = AppComposition(preferences: prefs, uiTesting: options.uiTesting, git: options.git, simulatedAzure: options.simulatedAzure,
-                                         agents: options.agents)
+                                         agents: options.agents, loginNotice: { [language] in UIText(AppText.terminalLoginFinished).resolved(in: language.locale) })
         self.composition = composition
         self.windows = WindowActivityMonitor(fixed: options.windowActivity ?? (options.uiTesting ? .focused : nil))
         self.updates = AppUpdateController(port: composition.updater)
@@ -247,8 +256,8 @@ final class AppModel {
         }
         connectAccounts(uiTesting: options.uiTesting || options.store != nil)
         sessions.onRemoved = { [weak self] removed in self?.releasePanels(of: removed) }
-        composition.git.notify = { [weak self] in self?.showToast($0, tone: $1) }
-        saver.onFailure = { [weak self] in self?.showToast("Não foi possível salvar os dados locais.") }
+        composition.git.onNotice = { [weak self] in self?.showToast(UIText($0), tone: $1) }
+        saver.onFailure = { [weak self] in self?.showToast(UIText(.appCouldntSaveTheLocalData)) }
         sessions.commitState = { [weak self] in await self?.saver.commit() ?? false }
         sessions.historyRedactor = DiagnosticRedactor.redact
         sessions.agentName = { [weak self] in self?.agentShortName($0) }
@@ -260,7 +269,7 @@ final class AppModel {
         sessions.onStashChange = { [weak self] in self?.scheduleSave() }
         // Testes de interface não pedem permissão de notificação ao sistema.
         if !options.uiTesting {
-            notifier = SessionNotifier { [weak self] id in self?.openSession(id) }
+            notifier = SessionNotifier(text: { [weak self] in self?.text($0) ?? "" }, onOpen: { [weak self] id in self?.openSession(id) })
         }
         sessions.onNotice = { [weak self] notice in self?.deliver(notice) }
         connectRefinement()
@@ -332,15 +341,15 @@ final class AppModel {
     }
 
     /// Opções de adiamento: daqui a uma hora, amanhã às 9h e na próxima segunda às 9h.
-    func snoozeOptions(from now: Date = Date()) -> [(label: String, date: Date)] {
+    func snoozeOptions(from now: Date = Date()) -> [(label: UIText, date: Date)] {
         let calendar = Calendar.current
-        var options: [(String, Date)] = [("Por 1 hora", now.addingTimeInterval(3600))]
+        var options: [(UIText, Date)] = [(UIText(.appFor1Hour), now.addingTimeInterval(3600))]
         if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
            let nine = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) {
-            options.append(("Até amanhã, 9h", nine))
+            options.append((UIText(.appUntilTomorrow900), nine))
         }
         if let monday = calendar.nextDate(after: now, matching: DateComponents(hour: 9, weekday: 2), matchingPolicy: .nextTime) {
-            options.append(("Até segunda, 9h", monday))
+            options.append((UIText(.appUntilMonday900), monday))
         }
         return options
     }
@@ -355,7 +364,7 @@ final class AppModel {
     func stashOrShowDrafts() {
         guard let id = sessions.selectedSessionID else { return }
         if sessions.stashDraft(id) {
-            showToast("Rascunho guardado. ⌘S com o compositor vazio mostra os guardados.")
+            showToast(UIText(.appDraftSavedSWithAnEmpty))
         } else {
             isStashPresented = true
         }
@@ -365,7 +374,7 @@ final class AppModel {
     func restartAgentSession() {
         guard let id = sessions.selectedSessionID else { return }
         if sessions.restartAgentSession(id) {
-            showToast("O próximo turno reabre a sessão do agente com skills e MCP atualizados.")
+            showToast(UIText(.appTheNextTurnReopensTheAgent))
         }
     }
 
@@ -374,11 +383,11 @@ final class AppModel {
 
     func reloadCatalog() async {
         let load = catalogLoads.begin()
-        var notes: [ConnectorID: String] = [:]
+        var notes: [ConnectorID: AppText] = [:]
         for descriptor in visibleConnectors where descriptor.kind == .agent {
             let state = connectors.states[descriptor.id] ?? .checking
             if !(connectors.isEnabled(descriptor.id) && state.isEstablished) {
-                notes[descriptor.id] = state.guidance ?? "Conecte \(descriptor.displayName) em Configurações para ver os modelos da sua conta."
+                notes[descriptor.id] = state.guidance ?? AppText("app.connectDisplayNameInSettingsToSee", "Conecte \(descriptor.displayName) em Configurações para ver os modelos da sua conta.", descriptor.displayName)
             }
         }
         let result = await AgentCatalog().load(accounts: accounts.runtimes(only: Set(agentDescriptors.map(\.id))), unavailable: notes)
@@ -457,11 +466,11 @@ final class AppModel {
         isLoadingInbox = true
         defer { isLoadingInbox = false }
         var sources: [[InboxItem]] = []
-        var errors: [ConnectorID: String] = [:]
+        var errors: [ConnectorID: UIText] = [:]
         for (id, port) in activePorts((any InboxSourcePort).self) {
             do { sources.append(try await port.inboxItems()) }
             catch {
-                errors[id] = "\(displayName(id)): não foi possível atualizar. Mostrando o último resultado."
+                errors[id] = UIText(.appDisplayNameCouldntUpdateShowingTheLast(displayName: displayName(id)))
                 sources.append(inboxEntries.filter { $0.item.source == id }.map(\.item))
             }
         }
@@ -551,13 +560,15 @@ final class AppModel {
 
     // MARK: Avisos
 
-    func showToast(_ message: String, tone: Tone = .good) {
-        toast = message
+    @_disfavoredOverload func showToast(_ message: AppText, tone: Tone = .good) { showToast(UIText(message), tone: tone) }
+
+    func showToast(_ message: UIText, tone: Tone = .good) {
+        toastMessage = message
         toastTone = tone
         toastTask?.cancel()
         toastTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Tokens.Motion.toastStandard))
-            if !Task.isCancelled { self?.toast = nil }
+            if !Task.isCancelled { self?.toastMessage = nil }
         }
     }
 
@@ -647,7 +658,7 @@ final class AppModel {
     /// Troca o modo de permissão da sessão para o próximo aceito pelo agente (⌘ + Shift + A).
     func cyclePermissionMode() {
         guard let id = sessions.selectedSessionID, let mode = sessions.cyclePermissionMode(id) else { return }
-        showToast("Permissões: \(mode.label). Vale a partir do próximo turno.")
+        showToast(UIText { [label = mode.label] text in .appPermissionsChanged(mode: text(UIText(label))) })
     }
 
     /// Pergunta em que projeto a sessão nova vai trabalhar.
@@ -657,7 +668,7 @@ final class AppModel {
     func createProject(_ draft: ProjectDraft) -> Bool {
         guard draft.isComplete, let folder = draft.folder else { return false }
         let project = sessions.createProject(directory: folder, name: draft.name, color: draft.color)
-        showToast("Projeto \(project.name) criado.")
+        showToast(UIText(.appProjectNameCreated(name: project.name)))
         return true
     }
 
@@ -670,7 +681,7 @@ final class AppModel {
         if sessionFilter.project == old.name, !sessions.infos.contains(where: { $0.project == old.name }) {
             sessionFilter.project = new.name
         }
-        showToast("Projeto \(new.name) atualizado.")
+        showToast(UIText(.appProjectNameUpdated(name: new.name)))
         if old.workingDirectory != new.workingDirectory, git.projectDirectory == old.workingDirectory {
             // O Git pode demorar a ler a pasta nova; salvar não espera por ele.
             Task { await git.selectProject(new.workingDirectory) }
@@ -717,13 +728,13 @@ final class AppModel {
 
 enum InboxFilter: String, CaseIterable, Hashable {
     case all, unread, assignments, mentions, reviews
-    var label: String {
+    var label: UIText {
         switch self {
-        case .all: "Tudo"
-        case .unread: "Não lidas"
-        case .assignments: "Atribuições"
-        case .mentions: "Menções"
-        case .reviews: "Revisões"
+        case .all: UIText(.appAll)
+        case .unread: UIText(.appUnread)
+        case .assignments: UIText(.appAssignments)
+        case .mentions: UIText(.appMentions)
+        case .reviews: UIText(.appReviews)
         }
     }
 }

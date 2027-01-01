@@ -14,7 +14,7 @@ public struct ImageAttachmentStore: Sendable {
     public func importImage(at url: URL) throws -> Attachment {
         let ext = url.pathExtension
         guard let type = AttachmentPolicy.imageMediaType(forExtension: ext) else {
-            throw NormalizedError(code: "not-image", message: "\(url.lastPathComponent) não é uma imagem.")
+            throw NormalizedError(code: "not-image", message: AppText("adapters.lastPathComponentIsntAnImage", "\(url.lastPathComponent) não é uma imagem.", url.lastPathComponent))
         }
         let data = try Data(contentsOf: url)
         if AttachmentPolicy.needsConversion(type) { return try convertToJPEG(data, name: url.lastPathComponent) }
@@ -42,15 +42,15 @@ public struct ImageAttachmentStore: Sendable {
     private func encode(_ data: Data, as type: UTType) throws -> Data {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-            throw NormalizedError(code: "image-decode", message: "Não foi possível ler a imagem.")
+            throw NormalizedError(code: "image-decode", message: AppText("adapters.couldntReadTheImage", "Não foi possível ler a imagem."))
         }
         let output = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(output, type.identifier as CFString, 1, nil) else {
-            throw NormalizedError(code: "image-encode", message: "Não foi possível converter a imagem.")
+            throw NormalizedError(code: "image-encode", message: AppText("adapters.couldntConvertTheImage", "Não foi possível converter a imagem."))
         }
         CGImageDestinationAddImage(destination, image, type == .jpeg ? [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary : nil)
         guard CGImageDestinationFinalize(destination) else {
-            throw NormalizedError(code: "image-encode", message: "Não foi possível converter a imagem.")
+            throw NormalizedError(code: "image-encode", message: AppText("adapters.couldntConvertTheImage", "Não foi possível converter a imagem."))
         }
         return output as Data
     }

@@ -27,9 +27,18 @@ public enum TokenError: Error, Sendable, Equatable {
     case noAccount
     case interactionRequired
     case consentRequired(String)
-    case policyBlocked(String)
+    case policyBlocked(AppText)
     case cancelled
     case failed(NormalizedError)
+
+    /// Permissão que falta: um escopo do Graph, ou a descrição quando o provedor não diz qual.
+    public static func scopeText(_ scope: String) -> AppText {
+        switch scope {
+        case "delegada": AppText("adapters.delegatedScope", "delegada")
+        case "solicitada": AppText("adapters.requestedScope", "solicitada")
+        default: .verbatim(scope)
+        }
+    }
 }
 
 /// Obtém tokens de acesso delegados por um SDK oficial (MSAL). O token só é usado

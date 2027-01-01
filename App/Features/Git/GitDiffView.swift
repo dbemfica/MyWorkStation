@@ -18,11 +18,11 @@ struct GitDiffView: View {
         Group {
             if let document {
                 if document.isTooLarge {
-                    Text("Diferença grande demais para exibir aqui.")
+                    Text(UIText(.gitDiffTooLarge))
                 } else if document.isBinary {
-                    Text("Arquivo binário")
+                    Text(UIText(.gitBinaryFile))
                 } else if document.hunks.isEmpty {
-                    Text(patch.isEmpty ? "Nenhuma diferença textual." : patch)
+                    Text(patch.isEmpty ? UIText(.githubNoTextDifference) : .verbatim(patch))
                         .font(.system(.body, design: .monospaced))
                         .textSelection(.enabled)
                 } else {
@@ -45,14 +45,14 @@ struct GitDiffView: View {
             VStack(alignment: .leading, spacing: Size.space2) {
                 HStack {
                     Spacer()
-                    Button("Bloco anterior", systemImage: "chevron.up") {
+                    Button(UIText(.gitPreviousHunk), systemImage: "chevron.up") {
                         block = max(0, block - 1)
                         proxy.scrollTo(GitDiffDocument.Row.header(block), anchor: .top)
                     }
                     .clickableCursor()
                     .labelStyle(.iconOnly)
                     .disabled(block == 0)
-                    Button("Próximo bloco", systemImage: "chevron.down") {
+                    Button(UIText(.gitNextHunk), systemImage: "chevron.down") {
                         block = min(document.hunks.count - 1, block + 1)
                         proxy.scrollTo(GitDiffDocument.Row.header(block), anchor: .top)
                     }
@@ -89,7 +89,7 @@ struct GitDiffView: View {
                     .frame(width: 34, alignment: .trailing)
             }
             Text(addition ? "+" : removal ? "−" : " ")
-                .accessibilityLabel(addition ? "Adição" : removal ? "Remoção" : "")
+                .accessibilityLabel(addition ? UIText(.gitAddition) : removal ? UIText(.gitRemoval) : .verbatim(""))
             Text(line.text.characters.isEmpty ? AttributedString(" ") : line.text)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

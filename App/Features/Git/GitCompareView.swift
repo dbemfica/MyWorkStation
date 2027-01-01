@@ -10,17 +10,17 @@ struct GitCompareView: View {
     @State private var files: [PatchFile]?
     @State private var selected: String?
     @State private var document: GitDiffDocument?
-    @State private var failure: String?
+    @State private var failure: AppText?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    SectionTitle(text: "Comparar com HEAD")
-                    Text("De \(reference.name) para \(model.git.statuses[root]?.branch ?? "HEAD")").type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+                    SectionTitle(text: UIText(.gitCompareWithHead))
+                    Text(UIText(.gitCompareFromTo(name: reference.name, branch: model.git.statuses[root]?.branch ?? "HEAD"))).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
                 }
                 Spacer()
-                IconButton(symbol: "xmark", label: "Fechar", size: Size.scmRowHeight, iconSize: 14) { dismiss() }.keyboardShortcut(.cancelAction)
+                IconButton(symbol: "xmark", label: UIText(.commonClose), size: Size.scmRowHeight, iconSize: 14) { dismiss() }.keyboardShortcut(.cancelAction)
             }
             .padding(Size.space4)
             Divider().overlay(Palette.separator)
@@ -35,7 +35,7 @@ struct GitCompareView: View {
                 guard !Task.isCancelled else { return }
                 files = split
                 selected = split.first?.path
-            } catch { if !Task.isCancelled { failure = error.localizedDescription } }
+            } catch { if !Task.isCancelled { failure = WorkspaceErrorText.describe(error) } }
         }
         .task(id: selected) {
             document = nil
@@ -46,9 +46,9 @@ struct GitCompareView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let failure { InlineNotice(tone: .error, title: failure).padding(Size.space3) }
+        if let failure { InlineNotice(tone: .error, title: UIText(failure)).padding(Size.space3) }
         else if let files {
-            if files.isEmpty { EmptyState(message: "Nenhuma diferença.") }
+            if files.isEmpty { EmptyState(message: UIText(.gitNoDifference)) }
             else {
                 HStack(spacing: 0) {
                     ScrollView {
@@ -60,7 +60,7 @@ struct GitCompareView: View {
                     diff.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-        } else { ProgressView("Comparando").controlSize(.small) }
+        } else { ProgressView(UIText(.gitComparing)).controlSize(.small) }
     }
 
     private func row(_ file: PatchFile) -> some View {
@@ -86,10 +86,10 @@ struct GitCompareView: View {
 
     @ViewBuilder private var diff: some View {
         if let document {
-            if document.isTooLarge { EmptyState(message: "Diferença grande demais para exibir aqui.") }
-            else if document.isBinary { EmptyState(message: "Arquivo binário") }
-            else if document.hunks.isEmpty { EmptyState(message: "Nenhuma diferença textual.") }
-            else { GitDiffTable(document: document, isSplit: false, sides: (reference.name, "HEAD"), blame: nil, actions: nil) }
+            if document.isTooLarge { EmptyState(message: UIText(.gitDiffTooLarge)) }
+            else if document.isBinary { EmptyState(message: UIText(.gitBinaryFile)) }
+            else if document.hunks.isEmpty { EmptyState(message: UIText(.githubNoTextDifference)) }
+            else { GitDiffTable(document: document, isSplit: false, sides: (.verbatim(reference.name), .verbatim("HEAD")), blame: nil, actions: nil) }
         } else { ProgressView().controlSize(.small) }
     }
 }

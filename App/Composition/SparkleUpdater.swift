@@ -28,14 +28,14 @@ final class SparkleUpdater: NSObject, AppUpdatePort {
     func check() {
         last = .checking
         guard let key = bundle.object(forInfoDictionaryKey: "SUPublicEDKey") as? String, !key.isEmpty else {
-            return send(.failed(NormalizedError(code: "update-key", message: "Esta compilação não recebe atualizações.",
-                                                recovery: "Baixe a versão publicada no GitHub.")))
+            return send(.failed(NormalizedError(code: "update-key", message: AppText("app.thisBuildDoesntReceiveUpdates", "Esta compilação não recebe atualizações."),
+                                                recovery: AppText("app.downloadTheVersionPublishedOnGitHub", "Baixe a versão publicada no GitHub."))))
         }
         do {
             let updater = try updater ?? start()
             guard !updater.sessionInProgress else {
-                return send(.failed(NormalizedError(code: "update-busy", message: "A tentativa anterior ainda está terminando.",
-                                                    recovery: "Tente de novo em instantes.")))
+                return send(.failed(NormalizedError(code: "update-busy", message: AppText("app.thePreviousAttemptIsStillFinishing", "A tentativa anterior ainda está terminando."),
+                                                    recovery: AppText("app.tryAgainInAMoment", "Tente de novo em instantes."))))
             }
             updater.checkForUpdates()
         } catch {
@@ -71,8 +71,8 @@ final class SparkleUpdater: NSObject, AppUpdatePort {
         retryQuit = nil
         if isInformationOnly {
             reply(.dismiss)
-            send(.failed(NormalizedError(code: "update-manual", message: "A versão \(version) precisa ser instalada manualmente.",
-                                         recovery: "Baixe-a no GitHub.")))
+            send(.failed(NormalizedError(code: "update-manual", message: AppText("app.versionVersionNeedsToBeInstalled", "A versão \(version) precisa ser instalada manualmente.", version),
+                                         recovery: AppText("app.downloadItFromGitHub", "Baixe-a no GitHub."))))
         } else if isInstalling {
             // Já preparada numa busca anterior: aceitar agora reiniciaria o app sem o clique final.
             installReply = reply
@@ -96,23 +96,23 @@ final class SparkleUpdater: NSObject, AppUpdatePort {
                 && [SUError.signatureError, .validationError].contains { Int($0.rawValue) == cause.code }
         }
         if !rejected, let status = serverStatus(in: causes) {
-            return NormalizedError(code: code, message: "A atualização não está disponível no momento.",
-                                   recovery: "O servidor respondeu com o erro \(status). Tente de novo mais tarde.")
+            return NormalizedError(code: code, message: AppText("app.theUpdateIsntAvailableRightNow", "A atualização não está disponível no momento."),
+                                   recovery: AppText("app.theServerRespondedWithErrorStatus", "O servidor respondeu com o erro \(status). Tente de novo mais tarde.", "\(status)"))
         }
         switch rejected ? .validationError : SUError(rawValue: OSStatus(error.code)) {
         case .runningFromDiskImageError, .runningTranslocated, .installationWriteNoPermissionError:
-            return NormalizedError(code: code, message: "O app não pode ser atualizado nesta pasta.",
-                                   recovery: "Mova o My Workstation para Aplicativos e abra de novo.")
+            return NormalizedError(code: code, message: AppText("app.theAppCantBeUpdatedIn", "O app não pode ser atualizado nesta pasta."),
+                                   recovery: AppText("app.moveMyWorkstationToApplicationsAnd", "Mova o My Workstation para Aplicativos e abra de novo."))
         case .appcastParseError, .appcastError, .resumeAppcastError, .downloadError:
-            return NormalizedError(code: code, message: "Não foi possível baixar a atualização.",
-                                   recovery: "Confira sua conexão e tente de novo.")
+            return NormalizedError(code: code, message: AppText("app.couldntDownloadTheUpdate", "Não foi possível baixar a atualização."),
+                                   recovery: AppText("app.checkYourConnectionAndTryAgain", "Confira sua conexão e tente de novo."))
         case .signatureError, .validationError, .insufficientSigningError, .noPublicDSAFoundError:
-            return NormalizedError(code: code, message: "A atualização não passou na verificação de segurança e foi descartada.")
+            return NormalizedError(code: code, message: AppText("app.theUpdateDidntPassTheSecurity", "A atualização não passou na verificação de segurança e foi descartada."))
         case .installationCanceledError, .authenticationFailure, .installationAuthorizeLaterError:
-            return NormalizedError(code: code, message: "A instalação foi cancelada.")
+            return NormalizedError(code: code, message: AppText("app.theInstallationWasCanceled", "A instalação foi cancelada."))
         default:
-            return NormalizedError(code: code, message: "A instalação não foi concluída.",
-                                   recovery: "Detalhe: \(DiagnosticRedactor.redact(error.localizedDescription))")
+            return NormalizedError(code: code, message: AppText("app.theInstallationDidntFinish", "A instalação não foi concluída."),
+                                   recovery: AppText("app.detailsRedact", "Detalhe: \(DiagnosticRedactor.redact(error.localizedDescription))", DiagnosticRedactor.redact(error.localizedDescription)))
         }
     }
 
@@ -145,7 +145,7 @@ extension SparkleUpdater: SPUUserDriver {
         let reason = ((error as NSError).userInfo[SPUNoUpdateFoundReasonKey] as? NSNumber)
             .flatMap { SPUNoUpdateFoundReason(rawValue: OSStatus($0.intValue)) }
         if reason == .systemIsTooOld {
-            send(.failed(NormalizedError(code: "update-system", message: "A nova versão exige um macOS mais recente.")))
+            send(.failed(NormalizedError(code: "update-system", message: AppText("app.theNewVersionRequiresANewer", "A nova versão exige um macOS mais recente."))))
         } else {
             send(.upToDate)
         }

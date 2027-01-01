@@ -21,8 +21,8 @@ struct ConversationView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 VStack(alignment: .leading, spacing: compact ? Size.space2 : Size.space3) {
                     if let error = session.lastError {
-                        InlineNotice(tone: .error, title: error.message, detail: error.recovery) {
-                            IconButton(symbol: "xmark", label: "Dispensar aviso", size: 28) { model.sessions.clearError(session.id) }
+                        InlineNotice(tone: .error, title: UIText(error.shownMessage), detail: error.shownRecovery.map { UIText($0) }) {
+                            IconButton(symbol: "xmark", label: UIText(.conversationDismissNotice), size: 28) { model.sessions.clearError(session.id) }
                         }
                     }
                     if let goal = session.goal { GoalStrip(goal: goal) }
@@ -39,13 +39,13 @@ struct ConversationView: View {
             .background(ConversationBackdrop())
             .modifier(AttachmentDropArea { attach($0, to: session.id) })
             .id(session.id)
-            .sheet(isPresented: Binding(get: { model.isStashPresented }, set: { model.isStashPresented = $0 })) {
+            .interfaceSheet(isPresented: Binding(get: { model.isStashPresented }, set: { model.isStashPresented = $0 })) {
                 StashListView(sessionID: session.id)
             }
         } else {
             VStack(spacing: Size.space4) {
-                EmptyState(message: "Nenhuma sessão selecionada.", detail: "Crie uma sessão para conversar com um agente.")
-                Button("Nova sessão", systemImage: "plus") { model.requestNewSession() }.buttonStyle(WSButtonStyle(variant: .primary))
+                EmptyState(message: UIText(.conversationNoSessionSelected), detail: UIText(.conversationCreateSessionHint))
+                Button(UIText(.conversationNewSession), systemImage: "plus") { model.requestNewSession() }.buttonStyle(WSButtonStyle(variant: .primary))
             }
             .padding(padding)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -91,58 +91,58 @@ struct ConversationHeader: View {
         let _ = BodyCounter.hit("ConversationHeader")
         HStack(alignment: .top, spacing: Size.space3) {
             VStack(alignment: .leading, spacing: Size.space1) {
-                Text(session.title).type(Typo.conversationTitle).foregroundStyle(Palette.textEmphasis)
+                Text(session.titleText).type(Typo.conversationTitle).foregroundStyle(Palette.textEmphasis)
                     .lineLimit(1).truncationMode(.tail)
-                    .help(session.title)
+                    .help(UIText(session.titleText))
                     .accessibilityAddTraits(.isHeader)
                 HStack(spacing: Size.space2) {
                     StatusGlyph(symbol: session.status.symbol, tone: session.status.tone.calm)
                     Text(meta).type(Typo.sessionInfo).foregroundStyle(Palette.textSecondary).lineLimit(1)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(session.project), \(agentName), \(session.status.label)")
+                .accessibilityLabel(UIText.joined([session.projectText, agentName, session.status.label], separator: ", "))
             }
             .layoutPriority(-1)
             Spacer(minLength: 0)
             if let worktree = session.worktree {
-                Pill(text: worktree.branch, symbol: "arrow.triangle.branch")
-                    .help("Worktree do app: \(worktree.path)")
-                    .accessibilityLabel("Worktree da sessão na branch \(worktree.branch)")
+                Pill(text: .verbatim(worktree.branch), symbol: "arrow.triangle.branch")
+                    .help(UIText(.conversationWorktreePath(path: worktree.path)))
+                    .accessibilityLabel(UIText(.conversationWorktreeBranch(branch: worktree.branch)))
             }
             LinkedPullRequestPill(session: session)
-            IconButton(symbol: "sidebar.right", label: model.panels.state(for: session.id).isVisible ? "Ocultar painel lateral" : "Mostrar painel lateral",
+            IconButton(symbol: "sidebar.right", label: model.panels.state(for: session.id).isVisible ? UIText(.conversationHideSidePanel) : UIText(.conversationShowSidePanel),
                        size: Size.conversationControl) { model.toggleSidePanel() }
                 .accessibilityIdentifier("side-panel-toggle")
-            IconButton(symbol: "info.circle", label: "Detalhes da sessão", size: Size.conversationControl) { model.showDetails(of: session.id) }
+            IconButton(symbol: "info.circle", label: UIText(.conversationSessionDetails), size: Size.conversationControl) { model.showDetails(of: session.id) }
             Menu {
-                Button("Renomear…") { newTitle = session.title; renaming = true }
-                Button("Detalhes da sessão…") { model.showDetails(of: session.id) }
+                Button(UIText(.conversationRenameMenu)) { newTitle = model.text(UIText(session.titleText)); renaming = true }
+                Button(UIText(.conversationSessionDetailsMenu)) { model.showDetails(of: session.id) }
                 if session.projectID == nil {
-                    Button("Escolher pasta de trabalho…") { chooseFolder() }
+                    Button(UIText(.conversationChooseFolderMenu)) { chooseFolder() }
                 }
                 Divider()
                 if session.workingDirectory != nil {
-                    Button("Mudanças da sessão…") { model.workspaceSheet = .changes(session.id, .session) }
-                    Button("Mudanças não commitadas…") { model.workspaceSheet = .changes(session.id, .uncommitted) }
-                    Button("Commit…") { model.workspaceSheet = .commit(session.id) }
+                    Button(UIText(.conversationSessionChangesMenu)) { model.workspaceSheet = .changes(session.id, .session) }
+                    Button(UIText(.conversationUncommittedChangesMenu)) { model.workspaceSheet = .changes(session.id, .uncommitted) }
+                    Button(UIText(.conversationCommitMenu)) { model.workspaceSheet = .commit(session.id) }
                         .disabled(session.status.isActive)
-                    Button("Enviar branch…") {
+                    Button(UIText(.conversationPushBranchMenu)) {
                         Task {
                             if !(await model.workspace.requestPush(session.id)) {
-                                model.showToast("Não foi possível preparar o envio: confira a branch da pasta da sessão.")
+                                model.showToast(UIText(.conversationPushNotPrepared))
                             }
                         }
                     }
-                    Button("Abrir pull request…") { model.workspaceSheet = .pullRequest(session.id) }
+                    Button(UIText(.conversationOpenPullRequestMenu)) { model.workspaceSheet = .pullRequest(session.id) }
                     Divider()
                 }
                 if session.status == .paused {
-                    Button("Retomar sessão") { model.sessions.resume(session.id) }
+                    Button(UIText(.conversationResumeSession)) { model.sessions.resume(session.id) }
                 } else if !session.status.isActive {
-                    Button("Pausar sessão") { model.sessions.pause(session.id) }
+                    Button(UIText(.conversationPauseSession)) { model.sessions.pause(session.id) }
                 }
                 Divider()
-                Button("Excluir sessão", role: .destructive) { model.sessions.deleteSession(session.id) }
+                Button(UIText(.conversationDeleteSession), role: .destructive) { model.sessions.deleteSession(session.id) }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: Size.iconSmall)).foregroundStyle(Palette.textSecondary)
                     .frame(width: Size.conversationControl, height: Size.conversationControl)
@@ -152,26 +152,24 @@ struct ConversationHeader: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("Opções da sessão")
-            .accessibilityLabel("Opções da sessão")
+            .help(UIText(.conversationSessionOptions))
+            .accessibilityLabel(UIText(.conversationSessionOptions))
         }
         .padding(.bottom, Size.space3)
-        .alert("Renomear sessão", isPresented: $renaming) {
-            TextField("Título da tarefa", text: $newTitle)
-            Button("Cancelar", role: .cancel) {}
-            Button("Renomear") { model.sessions.rename(session.id, title: newTitle) }
+        .alert(UIText(.conversationRenameSession), isPresented: $renaming) {
+            TextField(UIText(.conversationTaskTitle), text: $newTitle)
+            Button(UIText(.commonCancel), role: .cancel) {}
+            Button(UIText(.conversationRename)) { model.sessions.rename(session.id, title: newTitle) }
         }
     }
 
-    var agentName: String {
+    var agentName: UIText {
         model.agentLabel(session.selection.account)
     }
 
-    var meta: String {
-        var parts = [session.project, agentName]
-        if let effective = session.runtimeInfo?.model { parts.append(effective) }
-        if session.status != .available { parts.append(session.status.label) }
-        return parts.joined(separator: " · ")
+    var meta: UIText {
+        .joined([session.projectText, agentName, session.runtimeInfo?.model.map(UIText.verbatim),
+                 session.status == .available ? nil : session.status.label])
     }
 
     private func chooseFolder() {
@@ -179,8 +177,8 @@ struct ConversationHeader: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "Escolher"
-        panel.message = "Escolha a pasta em que o agente desta sessão vai trabalhar."
+        panel.prompt = model.text(UIText(.conversationChoose))
+        panel.message = model.text(UIText(.conversationChooseFolderMessage))
         if panel.runModal() == .OK, let url = panel.url {
             model.sessions.setProject(session.id, project: url.lastPathComponent, workingDirectory: url.path)
         }
@@ -254,7 +252,7 @@ struct ThreadView: View {
             // A linha de ações, com 28 pt no pé de cada mensagem, completa os 40 pt entre pergunta e resposta.
             LazyVStack(alignment: .leading, spacing: Size.conversationGap) {
                 if thread.isEmpty {
-                    EmptyState(message: "Escreva ou dite uma tarefa para iniciar a sessão.")
+                    EmptyState(message: UIText(.conversationEmpty))
                 }
                 ForEach(timeline.blockIDs, id: \.self) { id in
                     // Uma única view por linha: a pilha preguiçosa conta e mede as linhas sem montar todas.
@@ -294,7 +292,7 @@ struct ThreadView: View {
         .scrollPosition($position)
         .scrollIndicators(.automatic)
         // Antes do aviso sobreposto, que tem o próprio rótulo.
-        .accessibilityLabel("Histórico da conversa")
+        .accessibilityLabel(UIText(.conversationHistory))
         .onScrollGeometryChange(for: ScrollMetrics.self) { [nearBottom] geo in
             ScrollMetrics(geo, following: nearBottom)
         } action: { _, metrics in
@@ -326,7 +324,7 @@ struct ThreadView: View {
         .overlay(alignment: .bottom) {
             ZStack {
                 if hasUnseen {
-                    Button("Ir para o fim", systemImage: "arrow.down") {
+                    Button(UIText(.conversationGoToEnd), systemImage: "arrow.down") {
                         withAnimation(reduceMotion ? nil : .easeOut(duration: Tokens.Motion.transition)) { position.scrollTo(edge: .bottom) }
                         hasUnseen = false
                     }
@@ -419,20 +417,21 @@ private struct ThreadFollower: View {
     private func announce(_ phase: RequirementRefinement.Phase?) {
         guard let phase else { return }
         let text = RefinementText.title(phase, replyIsQuestion: projection.info.refinement?.replyIsQuestion == true)
-        AccessibilityNotification.Announcement(text).post()
+        AccessibilityNotification.Announcement(model.text(text)).post()
     }
 
     private func announce(old: [String: ActivityItem.State], new: [String: ActivityItem.State]) {
         for (id, state) in new where old[id] != state {
             guard let item = timeline.activity(id)?.item, item.isUserCommand || !model.preferences.hideToolCalls else { continue }
-            let text: String
+            let text: UIText
             switch state {
-            case .running: text = "Comando iniciado: \(item.title)"
-            case .completed: text = "Comando concluído: \(item.title)"
-            case .failed: text = "Comando falhou: \(item.title)" + (item.exitCode.map { ", código \($0)" } ?? "")
-            case .declined: text = "Comando interrompido: \(item.title)"
+            case .running: text = UIText(.conversationCommandStarted(title: item.title))
+            case .completed: text = UIText(.conversationCommandCompleted(title: item.title))
+            case .failed: text = UIText(item.exitCode.map { .conversationCommandFailedWithCode(title: item.title, code: "\($0)") }
+                                        ?? .conversationCommandFailed(title: item.title))
+            case .declined: text = UIText(.conversationCommandStopped(title: item.title))
             }
-            AccessibilityNotification.Announcement(text).post()
+            AccessibilityNotification.Announcement(model.text(text)).post()
         }
     }
 }
@@ -497,14 +496,14 @@ struct MessageView: View {
             && message.attachmentList.isEmpty && message.contextSnapshot.isEmpty
     }
     private var isSpeaking: Bool { model.conversationActions.speakingMessage == message.id }
-    private var speechLabel: String { isSpeaking ? "Parar leitura" : "Ouvir resposta" }
+    private var speechLabel: UIText { isSpeaking ? UIText(.conversationStopReading) : UIText(.conversationListenToResponse) }
 
-    var author: String {
+    var author: UIText {
         switch message.role {
-        case .user: return "Você"
-        case .system: return "Sessão"
+        case .user: return UIText(.conversationYou)
+        case .system: return UIText(.conversationSession)
         case .agent:
-            guard let selection = message.selection else { return "Agente" }
+            guard let selection = message.selection else { return UIText(.conversationAgent) }
             return model.authorLabel(selection)
         }
     }
@@ -515,12 +514,12 @@ struct MessageView: View {
             // `/clear`: daqui para baixo o agente não vê o histórico anterior.
             HStack(spacing: Size.space3) {
                 Rectangle().fill(Palette.separator).frame(height: 1)
-                Text(message.text).type(Typo.metadata).foregroundStyle(Palette.textSecondary).fixedSize()
+                Text(UIText(.conversationNewSession)).type(Typo.metadata).foregroundStyle(Palette.textSecondary).fixedSize()
                 Rectangle().fill(Palette.separator).frame(height: 1)
             }
             .padding(.vertical, Size.space2)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Nova sessão do agente: o histórico acima não é enviado")
+            .accessibilityLabel(UIText(.conversationNewProviderSessionSpoken))
             .accessibilityIdentifier("new-session-divider")
         } else if isAwaitingFirstBlock {
             EmptyView()
@@ -551,7 +550,7 @@ struct MessageView: View {
                     .padding(.horizontal, Size.space4)
                     .modifier(BubbleSurface())
                     .accessibilityElement(children: .contain)
-                    .accessibilityLabel("Você")
+                    .accessibilityLabel(UIText(.conversationYou))
             } else {
                 bodyContent
             }
@@ -564,21 +563,21 @@ struct MessageView: View {
         .onHover { hovering = $0 }
         .accessibilityElement(children: .contain)
         .contextMenu {
-            Button("Copiar mensagem", action: copy).disabled(message.text.isEmpty)
+            Button(UIText(.conversationCopyMessage), action: copy).disabled(message.text.isEmpty)
             if model.conversationActions.canSpeak(message) { Button(speechLabel, action: speak) }
             messageActions
         }
         .accessibilityActions {
-            Button("Copiar mensagem", action: copy).disabled(message.text.isEmpty)
+            Button(UIText(.conversationCopyMessage), action: copy).disabled(message.text.isEmpty)
             if model.conversationActions.canSpeak(message) { Button(speechLabel, action: speak) }
             messageActions
         }
-        .confirmationDialog("Editar a partir daqui", isPresented: $confirmingEdit) {
-            Button("Voltar só a conversa") { edit(revertingFiles: false) }
-            Button("Voltar a conversa e os arquivos", role: .destructive) { edit(revertingFiles: true) }
-            Button("Cancelar", role: .cancel) {}
+        .confirmationDialog(UIText(.conversationEditFromHere), isPresented: $confirmingEdit) {
+            Button(UIText(.conversationRevertConversationOnly)) { edit(revertingFiles: false) }
+            Button(UIText(.conversationRevertConversationAndFiles), role: .destructive) { edit(revertingFiles: true) }
+            Button(UIText(.commonCancel), role: .cancel) {}
         } message: {
-            Text("Os arquivos voltam ao estado de antes desta mensagem. O estado atual fica guardado numa referência privada do Git.")
+            Text(UIText(.conversationRevertExplanation))
         }
     }
 
@@ -592,7 +591,7 @@ struct MessageView: View {
                     .tint(Palette.link)
                     .textSelection(.enabled)
             } else {
-                Text(LocalizedStringKey(message.text.isEmpty ? " " : message.text))
+                Text(plainText)
                     .type(message.role == .system ? Typo.body : Typo.question)
                     .foregroundStyle(isUser ? Palette.textEmphasis : Palette.textSecondary)
                     .tint(Palette.link)
@@ -604,17 +603,25 @@ struct MessageView: View {
         .environment(\.openURL, OpenURLAction { model.handleConversationLink($0, in: projection.id) ? .handled : .systemAction })
     }
 
+    /// O texto da pessoa e o aviso do app aceitam a mesma marcação. Passar o texto como chave o traduziria.
+    private var plainText: AttributedString {
+        let text = message.role == .system ? message.notice.map { model.text(UIText($0)) } ?? message.text : message.text
+        return MarkdownInline.attributed(text.isEmpty ? " " : text)
+    }
+
     private var bodyContent: some View {
         VStack(alignment: .leading, spacing: Size.space1) {
             if isUser { stateBadge }
             messageText
             if !message.attachmentList.isEmpty { AttachmentGroup(attachments: message.attachmentList) }
             if !message.contextSnapshot.isEmpty {
-                Text("Contexto enviado: " + message.contextSnapshot.map(\.title).joined(separator: ", "))
+                Text(UIText { [items = message.contextSnapshot.map(\.titleText)] text in
+                    .conversationContextSent(items: items.map { text($0) }.joined(separator: ", "))
+                })
                     .type(Typo.caption).foregroundStyle(Palette.textSecondary)
             }
             if isUser, message.state == .failed || message.state == .cancelled {
-                Button("Tentar novamente", systemImage: "arrow.clockwise") {
+                Button(UIText(.conversationTryAgain), systemImage: "arrow.clockwise") {
                     model.sessions.retry(projection.id, messageID: message.id)
                 }
                 .buttonStyle(WSButtonStyle(variant: .secondary))
@@ -626,7 +633,7 @@ struct MessageView: View {
         HStack(spacing: Size.space1) {
             if !isUser { timestamp }
             if isUser { actionMenu }
-            IconButton(symbol: "document.on.document", label: "Copiar mensagem", size: 24, action: copy)
+            IconButton(symbol: "document.on.document", label: UIText(.conversationCopyMessage), size: 24, action: copy)
                 .focused($focusedAction, equals: .copy)
                 .disabled(message.text.isEmpty)
             if isUser { timestamp }
@@ -639,7 +646,7 @@ struct MessageView: View {
     }
 
     private var timestamp: some View {
-        Text(message.createdAt.formatted(date: .abbreviated, time: .shortened))
+        Text(UIText.dateTime(message.createdAt))
             .type(Typo.caption).foregroundStyle(Palette.textTertiary)
     }
 
@@ -654,8 +661,8 @@ struct MessageView: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .foregroundStyle(Palette.textSecondary)
-            .help("Ações da mensagem")
-            .accessibilityLabel("Ações da mensagem de \(author)")
+            .help(UIText(.conversationMessageActions))
+            .accessibilityLabel(UIText { [author = author] text in .conversationMessageActionsOf(author: text(author)) })
             .accessibilityIdentifier("message-actions")
             .focused($focusedAction, equals: .menu)
         }
@@ -677,7 +684,7 @@ struct MessageView: View {
     /// Editar a partir de uma mensagem do usuário; fork e citar a partir de uma resposta.
     @ViewBuilder private var messageActions: some View {
         if message.role == .user {
-            Button("Editar a partir daqui") {
+            Button(UIText(.conversationEditFromHere)) {
                 if model.workspace.canRevertFiles(projection.id, toBefore: message.id) {
                     confirmingEdit = true
                 } else if model.sessions.editFromMessage(projection.id, messageID: message.id) {
@@ -686,12 +693,12 @@ struct MessageView: View {
             }
             .disabled(!model.sessions.canEditMessages(projection.id))
             if projection.thread.checkpoint(for: message.id) != nil {
-                Button("Ver mudanças deste turno") { model.workspaceSheet = .changes(projection.id, .turn(message.id)) }
+                Button(UIText(.conversationShowTurnChanges)) { model.workspaceSheet = .changes(projection.id, .turn(message.id)) }
             }
         }
         if message.role == .agent, message.state == .completed {
-            Button("Fork a partir daqui") { _ = model.sessions.fork(projection.id, from: message.id) }
-            Button("Citar resposta") {
+            Button(UIText(.conversationForkFromHere)) { _ = model.sessions.fork(projection.id, from: message.id) }
+            Button(UIText(.conversationQuoteResponse)) {
                 model.sessions.quote(projection.id, messageID: message.id)
                 model.focusComposerToken += 1
             }
@@ -700,10 +707,10 @@ struct MessageView: View {
 
     @ViewBuilder var stateBadge: some View {
         switch message.state {
-        case .sending: Pill(text: "Enviando", symbol: "arrow.up.circle", tone: .busy)
-        case .streaming: Pill(text: "Recebendo", symbol: "ellipsis", tone: .busy)
-        case .failed: Pill(text: "Falhou", symbol: "xmark", tone: .error)
-        case .cancelled: Pill(text: "Interrompida", symbol: "stop.fill", tone: .neutral)
+        case .sending: Pill(text: UIText(.conversationSending), symbol: "arrow.up.circle", tone: .busy)
+        case .streaming: Pill(text: UIText(.conversationReceiving), symbol: "ellipsis", tone: .busy)
+        case .failed: Pill(text: UIText(.activityStateFailed), symbol: "xmark", tone: .error)
+        case .cancelled: Pill(text: UIText(.conversationInterrupted), symbol: "stop.fill", tone: .neutral)
         case .completed: EmptyView()
         }
     }
@@ -719,28 +726,28 @@ struct ApprovalCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space3) {
-            Label(subagentName.map { "Aprovação necessária · subagente \($0)" } ?? "Aprovação necessária",
+            Label(subagentName.map { UIText(.conversationApprovalRequiredSubagent(value: $0)) } ?? UIText(.conversationApprovalRequired),
                   systemImage: "hand.raised.fill").type(Typo.bodyEmphasis).foregroundStyle(Palette.approval)
-            Text(LocalizedStringKey(approval.summary)).type(Typo.body).foregroundStyle(Palette.text).textSelection(.enabled)
+            Text(MarkdownInline.attributed(model.text(UIText(approval.shownSummary)))).type(Typo.body).foregroundStyle(Palette.text).textSelection(.enabled)
             if let detail = approval.detail {
                 Text(detail).type(Typo.codeBlock, monospaced: true).foregroundStyle(Palette.textSecondary).textSelection(.enabled)
             }
             if model.sessions.info(sessionID)?.isRefining == true {
-                Label("A sessão está em refinamento. Se aprovado, este comando pode alterar arquivos do projeto.", systemImage: "exclamationmark.triangle")
+                Label(UIText(.conversationApprovalDuringRefinement), systemImage: "exclamationmark.triangle")
                     .type(Typo.caption).foregroundStyle(Palette.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: Size.space2) {
-                Button("Aprovar") { Task { await model.sessions.respond(sessionID, approval: approval, decision: .approve) } }
+                Button(UIText(.conversationApprove)) { Task { await model.sessions.respond(sessionID, approval: approval, decision: .approve) } }
                     .buttonStyle(WSButtonStyle(variant: .primary))
                 if approval.allowsSessionApproval != false {
-                    Button("Aprovar nesta sessão") { Task { await model.sessions.respond(sessionID, approval: approval, decision: .approveForSession) } }
+                    Button(UIText(.conversationApproveForSession)) { Task { await model.sessions.respond(sessionID, approval: approval, decision: .approveForSession) } }
                         .buttonStyle(WSButtonStyle(variant: .secondary))
                 }
-                Button("Recusar") { Task { await model.sessions.respond(sessionID, approval: approval, decision: .decline) } }
+                Button(UIText(.conversationDecline)) { Task { await model.sessions.respond(sessionID, approval: approval, decision: .decline) } }
                     .buttonStyle(WSButtonStyle(variant: .destructive))
             }
-            Text("Ou escreva no compositor: enviar recusa e manda o texto como orientação.")
+            Text(UIText(.conversationApprovalHint))
                 .type(Typo.caption).foregroundStyle(Palette.textSecondary)
         }
         .padding(Size.space4)
@@ -780,7 +787,7 @@ struct ContextStrip: View {
         .background(RoundedRectangle(cornerRadius: Size.radiusCard).fill(Palette.surface))
         .overlay(RoundedRectangle(cornerRadius: Size.radiusCard).strokeBorder(Palette.separator))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Contexto da sessão, \(session.context.count) \(session.context.count == 1 ? "item" : "itens")")
+        .accessibilityLabel(UIText(.conversationSessionContext(count: session.context.count)))
     }
 }
 
@@ -791,19 +798,26 @@ struct ContextChip: View {
     var onComment: ((String) -> Void)? = nil
     @State private var hovering = false
 
+    private var spokenLabel: UIText {
+        UIText { [kind = item.kind.label, title = item.titleText, sourceName] text in
+            if let sourceName { .conversationContextItemFrom(kind: text(kind), title: text(title), source: sourceName) }
+            else { .conversationContextItem(kind: text(kind), title: text(title)) }
+        }
+    }
+
     var body: some View {
         HStack(spacing: Size.space2) {
             Image(systemName: item.kind.symbol).font(.system(size: Size.iconSmall)).foregroundStyle(Palette.text)
-            Text(item.title).type(Typo.body).foregroundStyle(item.isAvailable ? Palette.text : Palette.textSecondary).lineLimit(1)
+            Text(item.titleText).type(Typo.body).foregroundStyle(item.isAvailable ? Palette.text : Palette.textSecondary).lineLimit(1)
             if !item.isAvailable {
-                Pill(text: "Indisponível", symbol: "exclamationmark.triangle", tone: .warning).help(item.unavailableReason ?? "")
+                Pill(text: UIText(.commonUnavailable), symbol: "exclamationmark.triangle", tone: .warning).help(item.unavailableReason ?? "")
             }
             if item.kind == .quote, let onComment {
-                TextField("Comentário", text: Binding(get: { item.comment ?? "" }, set: { onComment($0) }))
+                TextField(UIText(.conversationComment), text: Binding(get: { item.comment ?? "" }, set: { onComment($0) }))
                     .textFieldStyle(.plain)
                     .type(Typo.metadata)
                     .frame(minWidth: 80, maxWidth: 200)
-                    .accessibilityLabel("Comentário sobre a citação")
+                    .accessibilityLabel(UIText(.conversationQuoteComment))
             }
             Button(action: onRemove) {
                 Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.textSecondary)
@@ -813,16 +827,16 @@ struct ContextChip: View {
             .buttonStyle(.plain)
             .opacity(hovering ? 1 : 0.6)
             .focusRing(radius: 4)
-            .help("Remover \(item.title) do contexto")
-            .accessibilityLabel("Remover \(item.title) do contexto")
+            .help(UIText { [title = item.titleText] text in .conversationRemoveFromContext(title: text(title)) })
+            .accessibilityLabel(UIText { [title = item.titleText] text in .conversationRemoveFromContext(title: text(title)) })
         }
         .padding(.horizontal, 12)
         .frame(minHeight: Size.controlMinHeight)
         .background(RoundedRectangle(cornerRadius: 6).fill(hovering ? Palette.hover : .clear))
         .onHover { hovering = $0 }
-        .help([item.kind.label, sourceName, item.scope.map { String($0.prefix(300)) }].compactMap { $0 }.joined(separator: " · "))
+        .help(UIText.joined([item.kind.label, sourceName.map(UIText.verbatim), item.scope.map { .verbatim(String($0.prefix(300))) }]))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(item.kind.label): \(item.title)\(sourceName.map { ", origem \($0)" } ?? "")")
+        .accessibilityLabel(spokenLabel)
     }
 }
 
@@ -834,12 +848,12 @@ struct GoalStrip: View {
         HStack(spacing: Size.space2) {
             Image(systemName: goal.status == .complete ? "checkmark.seal" : "scope")
                 .foregroundStyle(goal.status == .complete ? Palette.success : Palette.accent)
-            Text("Objetivo · \(goal.status.label)").type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+            Text(UIText { [label = goal.status.label] text in .conversationGoalStatus(label: text(label)) }).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
             Text(goal.objective).type(Typo.body).foregroundStyle(Palette.text).lineLimit(2)
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Objetivo \(goal.status.label.lowercased()): \(goal.objective)")
+        .accessibilityLabel(UIText { [goal] text in .conversationGoalSpoken(status: text(goal.status.inlineLabel), objective: goal.objective) })
         .accessibilityIdentifier("session-goal")
     }
 }

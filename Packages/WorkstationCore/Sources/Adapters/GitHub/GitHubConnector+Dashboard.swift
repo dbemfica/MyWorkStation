@@ -90,7 +90,7 @@ extension GitHubConnector: DashboardSourcePort {
             return Answer(data: data, hasErrors: result.exitCode != 0 || json?["errors"] != nil)
         }
         if result.exitCode != 0 { throw Self.classify(result.stderr, scope: nil) }
-        throw WorkError.failed(NormalizedError(code: "github-parse", message: "Resposta inesperada do gh."))
+        throw WorkError.failed(NormalizedError(code: "github-parse", message: AppText("adapters.unexpectedResponseFromGh", "Resposta inesperada do gh.")))
     }
 
     private func item(_ node: JSONValue, _ kind: DashboardItem.Kind, phase: DashboardItem.Phase = .todo, status: String? = nil,

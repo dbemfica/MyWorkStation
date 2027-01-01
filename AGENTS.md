@@ -172,6 +172,13 @@ Digitar atualiza só o editor. A resposta em andamento atualiza só a própria m
 
 Ao mexer nesses caminhos, escreva um teste que conte operações (publicações, montagens, leituras ou consultas), não tempo, porque tempo varia com a máquina. Siga `SessionProjectionTests`, `UsageBatchingTests`, `TurnFilesTests`, `ContentAnalysisTests` e `ReadingPositionTests`. Uma otimização nova precisa de medição antes e depois, registrada no pull request. Sem ganho, ela sai.
 
+## Idioma da interface
+
+- Comportamento, camadas e cuidados em [docs/idioma-da-interface.md](docs/idioma-da-interface.md). Atualize o documento quando eles mudarem.
+- Todo texto novo da interface entra em `App/Resources/Localizable.xcstrings`, em português e em inglês. Na tela, use `UIText`; no pacote, `AppText`. `scripts/check-translations.py` confere.
+- O que vai aos agentes, aos cards e aos serviços continua em português e não depende do idioma escolhido.
+- Use `interfaceSheet` e `interfacePopover` no lugar de `.sheet` e `.popover`.
+
 ## Estilo de código
 
 - Siga as convenções do Swift usadas no projeto. Use quatro espaços de indentação, `UpperCamelCase` para tipos e `lowerCamelCase` para propriedades e métodos. Use inglês nos identificadores e português brasileiro nas mensagens da interface e nos comentários explicativos.

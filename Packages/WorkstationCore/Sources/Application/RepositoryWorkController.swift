@@ -22,16 +22,16 @@ public final class RepositoryWorkController {
     public private(set) var isLoading = false
     /// O repositório atual já foi lido ao menos uma vez.
     public private(set) var hasLoaded = false
-    public private(set) var repositoriesError: String?
-    public private(set) var issuesError: String?
-    public private(set) var pullRequestsError: String?
+    public private(set) var repositoriesError: AppText?
+    public private(set) var issuesError: AppText?
+    public private(set) var pullRequestsError: AppText?
 
     public private(set) var issueDetail: RepositoryIssue?
     public private(set) var pullRequestDetail: PullRequestDetail?
     public private(set) var files: [PatchFile]?
     public private(set) var isLoadingDetail = false
-    public private(set) var detailError: String?
-    public private(set) var diffError: String?
+    public private(set) var detailError: AppText?
+    public private(set) var diffError: AppText?
 
     public var search = ""
     public var promptText = ""
@@ -48,7 +48,7 @@ public final class RepositoryWorkController {
     @ObservationIgnored public var onSelect: ((String) -> Void)?
     @ObservationIgnored private let work: @MainActor () -> (any RepositoryWorkPort)?
     @ObservationIgnored private let source: @MainActor () -> (any RepositoriesPort)?
-    @ObservationIgnored private let describe: @MainActor (any Error) -> String
+    @ObservationIgnored private let describe: @MainActor (any Error) -> AppText
     @ObservationIgnored private var account: String?
     @ObservationIgnored private var order = LoadOrder()
     @ObservationIgnored private var loading = 0
@@ -58,7 +58,7 @@ public final class RepositoryWorkController {
 
     public init(work: @escaping @MainActor () -> (any RepositoryWorkPort)?,
                 repositories: @escaping @MainActor () -> (any RepositoriesPort)?,
-                describe: @escaping @MainActor (any Error) -> String) {
+                describe: @escaping @MainActor (any Error) -> AppText) {
         self.work = work
         self.source = repositories
         self.describe = describe

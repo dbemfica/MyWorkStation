@@ -8,12 +8,13 @@ struct TitlebarDoubleClickArea: NSViewRepresentable {
         let view = TitlebarDoubleClickView()
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.group)
-        view.setAccessibilityLabel("Barra de título")
-        view.setAccessibilityIdentifier("barra de título")
+        view.setAccessibilityIdentifier("barra de título") // sem-traducao: identificador
         return view
     }
 
-    func updateNSView(_ nsView: TitlebarDoubleClickView, context: Context) {}
+    func updateNSView(_ nsView: TitlebarDoubleClickView, context: Context) {
+        nsView.setAccessibilityLabel(UIText(.appTitleBar).resolved(in: context.environment.locale))
+    }
 }
 
 final class TitlebarDoubleClickView: NSView {

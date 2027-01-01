@@ -8,9 +8,9 @@ struct ProjectsSettingsSection: View {
 
     var body: some View {
         let projects = model.sessions.projects
-        SettingsPage(title: "Projetos", subtitle: "Nome, cor e pasta de trabalho de cada projeto.", padding: padding) {
+        SettingsPage(title: UIText(.settingsProjects), subtitle: UIText(.settingsNameColorAndWorkingFolderOf), padding: padding) {
             if projects.isEmpty {
-                EmptyState(message: "Nenhum projeto.", detail: "Use Novo projeto, na lista de sessões, para cadastrar o primeiro.")
+                EmptyState(message: UIText(.settingsNoProjects), detail: UIText(.settingsUseNewProjectInTheSession))
             } else {
                 SettingsGroup {
                     ForEach(projects) { project in
@@ -22,8 +22,8 @@ struct ProjectsSettingsSection: View {
                                     .lineLimit(1).truncationMode(.middle).help(project.workingDirectory)
                             }
                             Spacer(minLength: 0)
-                            Button("Editar") { model.workspaceSheet = .editProject(project) }.buttonStyle(WSButtonStyle())
-                                .accessibilityLabel("Editar projeto \(project.name)")
+                            Button(UIText(.settingsEdit)) { model.workspaceSheet = .editProject(project) }.buttonStyle(WSButtonStyle())
+                                .accessibilityLabel(UIText(.settingsEditProjectName(name: project.name)))
                         }
                         .settingsRowPadding()
                     }

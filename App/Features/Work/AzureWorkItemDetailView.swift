@@ -23,7 +23,7 @@ struct AzureWorkItemDetailView: View {
                         .accessibilityAddTraits(.isHeader)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                IconButton(symbol: "xmark", label: "Fechar detalhes", size: Size.controlMinHeight, iconSize: 12, tint: Palette.text) { dismiss() }
+                IconButton(symbol: "xmark", label: UIText(.workCloseDetails), size: Size.controlMinHeight, iconSize: 12, tint: Palette.text) { dismiss() }
                     .overlay(RoundedRectangle(cornerRadius: Size.radiusControl).strokeBorder(Palette.border, lineWidth: Size.borderWidth))
                     .keyboardShortcut(.cancelAction)
             }
@@ -49,25 +49,25 @@ struct AzureWorkItemDetailView: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: Size.space6) {
             VStack(alignment: .leading, spacing: Size.space2) {
-                Text("Descrição").type(Typo.bodyEmphasis).foregroundStyle(Palette.textEmphasis).accessibilityAddTraits(.isHeader)
+                Text(UIText(.githubFieldDescription)).type(Typo.bodyEmphasis).foregroundStyle(Palette.textEmphasis).accessibilityAddTraits(.isHeader)
                 description
             }
             Grid(alignment: .topLeading, horizontalSpacing: Size.space4, verticalSpacing: Size.space4) {
                 GridRow {
-                    field("Estado") {
-                        AzureSelect(label: "Estado", showsLabel: false, options: open.states.map { ($0, $0) }, selection: $open.state)
+                    field(UIText(.workState)) {
+                        AzureSelect(label: UIText(.workState), showsLabel: false, options: open.states.map { ($0, .verbatim($0)) }, selection: $open.state)
                             .disabled(isOffline)
                     }
-                    field("Responsável") { value(item.assignee ?? "Sem responsável") }
+                    field(UIText(.workAssignee)) { value(item.assignee.map(UIText.verbatim) ?? UIText(.workUnassigned)) }
                 }
                 GridRow {
-                    field("Projeto") { value(item.scope) }
-                    field("Iteração") {
-                        value(open.detail?.iteration ?? (open.isLoading ? "Carregando…" : "Não informada")).help(open.detail?.iterationPath ?? "")
+                    field(UIText(.workProject)) { value(.verbatim(item.scope)) }
+                    field(UIText(.workIteration)) {
+                        value(open.detail?.iteration.map(UIText.verbatim) ?? (open.isLoading ? UIText(.teamsLoading) : UIText(.workIterationUnknown))).help(open.detail?.iterationPath ?? "")
                     }
                 }
             }
-            if !item.labels.isEmpty { field("Tags") { WorkItemTags(tags: item.labels) } }
+            if !item.labels.isEmpty { field(UIText(.workTagsTitle)) { WorkItemTags(tags: item.labels) } }
         }
         .padding(Size.space6)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -75,19 +75,19 @@ struct AzureWorkItemDetailView: View {
 
     @ViewBuilder private var description: some View {
         if let detail = open.detail {
-            Text(detail.description ?? "Sem descrição.").type(Typo.body)
+            Text(detail.description.map(UIText.verbatim) ?? UIText(.dashboardNoDescription)).type(Typo.body)
                 .foregroundStyle(detail.description == nil ? Palette.textSecondary : Palette.text)
                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         } else if let error = open.error {
-            InlineNotice(tone: .warning, title: "Não foi possível carregar os detalhes", detail: error) {
-                Button("Tentar novamente") { Task { await model.loadDetail(of: open, on: connector) } }.buttonStyle(WSButtonStyle(variant: .link))
+            InlineNotice(tone: .warning, title: UIText(.workDetailsFailed), detail: UIText(error)) {
+                Button(UIText(.conversationTryAgain)) { Task { await model.loadDetail(of: open, on: connector) } }.buttonStyle(WSButtonStyle(variant: .link))
             }
         } else {
-            HStack { ProgressView().controlSize(.small); Text("Carregando…").type(Typo.metadata) }
+            HStack { ProgressView().controlSize(.small); Text(UIText(.teamsLoading)).type(Typo.metadata) }
         }
     }
 
-    private func field(_ label: String, @ViewBuilder _ content: () -> some View) -> some View {
+    private func field(_ label: UIText, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
             content()
@@ -95,26 +95,26 @@ struct AzureWorkItemDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func value(_ text: String) -> some View {
+    private func value(_ text: UIText) -> some View {
         Text(text).type(Typo.body).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
     }
 
     private var footer: some View {
         HStack(spacing: Size.space2) {
-            if isOffline { Text("Reconecte para mudar o estado.").type(Typo.metadata).foregroundStyle(Palette.textSecondary) }
+            if isOffline { Text(UIText(.workReconnectToChangeState)).type(Typo.metadata).foregroundStyle(Palette.textSecondary) }
             Spacer(minLength: 0)
             if let url = item.url {
                 Button { openURL(url) } label: {
                     HStack(spacing: Size.space2) {
-                        Text("Abrir no Azure Boards")
+                        Text(UIText(.workOpenInAzureBoards))
                         Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .semibold)).accessibilityHidden(true)
                     }
                 }
                 .buttonStyle(WSButtonStyle())
-                .accessibilityLabel("Abrir no Azure Boards")
-                .accessibilityHint("Abre no navegador")
+                .accessibilityLabel(UIText(.workOpenInAzureBoards))
+                .accessibilityHint(UIText(.workOpensInBrowser))
             }
-            Button("Salvar") { model.saveOpenWorkItem(on: connector) }
+            Button(UIText(.panelSave)) { model.saveOpenWorkItem(on: connector) }
                 .buttonStyle(WSButtonStyle(variant: .primary))
                 .disabled(!open.hasChange || isOffline)
         }

@@ -17,28 +17,28 @@ extension ActivityItem.Kind {
         case .plan: "checklist"
         }
     }
-    var label: String {
+    var label: UIText {
         switch self {
-        case .command: "Comando"
-        case .fileChange: "Alteração de arquivo"
-        case .search: "Busca"
-        case .toolCall: "Ferramenta"
-        case .mcpToolCall: "Ferramenta MCP"
-        case .webSearch: "Busca na web"
-        case .imageGeneration: "Geração de imagem"
-        case .reasoning: "Raciocínio"
-        case .plan: "Plano"
+        case .command: UIText(.activityKindCommand)
+        case .fileChange: UIText(.activityKindFileChange)
+        case .search: UIText(.activityKindSearch)
+        case .toolCall: UIText(.activityKindTool)
+        case .mcpToolCall: UIText(.activityKindMcpTool)
+        case .webSearch: UIText(.activityKindWebSearch)
+        case .imageGeneration: UIText(.activityKindImage)
+        case .reasoning: UIText(.activityKindReasoning)
+        case .plan: UIText(.activityKindPlan)
         }
     }
 }
 
 extension ActivityItem.State {
-    var label: String {
+    var label: UIText {
         switch self {
-        case .running: "Em execução"
-        case .completed: "Concluído"
-        case .failed: "Falhou"
-        case .declined: "Interrompido"
+        case .running: UIText(.activityStateRunning)
+        case .completed: UIText(.activityStateCompleted)
+        case .failed: UIText(.activityStateFailed)
+        case .declined: UIText(.activityStateDeclined)
         }
     }
     var symbol: String {
@@ -60,10 +60,12 @@ extension ActivityItem.State {
 }
 
 enum DurationFormat {
-    static func text(_ seconds: TimeInterval) -> String {
-        if seconds < 1 { return "\(Int((seconds * 1000).rounded())) ms" }
-        if seconds < 60 { return String(format: "%.1f s", seconds).replacingOccurrences(of: ".", with: ",") }
-        return "\(Int(seconds) / 60) min \(Int(seconds) % 60) s"
+    static func text(_ seconds: TimeInterval) -> UIText {
+        if seconds < 1 { return UIText(.activityMilliseconds(value: "\(Int((seconds * 1000).rounded()))")) }
+        if seconds < 60 {
+            return UIText { .activitySeconds(value: seconds.formatted(.number.precision(.fractionLength(1)).locale($0.locale))) }
+        }
+        return UIText(.activityMinutesSeconds(minutes: "\(Int(seconds) / 60)", seconds: "\(Int(seconds) % 60)"))
     }
 }
 
@@ -94,19 +96,19 @@ struct ActivityGroupsView: View {
 
     @ViewBuilder private func actions(_ actions: [ActivityItem]) -> some View {
         if let current = ActivityGroupPresentation.current(in: actions) {
-            CollapsibleActivityGroup(header: ActivityGroupPresentation.header(for: actions), title: current.title,
+            CollapsibleActivityGroup(header: ActivityGroupPresentation.header(for: actions), title: current.shownTitle,
                                      isCode: current.kind == .command,
-                                     label: "Ações do agente: \(TimelineBlocks.summary(actions))",
-                                     value: current.title) {
+                                     label: UIText { [summary = TimelineBlocks.summary(actions)] text in .activityAgentActions(summary: text(summary)) },
+                                     value: current.shownTitle) {
                 ActivityRows(items: actions, subagentName: subagentName, timeline: timeline)
             }
         }
     }
 
     private func subagentGroup(_ entries: [ActivityGroups.SubagentActions]) -> some View {
-        let title = SubagentGroupPresentation.title(subagents)
+        let title = SubagentGroupPresentation.title(subagents) as UIText
         return CollapsibleActivityGroup(header: SubagentGroupPresentation.header(subagents), title: title,
-                                        label: "Subagentes: \(title)") {
+                                        label: UIText { [title = title] text in .activitySubagents(title: text(title)) }) {
             CascadeRows(items: entries, isSeparated: true) { entry in
                 SubagentActivityRow(subagent: entry.subagent, items: entry.items, timeline: timeline)
             }
@@ -116,8 +118,8 @@ struct ActivityGroupsView: View {
     private func files(_ groups: ActivityGroups) -> some View {
         let count = TurnFilesPresentation.count(groups.fileCount)
         return CollapsibleActivityGroup(header: ActivityGroupPresentation.header(for: groups.fileChanges),
-                                        title: "\(count) \(groups.fileCount == 1 ? "alterado" : "alterados")",
-                                        label: "Arquivos alterados: \(count)") {
+                                        title: UIText(.activityFilesChanged(count: groups.fileCount)),
+                                        label: UIText { [count = count] text in .activityChangedFiles(count: text(count)) }) {
             CascadeRows(items: groups.files) { file in
                 TurnFileRow(file: file, onCopy: copyFile.map { copy in { copy(file) } })
             }
@@ -161,8 +163,8 @@ struct TurnFilesView: View {
             if !model.preferences.hideToolCalls, !files.isEmpty {
                 let count = TurnFilesPresentation.count(files.count)
                 CollapsibleActivityGroup(header: ActivityGroupPresentation.header(for: []),
-                                         title: "Alterações deste turno · \(count)",
-                                         label: "Arquivos alterados: \(count)", value: "Total do turno") {
+                                         title: UIText { [count = count] text in .activityTurnChanges(count: text(count)) },
+                                         label: UIText { [count = count] text in .activityChangedFiles(count: text(count)) }, value: UIText(.activityTurnTotal)) {
                     CascadeRows(items: files) { file in
                         TurnFileRow(file: file) {
                             Task { await model.copyTurnFile(file.path, prompt: turn.promptID, in: projection.id) }
@@ -189,10 +191,10 @@ struct TurnFilesView: View {
 /// Grupo recolhível da conversa. Começa recolhido e só abre ou fecha pelo clique, mesmo quando chegam novas ações.
 private struct CollapsibleActivityGroup<Content: View>: View {
     let header: ActivityGroupPresentation.Header
-    let title: String
+    let title: UIText
     var isCode = false
-    let label: String
-    var value: String?
+    let label: UIText
+    var value: UIText?
     @ViewBuilder let content: () -> Content
     @State private var isExpanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -229,8 +231,8 @@ private struct CollapsibleActivityGroup<Content: View>: View {
             .focusRing(radius: 6)
             .help(title)
             .accessibilityLabel(label)
-            .accessibilityValue([isExpanded ? "Expandido" : "Recolhido", value].compactMap { $0 }.joined(separator: ", "))
-            .accessibilityHint(isExpanded ? "Recolher" : "Expandir")
+            .accessibilityValue(UIText.joined([isExpanded ? UIText(.activityExpanded) : UIText(.activityCollapsed), value], separator: ", "))
+            .accessibilityHint(isExpanded ? UIText(.activityCollapse) : UIText(.activityExpand))
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: Size.space1) { content() }
@@ -274,14 +276,14 @@ private struct SubagentActivityRow: View {
                         .opacity(items.isEmpty ? 0 : 1)
                     Image(systemName: "person.2").font(.system(size: Size.iconSmall)).foregroundStyle(Palette.textSecondary)
                         .frame(width: 18)
-                    Text(subagent.info.title).type(Typo.activity).modifier(CenteredLine(style: Typo.activity))
+                    Text(subagent.info.titleText).type(Typo.activity).modifier(CenteredLine(style: Typo.activity))
                         .foregroundStyle(Palette.text).lineLimit(1).layoutPriority(1)
                     if let current {
-                        Text(current.title).type(Typo.caption, monospaced: current.kind == .command)
+                        Text(current.shownTitle).type(Typo.caption, monospaced: current.kind == .command)
                             .foregroundStyle(Palette.textSecondary).lineLimit(1).truncationMode(.middle)
                     }
                     Spacer(minLength: Size.space2)
-                    if !detail.isEmpty {
+                    if !items.isEmpty || subagent.duration != nil {
                         Text(detail).type(Typo.caption).foregroundStyle(Palette.textSecondary).monospacedDigit()
                             .fixedSize().layoutPriority(2)
                     }
@@ -295,10 +297,10 @@ private struct SubagentActivityRow: View {
             .clickableCursor()
             .buttonStyle(.plain)
             .focusRing(radius: 4)
-            .help(subagent.info.title)
-            .accessibilityLabel("Subagente: \(subagent.info.title)")
-            .accessibilityValue([status.label, detail.isEmpty ? nil : detail, current?.title].compactMap { $0 }.joined(separator: ", "))
-            .accessibilityHint(items.isEmpty ? "" : expanded ? "Recolher ações" : "Mostrar ações")
+            .help(subagent.info.titleText)
+            .accessibilityLabel(UIText { [title = subagent.info.titleText] text in .activitySubagentNamed(title: text(title)) })
+            .accessibilityValue(UIText.joined([status.label, detail, current?.shownTitle], separator: ", "))
+            .accessibilityHint(items.isEmpty ? .verbatim("") : expanded ? UIText(.activityCollapseActions) : UIText(.activityShowActions))
 
             if expanded {
                 VStack(alignment: .leading, spacing: Size.space1) {
@@ -389,7 +391,7 @@ struct ActivityRow: View {
                             .padding(.horizontal, Size.space1)
                             .background(Capsule().fill(Palette.hover))
                     }
-                    Text(item.title)
+                    Text(item.shownTitle)
                         .type(item.kind == .command ? Typo.codeBlock : Typo.activity, monospaced: item.kind == .command)
                         .modifier(CenteredLine(style: item.kind == .command ? Typo.codeBlock : Typo.activity))
                         .foregroundStyle(Palette.text).lineLimit(expanded ? 4 : 1).truncationMode(.middle)
@@ -407,35 +409,36 @@ struct ActivityRow: View {
             .clickableCursor()
             .buttonStyle(.plain)
             .focusRing(radius: 4)
-            .help(item.title)
-            .accessibilityLabel("\(subagentName.map { "Subagente \($0), " } ?? "")\(item.kind.label): \(item.title)")
+            .help(item.shownTitle)
+            .accessibilityLabel(spokenTitle)
             .accessibilityValue(accessibilityValue)
-            .accessibilityHint(hasDetail ? (expanded ? "Recolher detalhes" : "Mostrar detalhes") : "")
+            .accessibilityHint(hasDetail ? (expanded ? UIText(.activityCollapseDetails) : UIText(.activityShowDetails)) : .verbatim(""))
 
             if expanded {
                 VStack(alignment: .leading, spacing: Size.space2) {
-                    if item.kind == .command { detail(title: "Comando", text: item.title) }
+                    if item.kind == .command { detail(title: UIText(.activityKindCommand), text: item.title) }
                     if let input = visibleInput {
-                        detail(title: item.kind == .command ? "Pasta" : "Entrada", text: input)
+                        detail(title: item.kind == .command ? UIText(.activityFolder) : UIText(.activityInput), text: input)
                     }
                     if !item.output.isEmpty {
-                        outputDetail(title: item.kind == .fileChange ? "Alterações" : "Saída", text: item.output)
+                        outputDetail(title: item.kind == .fileChange ? UIText(.activityChanges) : UIText(.activityOutput),
+                                     text: item.kind == .imageGeneration ? model.text(KnownName.output(item.output)) : item.output)
                         if item.outputTruncated {
-                            Text("Saída truncada em 64 KiB.").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+                            Text(UIText(.activityOutputTruncated)).type(Typo.caption).foregroundStyle(Palette.textSecondary)
                         }
                     }
                     // A imagem gerada já aparece na conversa, fora das ações.
                     if item.kind != .imageGeneration, let data = item.previewImage {
                         if let size = ThumbnailStore.shared.size(of: data) {
                             PreviewImage(source: .data(data), size: size, box: CGSize(width: 360, height: 240))
-                                .accessibilityLabel("Imagem gerada pela ferramenta")
-                                .imageActions(openLabel: "Abrir imagem da ferramenta", open: {
-                                    model.imagePreview = ImagePreview(title: item.title, source: .local(.data(data)))
-                                }, copyLabel: "Copiar imagem da ferramenta", copy: {
+                                .accessibilityLabel(UIText(.activityToolImage))
+                                .imageActions(openLabel: UIText(.activityOpenToolImage), open: {
+                                    model.imagePreview = ImagePreview(title: item.shownTitle, source: .local(.data(data)))
+                                }, copyLabel: UIText(.activityCopyToolImage), copy: {
                                     model.showToast(model.conversationActions.copyImage(.image(data)))
                                 })
                         } else {
-                            Text("Prévia da imagem indisponível.").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+                            Text(UIText(.activityImagePreviewUnavailable)).type(Typo.caption).foregroundStyle(Palette.textSecondary)
                         }
                     }
                     if let exitLabel = presentation.exitLabel {
@@ -448,14 +451,18 @@ struct ActivityRow: View {
         }
     }
 
-    private var accessibilityValue: String {
-        var parts = [item.state.label]
-        if let code = item.exitCode { parts.append("código de saída \(code)") }
-        if let duration = item.duration { parts.append(DurationFormat.text(duration)) }
-        return parts.joined(separator: ", ")
+    private var spokenTitle: UIText {
+        let title = UIText.joined([item.kind.label, item.shownTitle], separator: ": ")
+        guard let subagentName else { return title }
+        return .joined([UIText(.activitySubagentPrefix(name: subagentName)), title], separator: ", ")
     }
 
-    private func detail(title: String, text: String) -> some View {
+    private var accessibilityValue: UIText {
+        .joined([item.state.label, item.exitCode.map { UIText(.activityExitCodeInline(code: "\($0)")) }, item.duration.map(DurationFormat.text)],
+                separator: ", ")
+    }
+
+    private func detail(title: UIText, text: String) -> some View {
         detail(title: title, text: text) {
             ScrollView {
                 Text(text)
@@ -469,7 +476,7 @@ struct ActivityRow: View {
     }
 
     /// A saída cresce enquanto o comando roda: usa o visor que só escreve o trecho novo.
-    private func outputDetail(title: String, text: String) -> some View {
+    private func outputDetail(title: UIText, text: String) -> some View {
         detail(title: title, text: text) {
             OutputTextView(text: text,
                            style: OutputTextStyle(size: fonts.pointSize(base: Typo.codeBlock.size),
@@ -478,12 +485,12 @@ struct ActivityRow: View {
         }
     }
 
-    private func detail(title: String, text: String, @ViewBuilder content: () -> some View) -> some View {
+    private func detail(title: UIText, text: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: Size.space2) {
                 Text(title).type(Typo.caption).foregroundStyle(Palette.textSecondary)
                 Spacer(minLength: 0)
-                IconButton(symbol: "document.on.document", label: "Copiar \(title.lowercased())", size: 24) {
+                IconButton(symbol: "document.on.document", label: UIText { [title] text in .activityCopyPart(part: text(title).lowercased(with: text.locale)) }, size: 24) {
                     model.showToast(model.conversationActions.copyText(text))
                 }
             }
@@ -512,8 +519,8 @@ struct PlanCard: View {
                 HStack(spacing: Size.space2) {
                     Image(systemName: plan.isComplete ? "checkmark.circle.fill" : "checklist")
                         .foregroundStyle(plan.isComplete ? Tone.good.foreground : Palette.textSecondary)
-                    Text("Plano do agente").type(Typo.bodyEmphasis).foregroundStyle(Palette.text)
-                    Text("\(plan.completedCount) de \(plan.steps.count)").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+                    Text(UIText(.activityAgentPlan)).type(Typo.bodyEmphasis).foregroundStyle(Palette.text)
+                    Text(UIText(.activityPlanProgress(completedCount: "\(plan.completedCount)", stepsCount: "\(plan.steps.count)"))).type(Typo.caption).foregroundStyle(Palette.textSecondary)
                     Spacer(minLength: 0)
                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Palette.textSecondary)
@@ -522,8 +529,8 @@ struct PlanCard: View {
             }
             .clickableCursor()
             .buttonStyle(.plain)
-            .accessibilityLabel("Plano do agente, \(plan.completedCount) de \(plan.steps.count) concluídos")
-            .accessibilityValue(isExpanded ? "aberto" : "recolhido")
+            .accessibilityLabel(UIText(.activityPlanProgressSpoken(completedCount: "\(plan.completedCount)", stepsCount: "\(plan.steps.count)")))
+            .accessibilityValue(isExpanded ? UIText(.activityOpenState) : UIText(.activityClosedState))
             if isExpanded {
                 if let explanation = plan.explanation, !explanation.isEmpty {
                     Text(explanation).type(Typo.body).foregroundStyle(Palette.text)
@@ -562,7 +569,7 @@ struct PlanCard: View {
         // O símbolo, a cor e o risco trocam sem salto quando a etapa muda de estado.
         .animation(reduceMotion || window?.moves == false ? nil : .easeOut(duration: Tokens.Motion.transition), value: step.status)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(step.text), \(step.label)")
+        .accessibilityLabel(UIText.joined([.verbatim(step.text), step.label], separator: ", "))
     }
 }
 
@@ -581,11 +588,11 @@ extension AgentPlan.Step {
         case .completed: .good
         }
     }
-    var label: String {
+    var label: UIText {
         switch status {
-        case .pending: "pendente"
-        case .inProgress: "em andamento"
-        case .completed: "concluído"
+        case .pending: UIText(.activityStepPending)
+        case .inProgress: UIText(.activityStepInProgress)
+        case .completed: UIText(.activityStepCompleted)
         }
     }
 }
@@ -603,10 +610,10 @@ struct ContextMeter: View {
             }
             .frame(width: 16, height: 16)
             .frame(width: Size.controlHeight, height: Size.controlHeight)
-            .help("Contexto: \(text)")
+            .help(UIText { [usage = text] text in .activityContextUsage(text: text(usage)) })
             .accessibilityElement()
-            .accessibilityLabel("Janela de contexto")
-            .accessibilityValue(text)
+            .accessibilityLabel(UIText(.activityContextWindow))
+            .accessibilityValue(UIText(text))
         }
     }
 }

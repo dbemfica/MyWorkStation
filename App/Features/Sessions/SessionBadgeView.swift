@@ -3,21 +3,21 @@ import Domain
 import Application
 
 extension SessionBadge.Kind {
-    var label: String {
+    var label: UIText {
         switch self {
-        case .connecting: "Conectando"
-        case .offline: "Offline"
-        case .preparing: "Preparando"
-        case .working: "Trabalhando"
-        case .goal: "Meta"
-        case .waiting: "Aguardando"
-        case .approval: "Aprovação"
-        case .input: "Pergunta"
-        case .plan: "Plano pronto"
-        case .failed: "Falhou"
-        case .limited: "Limitado"
-        case .woke: "Acordou"
-        case .done: "Concluído"
+        case .connecting: UIText(.sessionConnecting)
+        case .offline: UIText(.commonOffline)
+        case .preparing: UIText(.sessionPreparing)
+        case .working: UIText(.sessionWorking)
+        case .goal: UIText(.sessionGoal)
+        case .waiting: UIText(.sessionWaiting)
+        case .approval: UIText(.sessionApproval)
+        case .input: UIText(.sessionQuestion)
+        case .plan: UIText(.sessionPlanReady)
+        case .failed: UIText(.sessionFailed)
+        case .limited: UIText(.sessionLimited)
+        case .woke: UIText(.sessionWokeUp)
+        case .done: UIText(.sessionDone)
         }
     }
 
@@ -81,10 +81,10 @@ struct SessionBadgeView: View {
 
 extension SessionCardStatus {
     /// Texto lido pelo leitor de tela.
-    var label: String {
+    var label: UIText {
         switch self {
         case .badge(let badge): badge.kind.label
-        case .duration(let time, _): "Concluída em \(SessionBadge.durationLabel(time))"
+        case .duration(let time, _): UIText { text in .sessionDoneIn(duration: SessionBadge.durationLabel(time)) }
         }
     }
 }

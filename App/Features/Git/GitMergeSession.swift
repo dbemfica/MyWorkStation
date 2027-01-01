@@ -66,7 +66,7 @@ struct GitMergeDocument: Sendable {
 final class GitMergeSession {
     private(set) var conflict: GitConflict?
     private(set) var document: GitMergeDocument?
-    private(set) var failure: String?
+    private(set) var failure: AppText?
     var merge: GitMerge?
     /// Texto inteiro do resultado, quando o arquivo já tinha sido editado fora do app.
     var freeText: String?
@@ -100,7 +100,7 @@ final class GitMergeSession {
             document = nil
             merge = nil
             freeText = nil
-            failure = error.localizedDescription
+            failure = WorkspaceErrorText.describe(error)
         }
     }
 
@@ -115,15 +115,18 @@ final class GitMergeSession {
 struct GitMergeNames {
     let isRebase: Bool
 
-    func title(_ side: GitMergeSide) -> String {
+    func title(_ side: GitMergeSide) -> UIText {
         switch side {
-        case .current: isRebase ? "Base do rebase" : "Sua versão"
-        case .incoming: isRebase ? "Seu commit" : "Versão recebida"
+        case .current: UIText(isRebase ? .gitRebaseBase : .gitYourVersion)
+        case .incoming: UIText(isRebase ? .gitYourCommit : .gitIncomingVersion)
         }
     }
 
-    func inline(_ side: GitMergeSide) -> String {
-        let title = title(side)
-        return title.prefix(1).lowercased() + title.dropFirst()
+    /// O nome no meio de uma frase.
+    func inline(_ side: GitMergeSide) -> UIText {
+        switch side {
+        case .current: UIText(isRebase ? .gitInlineRebaseBase : .gitInlineYourVersion)
+        case .incoming: UIText(isRebase ? .gitInlineYourCommit : .gitInlineIncomingVersion)
+        }
     }
 }

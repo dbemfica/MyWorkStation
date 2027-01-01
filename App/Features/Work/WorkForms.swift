@@ -17,7 +17,7 @@ struct PullRequestForm: View {
     @State private var title = ""
     @State private var bodyText = ""
     @State private var isDraft = false
-    @State private var error: String?
+    @State private var error: AppText?
 
     private var valid: Bool {
         !repository.isEmpty && !source.isEmpty && !target.isEmpty && source != target
@@ -26,33 +26,33 @@ struct PullRequestForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space4) {
-            Text("Novo pull request").type(Typo.sectionTitle)
-            Picker("Repositório", selection: $repository) {
+            Text(UIText(.workNewPullRequest)).type(Typo.sectionTitle)
+            Picker(UIText(.commonRepository), selection: $repository) {
                 ForEach(repositories) { Text($0.scope).tag($0.scope) }
             }
             .clickableCursor()
             HStack {
-                Picker("Origem", selection: $source) { ForEach(branches, id: \.self) { Text($0).tag($0) } }.clickableCursor()
+                Picker(UIText(.workSource), selection: $source) { ForEach(branches, id: \.self) { Text($0).tag($0) } }.clickableCursor()
                 Image(systemName: "arrow.right").foregroundStyle(Palette.textSecondary).accessibilityHidden(true)
-                Picker("Destino", selection: $target) { ForEach(branches, id: \.self) { Text($0).tag($0) } }.clickableCursor()
+                Picker(UIText(.commonDestination), selection: $target) { ForEach(branches, id: \.self) { Text($0).tag($0) } }.clickableCursor()
             }
-            LabeledField(label: "Título", placeholder: "Descreva a mudança", text: $title)
+            LabeledField(label: UIText(.githubFieldTitle), placeholder: UIText(.workDescribeChange), text: $title)
             VStack(alignment: .leading, spacing: 6) {
-                Text("Descrição").type(Typo.label).foregroundStyle(Palette.textSecondary)
+                Text(UIText(.githubFieldDescription)).type(Typo.label).foregroundStyle(Palette.textSecondary)
                 TextEditor(text: $bodyText).font(.system(size: 14)).frame(height: 110)
                     .scrollContentBackground(.hidden).padding(6)
                     .background(RoundedRectangle(cornerRadius: Size.radiusControl).fill(Palette.rail))
-                    .accessibilityLabel("Descrição")
+                    .accessibilityLabel(UIText(.githubFieldDescription))
             }
-            Toggle("Criar como rascunho", isOn: $isDraft).clickableCursor()
+            Toggle(UIText(.workCreateAsDraft), isOn: $isDraft).clickableCursor()
             if source == target && !source.isEmpty {
-                Text("Origem e destino precisam ser diferentes.").type(Typo.metadata).foregroundStyle(Palette.warning)
+                Text(UIText(.workSameBranches)).type(Typo.metadata).foregroundStyle(Palette.warning)
             }
             if let error { Text(error).type(Typo.metadata).foregroundStyle(Palette.error) }
             HStack {
                 Spacer()
-                Button("Cancelar") { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction)
-                Button("Revisar e criar") { submit() }.buttonStyle(WSButtonStyle(variant: .primary)).disabled(!valid)
+                Button(UIText(.commonCancel)) { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction)
+                Button(UIText(.githubReviewAndCreate)) { submit() }.buttonStyle(WSButtonStyle(variant: .primary)).disabled(!valid)
             }
         }
         .padding(Size.space6).frame(width: 520).background(Palette.overlay)
@@ -77,14 +77,14 @@ struct PullRequestForm: View {
         let draft = PullRequestDraft(repository: repository, title: title, body: bodyText, sourceBranch: source,
                                      targetBranch: target, isDraft: isDraft)
         let accepted = model.operations.request(OperationRequest(
-            kind: "create-pr", title: "Criar pull request", target: "\(repository) · \(source) → \(target)",
-            account: model.account(connector), detail: "“\(title)”",
+            kind: "create-pr", title: AppText("work.createPullRequest", "Criar pull request"), target: "\(repository) · \(source) → \(target)",
+            account: model.account(connector), detail: .verbatim("“\(title)”"),
             reconcile: { (try? await port.listPullRequests(repository: draft.repository))?.contains { $0.sourceBranch == draft.sourceBranch } ?? false }) {
                 do { _ = try await port.createPullRequest(draft); return .confirmed }
                 catch CommandError.timedOut { return .unknown }
                 catch { return .recoverableFailure(WorkErrorText.describe(error)) }
             })
-        if accepted { dismiss() } else { error = "Já existe uma criação igual pendente. Verifique antes de repetir." }
+        if accepted { dismiss() } else { error = AppText("work.creationPending", "Já existe uma criação igual pendente. Verifique antes de repetir.") }
     }
 }
 
@@ -99,20 +99,20 @@ struct IssueForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space4) {
-            Text("Nova issue").type(Typo.sectionTitle)
-            Picker("Repositório", selection: $repository) { ForEach(repositories) { Text($0.scope).tag($0.scope) } }.clickableCursor()
-            LabeledField(label: "Título", placeholder: "Resumo do problema ou tarefa", text: $title)
+            Text(UIText(.githubNewIssue)).type(Typo.sectionTitle)
+            Picker(UIText(.commonRepository), selection: $repository) { ForEach(repositories) { Text($0.scope).tag($0.scope) } }.clickableCursor()
+            LabeledField(label: UIText(.githubFieldTitle), placeholder: UIText(.workIssueSummary), text: $title)
             VStack(alignment: .leading, spacing: 6) {
-                Text("Descrição").type(Typo.label).foregroundStyle(Palette.textSecondary)
+                Text(UIText(.githubFieldDescription)).type(Typo.label).foregroundStyle(Palette.textSecondary)
                 TextEditor(text: $bodyText).font(.system(size: 14)).frame(height: 110)
                     .scrollContentBackground(.hidden).padding(6)
                     .background(RoundedRectangle(cornerRadius: Size.radiusControl).fill(Palette.rail))
-                    .accessibilityLabel("Descrição")
+                    .accessibilityLabel(UIText(.githubFieldDescription))
             }
             HStack {
                 Spacer()
-                Button("Cancelar") { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction)
-                Button("Revisar e criar") { submit() }.buttonStyle(WSButtonStyle(variant: .primary))
+                Button(UIText(.commonCancel)) { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction)
+                Button(UIText(.githubReviewAndCreate)) { submit() }.buttonStyle(WSButtonStyle(variant: .primary))
                     .disabled(repository.isEmpty || title.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
@@ -123,8 +123,8 @@ struct IssueForm: View {
     private func submit() {
         guard let port = model.composition.port(connector, (any WorkItemsPort).self) else { return }
         let draft = WorkItemDraft(scope: repository, title: title, body: bodyText)
-        model.operations.request(OperationRequest(kind: "create-issue", title: "Criar issue", target: repository,
-                                                  account: model.account(connector), detail: "“\(title)”") {
+        model.operations.request(OperationRequest(kind: "create-issue", title: AppText("work.createIssue", "Criar issue"), target: repository,
+                                                  account: model.account(connector), detail: .verbatim("“\(title)”")) {
             do { _ = try await port.createWorkItem(draft); return .confirmed }
             catch CommandError.timedOut { return .unknown }
             catch { return .recoverableFailure(WorkErrorText.describe(error)) }

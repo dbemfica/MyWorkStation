@@ -4,25 +4,25 @@ import SwiftUI
 struct GitShortcutsView: View {
     @Environment(\.dismiss) private var dismiss
 
-    private static let shortcuts: [(String, [String])] = [
-        ("Fazer commit da mensagem atual", ["⌘", "↵"]),
-        ("Trocar ou criar branch", ["⌘", "⇧", "B"]),
-        ("Mostrar ou recolher a barra do Git", ["⌘", "B"]),
-        ("Salvar a edição do diff", ["⌘", "S"]),
-        ("Próximo bloco do diff", ["J"]),
-        ("Bloco anterior do diff", ["K"]),
-        ("Alternar entre lado a lado e em linha", ["V"]),
-        ("Mostrar ou esconder a autoria", ["B"]),
-        ("Abrir esta lista", ["?"]),
-        ("Fechar janela ou menu", ["Esc"]),
+    private static let shortcuts: [(UIText, [String])] = [
+        (UIText(.gitShortcutCommit), ["⌘", "↵"]),
+        (UIText(.gitShortcutBranch), ["⌘", "⇧", "B"]),
+        (UIText(.gitShortcutSidebar), ["⌘", "B"]),
+        (UIText(.gitShortcutSave), ["⌘", "S"]),
+        (UIText(.gitShortcutNext), ["J"]),
+        (UIText(.gitShortcutPrevious), ["K"]),
+        (UIText(.gitShortcutLayout), ["V"]),
+        (UIText(.gitShortcutAuthorship), ["B"]),
+        (UIText(.gitShortcutList), ["?"]),
+        (UIText(.gitShortcutClose), ["Esc"]),
     ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                SectionTitle(text: "Atalhos do Git")
+                SectionTitle(text: UIText(.gitShortcuts))
                 Spacer()
-                IconButton(symbol: "xmark", label: "Fechar", size: Size.scmRowHeight, iconSize: 14) { dismiss() }.keyboardShortcut(.cancelAction)
+                IconButton(symbol: "xmark", label: UIText(.commonClose), size: Size.scmRowHeight, iconSize: 14) { dismiss() }.keyboardShortcut(.cancelAction)
             }
             .padding(Size.space4)
             Divider().overlay(Palette.separator)
@@ -40,7 +40,7 @@ struct GitShortcutsView: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                Text("As letras soltas valem com o foco no diff ou na área do commit, nunca enquanto você digita.")
+                Text(UIText(.gitShortcutsHint))
                     .type(Typo.caption).foregroundStyle(Palette.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, Size.space2)

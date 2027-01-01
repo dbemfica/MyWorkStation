@@ -7,7 +7,7 @@ struct GitCommitPage: View {
     let root: String
     let revision: GitRevision
     @State private var loaded: (id: String, details: GitCommitDetails)?
-    @State private var failure: String?
+    @State private var failure: AppText?
     @State private var width: CGFloat = 1000
 
     private var details: GitCommitDetails? { loaded?.id == revision.id ? loaded?.details : nil }
@@ -17,9 +17,9 @@ struct GitCommitPage: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 card
                     .padding(.bottom, Size.space3)
-                if let failure { InlineNotice(tone: .error, title: failure) }
+                if let failure { InlineNotice(tone: .error, title: UIText(failure)) }
                 else if let details { files(details) }
-                else { ProgressView("Carregando commit").controlSize(.small).frame(maxWidth: .infinity).padding(Size.space5) }
+                else { ProgressView(UIText(.gitLoadingCommit)).controlSize(.small).frame(maxWidth: .infinity).padding(Size.space5) }
             }
             .padding(Size.space4)
         }
@@ -30,10 +30,10 @@ struct GitCommitPage: View {
             do {
                 let details = try await model.git.commitDetails(revision.commit, at: root)
                 if !Task.isCancelled { loaded = (revision.id, details) }
-            } catch { if !Task.isCancelled { failure = error.localizedDescription } }
+            } catch { if !Task.isCancelled { failure = WorkspaceErrorText.describe(error) } }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Commit \(revision.commit.shortID)")
+        .accessibilityLabel(UIText(.gitCommitNamed(shortID: revision.commit.shortID)))
     }
 
     // MARK: - Mensagem
@@ -50,7 +50,7 @@ struct GitCommitPage: View {
             }
             Text(commit.subject).type(Typo.sectionTitle).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
             if let details {
-                Text(details.body.isEmpty ? "Sem descrição." : details.body).type(Typo.body)
+                Text(details.body.isEmpty ? UIText(.dashboardNoDescription) : .verbatim(details.body)).type(Typo.body)
                     .foregroundStyle(details.body.isEmpty ? Palette.textTertiary : Palette.textSecondary)
             }
             Divider().overlay(Palette.separator)
@@ -86,13 +86,13 @@ struct GitCommitPage: View {
                 .clickableCursor()
                 .font(.system(size: 12, design: .monospaced))
                 .buttonStyle(GitSmallButtonStyle())
-                .help("Copiar o hash completo")
-                .accessibilityLabel("Copiar hash \(commit.shortID)")
-            Button("Cherry-pick…") { model.git.screen.confirmation = GitConfirmation(root: root, kind: .cherryPick(commit)) }
+                .help(UIText(.gitCopyFullHash))
+                .accessibilityLabel(UIText(.gitCopyHashNamed(shortID: commit.shortID)))
+            Button(.verbatim("Cherry-pick…")) { model.git.screen.confirmation = GitConfirmation(root: root, kind: .cherryPick(commit)) }
                 .clickableCursor()
                 .buttonStyle(GitSmallButtonStyle())
                 .disabled(isBlocked)
-            Button("Reverter…") { model.git.screen.confirmation = GitConfirmation(root: root, kind: .revert(commit)) }
+            Button(UIText(.gitRevertMenu)) { model.git.screen.confirmation = GitConfirmation(root: root, kind: .revert(commit)) }
                 .clickableCursor()
                 .buttonStyle(GitSmallButtonStyle())
                 .disabled(isBlocked)
@@ -110,9 +110,9 @@ struct GitCommitPage: View {
         }
         .fixedSize()
         Text(GitDates.relative(revision.date)).fixedSize()
-            .help(revision.date.formatted(.dateTime.locale(Locale(identifier: "pt_BR")).day().month().year().hour().minute()))
+            .help(UIText.date(revision.date, .dateTime.day().month().year().hour().minute()))
         HStack(spacing: Size.space1) {
-            Text(parents.isEmpty ? "Commit inicial" : parents.count == 1 ? "Pai:" : "Pais:")
+            Text(parents.isEmpty ? UIText(.gitInitialCommit) : parents.count == 1 ? UIText(.gitParent) : UIText(.gitParents))
             Text(parents.map { String($0.prefix(7)) }.joined(separator: ", ")).font(.system(size: 11, design: .monospaced)).foregroundStyle(Palette.info)
         }
         .fixedSize()
@@ -127,9 +127,9 @@ struct GitCommitPage: View {
 
     @ViewBuilder private func files(_ details: GitCommitDetails) -> some View {
         HStack(spacing: Size.space2) {
-            Text("Arquivos alterados (\(details.files.count))").type(Typo.label).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
+            Text(UIText(.gitChangedFilesCount(filesCount: "\(details.files.count)"))).type(Typo.label).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
             if revision.commit.isMerge {
-                Text("em relação ao primeiro pai").type(Typo.caption).foregroundStyle(Palette.textSecondary)
+                Text(UIText(.gitRelativeToFirstParent)).type(Typo.caption).foregroundStyle(Palette.textSecondary)
             }
             Spacer(minLength: 0)
             GitTotalsText(totals: details.sum)
@@ -138,7 +138,7 @@ struct GitCommitPage: View {
         .frame(height: 36)
         .background(Palette.sidebar)
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.separator).frame(height: 1) }
-        if details.files.isEmpty { EmptyState(message: "Este commit não altera arquivos.").padding(Size.space3) }
+        if details.files.isEmpty { EmptyState(message: UIText(.gitCommitChangesNothing)).padding(Size.space3) }
         ForEach(details.files) { file in
             GitCommitFileRow(file: file, totals: details.totals[file.path]) {
                 Task { await model.git.show(.revision(revision.showing(file)), at: root) }
@@ -177,7 +177,7 @@ private struct GitCommitFileRow: View {
         .focusRing(radius: 0)
         .onHover { isHovering = $0 }
         .help(file.previousPath.map { "\($0) → \(file.path)" } ?? file.path)
-        .accessibilityLabel("Abrir \(file.path) neste commit")
+        .accessibilityLabel(UIText(.gitOpenInCommit(path: file.path)))
         .accessibilityValue(change.stateName)
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.separator.opacity(0.5)).frame(height: 1) }
     }
@@ -194,7 +194,7 @@ struct GitTotalsText: View {
         .font(.system(size: 11, design: .monospaced))
         .fixedSize()
         .accessibilityElement()
-        .accessibilityLabel("\(totals.added) linhas a mais, \(totals.removed) a menos")
+        .accessibilityLabel(UIText(.gitLineTotals(added: "\(totals.added)", removed: "\(totals.removed)")))
     }
 }
 
@@ -207,10 +207,10 @@ struct GitCommitActions: View {
     var body: some View {
         let git = model.git
         let isBlocked = git.busy.contains(root) || git.activeOperation != nil
-        Button("Copiar hash") { model.copyCommitHash(commit) }.clickableCursor()
+        Button(UIText(.gitCopyHash)) { model.copyCommitHash(commit) }.clickableCursor()
         Divider()
-        Button("Cherry-pick…") { git.screen.confirmation = GitConfirmation(root: root, kind: .cherryPick(commit)) }.clickableCursor().disabled(isBlocked)
-        Button("Reverter…") { git.screen.confirmation = GitConfirmation(root: root, kind: .revert(commit)) }.clickableCursor().disabled(isBlocked)
+        Button(.verbatim("Cherry-pick…")) { git.screen.confirmation = GitConfirmation(root: root, kind: .cherryPick(commit)) }.clickableCursor().disabled(isBlocked)
+        Button(UIText(.gitRevertMenu)) { git.screen.confirmation = GitConfirmation(root: root, kind: .revert(commit)) }.clickableCursor().disabled(isBlocked)
     }
 }
 

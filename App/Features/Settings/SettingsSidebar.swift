@@ -6,7 +6,7 @@ struct SettingsSidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Configurações").type(Typo.sectionTitle).foregroundStyle(Palette.text)
+            Text(UIText(.settingsSettings)).type(Typo.sectionTitle).foregroundStyle(Palette.text)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, Size.space4)
                 .padding(.bottom, Size.space4)
@@ -27,7 +27,7 @@ struct SettingsSidebar: View {
         .background(Palette.sidebar)
         .overlay(alignment: .trailing) { Rectangle().fill(Palette.separator).frame(width: Size.borderWidth) }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Seções de configurações")
+        .accessibilityLabel(UIText(.settingsSettingsSections))
     }
 }
 

@@ -44,29 +44,30 @@ struct RootView: View {
         .modifier(WorkspaceSheetHost())
         .modifier(ImagePreviewHost())
         .modifier(RefinementPublishingHost())
-        .sheet(isPresented: Binding(get: { model.operations.awaitingConfirmation != nil },
+        .interfaceSheet(isPresented: Binding(get: { model.operations.awaitingConfirmation != nil },
                                     set: { if !$0 { model.operations.dismiss() } })) {
             if let request = model.operations.awaitingConfirmation { ConfirmationSheet(request: request) }
         }
-        .alert("Continuar com os agentes disponíveis?",
+        .alert(UIText(.settingsContinueWithTheAvailableAgents),
                isPresented: Binding(get: { model.pendingParallel != nil }, set: { if !$0 { model.pendingParallel = nil } }),
                presenting: model.pendingParallel) { request in
-            Button("Continuar") { model.confirmParallel(request) }
-            Button("Cancelar", role: .cancel) {}
+            Button(UIText(.settingsContinue)) { model.confirmParallel(request) }
+            Button(UIText(.commonCancel), role: .cancel) {}
         } message: { request in
             Text(request.message)
         }
-        .alert("Dados locais recuperados", isPresented: Binding(get: { model.recoveryWarning != nil },
+        .alert(UIText(.settingsLocalDataRecovered), isPresented: Binding(get: { model.recoveryWarning != nil },
                                                                set: { if !$0 { model.recoveryWarning = nil } })) {
-            Button("Entendi") { model.recoveryWarning = nil }
+            Button(UIText(.settingsOk)) { model.recoveryWarning = nil }
         } message: {
-            Text(model.recoveryWarning ?? "")
+            Text(model.recoveryWarning ?? .verbatim(""))
         }
         .modifier(GitFolderSync())
         .modifier(UsesRound(round: model.git.roots.isEmpty ? nil : model.git.polling))
         .environment(\.fontPreferences, model.preferences.font)
         .environment(\.entranceMemory, entrances)
         .modifier(WindowActivityScope())
+        .interfaceLanguage()
     }
 
     /// A área do GitHub tem painel próprio, no mesmo lugar e com a mesma largura.
@@ -100,8 +101,8 @@ struct RootView: View {
                 model.scheduleSave()
             }))
             .accessibilityElement()
-            .accessibilityLabel(isGitHub ? "Largura do painel do GitHub" : "Largura do painel de sessões")
-            .accessibilityValue("\(Int(model.preferences.sidebarWidth)) pontos")
+            .accessibilityLabel(isGitHub ? UIText(.settingsGitHubPanelWidth) : UIText(.settingsSessionsPanelWidth))
+            .accessibilityValue(UIText(.commonPoints(count: Int(model.preferences.sidebarWidth))))
             .accessibilityAdjustableAction { direction in
                 model.updatePreferences { prefs in
                     let delta: Double = direction == .increment ? 12 : -12
@@ -119,7 +120,7 @@ private struct ToastHost: View {
 
     var body: some View {
         ZStack {
-            if let toast = model.toast {
+            if let toast = model.toastMessage {
                 ToastView(message: toast, tone: model.toastTone).padding(14)
                     // A tela do Git tem uma barra de status no rodapé.
                     .padding(.bottom, model.connectors.destination == .git ? Size.scmStatusBarHeight : 0)

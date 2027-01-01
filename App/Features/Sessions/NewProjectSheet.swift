@@ -9,12 +9,12 @@ struct NewProjectSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Size.space4) {
-            Text("Novo projeto").type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
+            Text(UIText(.sessionNewProject)).type(Typo.sectionTitle).accessibilityAddTraits(.isHeader)
             ProjectForm(draft: $draft, onCommit: create)
             HStack {
                 Spacer()
-                Button("Cancelar") { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction)
-                Button("Criar projeto", action: create).buttonStyle(WSButtonStyle(variant: .primary)).disabled(!draft.isComplete)
+                Button(UIText(.commonCancel)) { dismiss() }.buttonStyle(WSButtonStyle()).keyboardShortcut(.cancelAction)
+                Button(UIText(.sessionCreateProject), action: create).buttonStyle(WSButtonStyle(variant: .primary)).disabled(!draft.isComplete)
             }
         }
         .padding(Size.space6).frame(width: 440).background(Palette.overlay)

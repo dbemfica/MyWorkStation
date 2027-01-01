@@ -14,7 +14,7 @@ public final class DashboardController {
     public private(set) var summary: DashboardSummary
     /// Leitura mais antiga entre os planos mostrados.
     public private(set) var lastRead: Date?
-    public private(set) var errors: [ConnectorID: String] = [:]
+    public private(set) var errors: [ConnectorID: AppText] = [:]
     public private(set) var isRefreshing = false
     /// Origem mostrada; `nil` mostra todas.
     public var filter: ConnectorID? { didSet { if filter != oldValue { update() } } }
@@ -35,7 +35,7 @@ public final class DashboardController {
     @ObservationIgnored private let order: @MainActor () -> [ConnectorID]
     @ObservationIgnored private let sources: @MainActor () -> [(ConnectorID, any DashboardSourcePort)]
     @ObservationIgnored private let issuesInSession: @MainActor () -> Set<String>
-    @ObservationIgnored private let describe: @MainActor (any Error) -> String
+    @ObservationIgnored private let describe: @MainActor (any Error) -> AppText
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let timeZone: @MainActor () -> TimeZone
 
@@ -46,7 +46,7 @@ public final class DashboardController {
     public init(store: any DashboardStore, order: @escaping @MainActor () -> [ConnectorID],
                 sources: @escaping @MainActor () -> [(ConnectorID, any DashboardSourcePort)],
                 issuesInSession: @escaping @MainActor () -> Set<String> = { [] },
-                describe: @escaping @MainActor (any Error) -> String,
+                describe: @escaping @MainActor (any Error) -> AppText,
                 now: @escaping @MainActor () -> Date = { Date() },
                 timeZone: @escaping @MainActor () -> TimeZone = { .current }) {
         self.store = store

@@ -5,7 +5,7 @@ struct MarkdownImageView: View {
     let url: URL
     let alternative: String
 
-    private var label: String { alternative.isEmpty ? "Imagem da resposta" : alternative }
+    private var label: UIText { alternative.isEmpty ? UIText(.conversationResponseImage) : .verbatim(alternative) }
 
     var body: some View {
         AsyncImage(url: url) { phase in
@@ -16,9 +16,9 @@ struct MarkdownImageView: View {
                 .clickableCursor()
                 .buttonStyle(.plain)
                 .focusRing()
-                .help("Abrir imagem")
+                .help(UIText(.conversationOpenImage))
                 .accessibilityLabel(Text(label))
-                .accessibilityHint("Abre a imagem ampliada")
+                .accessibilityHint(UIText(.conversationOpenEnlargedImage))
             } else if phase.error != nil {
                 Link(destination: url) {
                     Text(label).type(Typo.answer).underline()

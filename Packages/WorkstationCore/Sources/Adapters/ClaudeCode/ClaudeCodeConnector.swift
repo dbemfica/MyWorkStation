@@ -89,9 +89,9 @@ public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, 
     // MARK: Configuração
 
     public var configurationFields: [ConnectorConfigurationField] {
-        [ConnectorConfigurationField(key: "executablePath", label: "Caminho do executável claude",
-                                     help: "Opcional. Use quando o Claude Code não for encontrado automaticamente (o app aberto pelo Finder não herda o PATH do terminal).",
-                                     placeholder: "/opt/homebrew/bin/claude", kind: .executablePath)]
+        [ConnectorConfigurationField(key: "executablePath", label: AppText("adapters.pathToTheClaudeExecutable", "Caminho do executável claude"),
+                                     help: AppText("adapters.optionalUseItWhenClaudeCode", "Opcional. Use quando o Claude Code não for encontrado automaticamente (o app aberto pelo Finder não herda o PATH do terminal)."),
+                                     placeholder: .verbatim("/opt/homebrew/bin/claude"), kind: .executablePath)]
     }
 
     public func apply(configuration: [String: String]) async {
@@ -113,11 +113,11 @@ public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, 
         guard let found = await locator.locate("claude", manualPath: manual) else { return .toolMissing(tool: "claude") }
         guard let result = try? await runner.run(found.path, ["--version"], workingDirectory: nil, timeout: 15),
               result.exitCode == 0, let version = SemanticVersion(result.stdout) else {
-            return .error(NormalizedError(code: "version-unreadable", message: "Não foi possível ler a versão do Claude Code em \(found.path).",
-                                          recovery: "Confira a instalação ou indique outro caminho."))
+            return .error(NormalizedError(code: "version-unreadable", message: AppText("adapters.couldntReadTheClaudeCodeVersion", "Não foi possível ler a versão do Claude Code em \(found.path).", found.path),
+                                          recovery: AppText("adapters.checkTheInstallationOrEnterAnother", "Confira a instalação ou indique outro caminho.")))
         }
         guard version >= Self.minimumVersion else {
-            return .incompatibleVersion(found: version.description, required: "\(Self.minimumVersion) ou mais recente")
+            return .incompatibleVersion(found: version.description, required: AppText("adapters.minimumVersionOrLater", "\(Self.minimumVersion) ou mais recente", "\(Self.minimumVersion)"))
         }
         lock.withLock { resolved = (found.path, version) }
         return .checking
@@ -169,8 +169,8 @@ public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, 
         let response = try await Self.initialize(transport, timeout: 30)
         let models = Self.models(from: response, providerID: providerID)
         guard !models.isEmpty else {
-            throw NormalizedError(code: "claude-no-models", message: "O Claude Code não informou modelos disponíveis.",
-                                  recovery: "Confira o login com `claude auth status` e teste a conexão.")
+            throw NormalizedError(code: "claude-no-models", message: AppText("adapters.claudeCodeDidntReportAnyAvailable", "O Claude Code não informou modelos disponíveis."),
+                                  recovery: AppText("adapters.checkYourSignInWithClaude", "Confira o login com `claude auth status` e teste a conexão."))
         }
         lock.withLock { cachedModels = models }
         return models
@@ -236,15 +236,15 @@ public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, 
                     guard let value = try? JSONValue.parse(Data(line.utf8)), value["type"]?.string == "result" else { continue }
                     let result = value["result"]?.string ?? ""
                     if value["is_error"]?.bool == true || result.isEmpty {
-                        throw NormalizedError(code: "claude-generation", message: result.isEmpty ? "O Claude Code não devolveu texto." : result)
+                        throw NormalizedError(code: "claude-generation", message: result.isEmpty ? AppText("adapters.claudeCodeReturnedNoText", "O Claude Code não devolveu texto.") : .verbatim(result))
                     }
                     return result
                 }
-                throw NormalizedError(code: "claude-closed", message: "O Claude Code encerrou antes de responder.")
+                throw NormalizedError(code: "claude-closed", message: AppText("adapters.claudeCodeQuitBeforeResponding", "O Claude Code encerrou antes de responder."))
             }
             group.addTask {
                 try await Task.sleep(for: .seconds(120))
-                throw NormalizedError(code: "claude-timeout", message: "O Claude Code demorou demais para gerar o texto.")
+                throw NormalizedError(code: "claude-timeout", message: AppText("adapters.claudeCodeTookTooLongTo", "O Claude Code demorou demais para gerar o texto."))
             }
             let first = try await group.next()!
             group.cancelAll()
@@ -342,16 +342,16 @@ public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, 
         let result = try await runner.run(path, ["auth", "status", "--json"], workingDirectory: nil, timeout: 20)
         guard let status = try? JSONValue.parse(Data(result.stdout.utf8)) else {
             return result.exitCode == 0
-                ? .error(NormalizedError(code: "claude-status-unreadable", message: "Não foi possível ler o login do Claude Code."))
+                ? .error(NormalizedError(code: "claude-status-unreadable", message: AppText("adapters.couldntReadTheClaudeCodeSign", "Não foi possível ler o login do Claude Code.")))
                 : .loginRequired
         }
         let version = lock.withLock { resolved?.version.description }
         guard status["loggedIn"]?.bool == true else { return .loginRequired }
         if let provider = status["apiProvider"]?.string, provider != "firstParty" {
-            return .unavailable(reason: "O Claude Code está configurado com um provedor de nuvem (\(provider)). O My Workstation aceita somente o login claude.ai.")
+            return .unavailable(reason: AppText("adapters.claudeCodeIsConfiguredWithA", "O Claude Code está configurado com um provedor de nuvem (\(provider)). O My Workstation aceita somente o login claude.ai.", provider))
         }
         guard status["authMethod"]?.string == "claude.ai" else {
-            return .unavailable(reason: "O Claude Code está autenticado com chave de API ou token. O My Workstation não usa chaves: rode `claude auth logout` e depois Conectar para entrar com a conta claude.ai.")
+            return .unavailable(reason: AppText("adapters.claudeCodeIsAuthenticatedWithAn", "O Claude Code está autenticado com chave de API ou token. O My Workstation não usa chaves: rode `claude auth logout` e depois Conectar para entrar com a conta claude.ai."))
         }
         if let expires = status["loginExpiresAt"]?.string, let date = ISO8601DateFormatter.withFractions.date(from: expires), date < Date() {
             return .sessionExpired
@@ -377,7 +377,7 @@ public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, 
                     guard let message = try? JSONValue.parse(Data(line.utf8)), message["type"]?.string == "control_response",
                           message["response"]?["request_id"]?.string == requestID else { continue }
                     if message["response"]?["subtype"]?.string == "error" {
-                        throw NormalizedError(code: "claude-initialize", message: message["response"]?["error"]?.string ?? "O Claude Code recusou a inicialização.")
+                        throw NormalizedError(code: "claude-initialize", message: message["response"]?["error"]?.string.map { .verbatim($0) } ?? AppText("adapters.claudeCodeRefusedToInitialize", "O Claude Code recusou a inicialização."))
                     }
                     return message["response"]?["response"] ?? .null
                 }
@@ -442,10 +442,10 @@ public final class ClaudeCodeConnector: WorkstationConnector, AgentRuntimePort, 
             return NormalizedError(code: "claude-unavailable", message: guidance)
         }
         if let rpc = error as? JSONRPCError {
-            if rpc == .closed { return NormalizedError(code: "claude-closed", message: "O processo do Claude Code foi encerrado.", recovery: "Teste a conexão em Configurações.") }
-            if rpc == .timeout { return NormalizedError(code: "claude-timeout", message: "O Claude Code não respondeu a tempo.", recovery: "Tente novamente.") }
+            if rpc == .closed { return NormalizedError(code: "claude-closed", message: AppText("adapters.theClaudeCodeProcessQuit", "O processo do Claude Code foi encerrado."), recovery: AppText("adapters.testTheConnectionInSettings", "Teste a conexão em Configurações.")) }
+            if rpc == .timeout { return NormalizedError(code: "claude-timeout", message: AppText("adapters.claudeCodeDidntRespondInTime", "O Claude Code não respondeu a tempo."), recovery: AppText("adapters.tryAgain", "Tente novamente.")) }
         }
-        return NormalizedError(code: "claude-error", message: DiagnosticRedactor.redact(String(describing: error)))
+        return NormalizedError(code: "claude-error", message: .verbatim(DiagnosticRedactor.redact(String(describing: error))))
     }
 }
 
@@ -622,7 +622,7 @@ actor ClaudeSessions {
         session.turn = nil
         turn.yield(.delivery(.resumeRefused))
         stop(id, error: nil)
-        turn.yield(.failed(NormalizedError(code: "claude-resume", message: "O Claude Code não tem mais esta conversa.")))
+        turn.yield(.failed(NormalizedError(code: "claude-resume", message: AppText("adapters.claudeCodeNoLongerHasThis", "O Claude Code não tem mais esta conversa."))))
         turn.finish()
         return true
     }
@@ -649,7 +649,7 @@ actor ClaudeSessions {
         } catch {
             live[held.request.sessionID]?.turn = nil
             continuation.yield(.failed((error as? NormalizedError)
-                ?? NormalizedError(code: "claude", message: DiagnosticRedactor.redact(String(describing: error)))))
+                ?? NormalizedError(code: "claude", message: .verbatim(DiagnosticRedactor.redact(String(describing: error))))))
             continuation.finish()
         }
     }
@@ -664,7 +664,7 @@ actor ClaudeSessions {
         // `ambient` marca o que não faz parte do trabalho da sessão: segura o processo, mas não aparece.
         publish(all.compactMap { task in
             guard task["ambient"]?.bool != true, let taskID = task["task_id"]?.string else { return nil }
-            return BackgroundTask(id: taskID, title: task["description"]?.string ?? "Tarefa em segundo plano",
+            return BackgroundTask(id: taskID, title: task["description"]?.string.map { .verbatim($0) } ?? AppText("activity.backgroundTask", "Tarefa em segundo plano"),
                                   startedAt: started[taskID] ?? Date())
         }, session: session, id: id)
         if all.isEmpty {
@@ -691,7 +691,7 @@ actor ClaudeSessions {
 
     func steer(runID: RunID, message: JSONValue) throws {
         guard let session = live.values.first(where: { $0.runID == runID && $0.turn != nil }) else {
-            throw NormalizedError(code: "claude-steer", message: "O turno do Claude Code já terminou.")
+            throw NormalizedError(code: "claude-steer", message: AppText("adapters.theClaudeCodeTurnHasAlready", "O turno do Claude Code já terminou."))
         }
         try session.transport.send(ClaudeLine.encode(message))
     }
@@ -766,7 +766,7 @@ actor ClaudeSessions {
 
     func stopAll() {
         for id in Array(live.keys) {
-            stop(id, error: NormalizedError(code: "claude-stopped", message: "A conexão com o Claude Code foi encerrada."))
+            stop(id, error: NormalizedError(code: "claude-stopped", message: AppText("adapters.theConnectionToClaudeCodeWas", "A conexão com o Claude Code foi encerrada.")))
         }
     }
 
@@ -787,8 +787,8 @@ actor ClaudeSessions {
     private func processEnded(_ id: SessionID, transport: any LineTransport) {
         guard let session = live[id], session.transport === transport else { return }
         let detail = (transport as? ProcessLineTransport)?.diagnostics.suffix(3).joined(separator: "\n")
-        stop(id, error: NormalizedError(code: "claude-closed", message: "O processo do Claude Code foi encerrado.",
-                                        recovery: detail.flatMap { $0.isEmpty ? nil : "Detalhe: \($0)" } ?? "Teste a conexão em Configurações."))
+        stop(id, error: NormalizedError(code: "claude-closed", message: AppText("adapters.theClaudeCodeProcessQuit", "O processo do Claude Code foi encerrado."),
+                                        recovery: detail.flatMap { $0.isEmpty ? nil : AppText("error.detail", "Detalhe: \($0)", $0) } ?? AppText("adapters.testTheConnectionInSettings", "Teste a conexão em Configurações.")))
     }
 
     private func accept(_ session: Live) {
@@ -828,7 +828,7 @@ actor ClaudeSessions {
                 if let info = ClaudeMapping.sessionInfo(message) { turn.yield(.sessionInfo(info)) }
                 if let info = ClaudeMapping.commandInfo(message) { turn.yield(.sessionInfo(info)) }
             } else if message["subtype"]?.string == "compact_boundary" {
-                turn.yield(.providerNotice(ProviderNotice(level: .info, text: "Contexto compactado.")))
+                turn.yield(.providerNotice(ProviderNotice(level: .info, text: AppText("adapters.contextCompacted", "Contexto compactado."))))
             }
         case "rate_limit_event":
             let windows = ClaudeMapping.limits(message["rate_limit_info"] ?? .null)
@@ -854,7 +854,7 @@ actor ClaudeSessions {
                     case "thinking":
                         guard let text = block["thinking"]?.string, !text.isEmpty else { continue }
                         let id = "\(messageID)-thinking-\(index)"
-                        turn.yield(.activityStarted(ActivityItem(id: id, runID: session.runID, kind: .reasoning, title: "Raciocínio")))
+                        turn.yield(.activityStarted(ActivityItem(id: id, runID: session.runID, kind: .reasoning, title: AppText("adapters.reasoning", "Raciocínio"))))
                         turn.yield(.activityCompleted(ActivityUpdate(id: id, output: text, state: .completed)))
                     case "tool_use":
                         guard let toolID = block["id"]?.string, let name = block["name"]?.string else { continue }
@@ -882,8 +882,8 @@ actor ClaudeSessions {
             for block in content where isMain && block["type"]?.string == "tool_use" && ["Task", "Agent"].contains(block["name"]?.string ?? "") {
                 guard let toolID = block["id"]?.string else { continue }
                 session.subagents.insert(toolID)
-                let title = block["input"]?["description"]?.string ?? block["input"]?["prompt"]?.string ?? "Subagente"
-                turn.yield(.subagent(SubagentInfo(id: toolID, title: String(title.prefix(80)), status: .running)))
+                let title = block["input"]?["description"]?.string ?? block["input"]?["prompt"]?.string
+                turn.yield(.subagent(SubagentInfo(id: toolID, title: title.map { .verbatim(String($0.prefix(80))) } ?? SubagentInfo.unnamed, status: .running)))
             }
         case "user":
             let results = (message["message"]?["content"]?.array ?? []).filter { $0["type"]?.string == "tool_result" }
@@ -897,7 +897,7 @@ actor ClaudeSessions {
                     turn.yield(.subagentEvent(subagentID: parent, event: .activityCompleted(ActivityUpdate(
                         id: toolID, output: output, exitCode: ClaudeMapping.exitCode(output), state: failed ? .failed : .completed))))
                 } else if session.subagents.remove(toolID) != nil {
-                    turn.yield(.subagent(SubagentInfo(id: toolID, title: "Subagente", status: failed ? .failed : .completed)))
+                    turn.yield(.subagent(SubagentInfo(id: toolID, title: SubagentInfo.unnamed, status: failed ? .failed : .completed)))
                 } else if session.silentTools.remove(toolID) == nil, isMain {
                     let output = failed ? ClaudeMapping.text(block["content"]) : patch ?? ClaudeMapping.text(block["content"])
                     turn.yield(.activityCompleted(ActivityUpdate(id: toolID, output: output, exitCode: ClaudeMapping.exitCode(output),
@@ -916,7 +916,7 @@ actor ClaudeSessions {
             } else if !session.proposedPlan, message["is_error"]?.bool == true || (message["subtype"]?.string ?? "success") != "success" {
                 let detail = message["result"]?.string ?? (message["errors"]?.array ?? []).compactMap(\.string).joined(separator: "\n")
                 turn.yield(.failed(NormalizedError(code: "claude-turn-failed",
-                                                   message: detail.isEmpty ? "A execução do Claude Code falhou." : DiagnosticRedactor.redact(detail))))
+                                                   message: detail.isEmpty ? AppText("adapters.theClaudeCodeRunFailed", "A execução do Claude Code falhou.") : .verbatim(DiagnosticRedactor.redact(detail)))))
             } else {
                 noteReceipt(session)
                 if let uuid = session.lastAssistantUUID { turn.yield(.checkpoint(uuid)) }
@@ -992,13 +992,16 @@ actor ClaudeSessions {
 
     static let editTools: Set<String> = ["Edit", "Write", "MultiEdit", "NotebookEdit"]
 
-    static func summary(tool: String, input: JSONValue) -> String {
+    static func summary(tool: String, input: JSONValue) -> AppText {
         switch tool {
-        case "Bash": "Executar `\(input["command"]?.string ?? "comando")`"
+        case "Bash":
+            input["command"]?.string.map { .runCommand($0) } ?? AppText("approval.runACommand", "Executar `comando`")
         case _ where editTools.contains(tool):
-            "Alterar \(input["file_path"]?.string ?? input["notebook_path"]?.string ?? "arquivo")"
-        case "WebFetch": "Abrir \(input["url"]?.string ?? "página da web")"
-        default: "Usar a ferramenta \(tool)"
+            (input["file_path"]?.string ?? input["notebook_path"]?.string).map { AppText("approval.changeFile", "Alterar \($0)", $0) }
+                ?? AppText("approval.changeAFile", "Alterar arquivo")
+        case "WebFetch":
+            input["url"]?.string.map { AppText("approval.openPage", "Abrir \($0)", $0) } ?? AppText("approval.openAPage", "Abrir página da web")
+        default: AppText("adapters.useTheToolTool", "Usar a ferramenta \(tool)", tool)
         }
     }
 }
@@ -1059,16 +1062,16 @@ enum ClaudeMapping {
     }
 
     static func activity(id: String, name: String, input: JSONValue, runID: RunID?) -> ActivityItem {
-        func file(_ key: String) -> (String, String?) {
+        func file(_ key: String) -> (AppText, String?) {
             let path = input[key]?.string
-            return (path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? name, path)
+            return (.verbatim(path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? name), path)
         }
         let kind: ActivityItem.Kind
-        let title: String
+        let title: AppText
         let detail: String?
         switch name {
         case "Bash":
-            (kind, title, detail) = (.command, input["command"]?.string ?? "comando", input["description"]?.string)
+            (kind, title, detail) = (.command, input["command"]?.string.map { .verbatim($0) } ?? .command, input["description"]?.string)
         case "Edit", "Write", "MultiEdit":
             let (t, p) = file("file_path")
             (kind, title, detail) = (.fileChange, t, p)
@@ -1077,20 +1080,20 @@ enum ClaudeMapping {
             (kind, title, detail) = (.fileChange, t, p)
         case "Read":
             let (t, p) = file("file_path")
-            (kind, title, detail) = (.toolCall, "Ler \(t)", p)
+            (kind, title, detail) = (.toolCall, AppText("activity.read", "Ler \(t)", t), p)
         case "Grep", "Glob":
-            (kind, title, detail) = (.search, input["pattern"]?.string ?? name, input["path"]?.string)
+            (kind, title, detail) = (.search, .verbatim(input["pattern"]?.string ?? name), input["path"]?.string)
         case "WebSearch":
-            (kind, title, detail) = (.webSearch, input["query"]?.string ?? "Busca na web", nil)
+            (kind, title, detail) = (.webSearch, input["query"]?.string.map { .verbatim($0) } ?? .webSearch, nil)
         case "WebFetch":
-            (kind, title, detail) = (.webSearch, input["url"]?.string ?? "Página da web", input["prompt"]?.string)
+            (kind, title, detail) = (.webSearch, input["url"]?.string.map { .verbatim($0) } ?? AppText("activity.webPage", "Página da web"), input["prompt"]?.string)
         default:
             if name.hasPrefix("mcp__") {
                 let parts = name.dropFirst(5).components(separatedBy: "__")
-                (kind, title, detail) = (.mcpToolCall, parts.count >= 2 ? "\(parts[0]) · \(parts.dropFirst().joined(separator: "__"))" : name,
+                (kind, title, detail) = (.mcpToolCall, .verbatim(parts.count >= 2 ? "\(parts[0]) · \(parts.dropFirst().joined(separator: "__"))" : name),
                                          CodexMapping.compact(input))
             } else {
-                (kind, title, detail) = (.toolCall, name, CodexMapping.compact(input))
+                (kind, title, detail) = (.toolCall, .verbatim(name), CodexMapping.compact(input))
             }
         }
         return ActivityItem(id: id, runID: runID, kind: kind, title: title, input: detail)
@@ -1163,13 +1166,16 @@ enum ClaudeMapping {
     }
 
     private static let limitOrder = ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet"]
-    private static let limitLabels = ["five_hour": "5 horas", "seven_day": "7 dias", "seven_day_opus": "7 dias (Opus)", "seven_day_sonnet": "7 dias (Sonnet)"]
+    private static let limitLabels: [String: AppText] = [
+        "five_hour": .hours(5), "seven_day": .days(7),
+        "seven_day_opus": AppText("quota.sevenDaysOpus", "7 dias (Opus)"), "seven_day_sonnet": AppText("quota.sevenDaysSonnet", "7 dias (Sonnet)"),
+    ]
 
     /// Resposta do `get_usage`: aqui `utilization` vem em porcentagem, e a data em ISO 8601.
     static func accountLimits(_ response: JSONValue) -> [UsageLimitWindow] {
         limitOrder.compactMap { key in
             guard let w = response["rate_limits"]?[key], let used = (w["utilization_precise"] ?? w["utilization"])?.number else { return nil }
-            return UsageLimitWindow(id: "claude.\(key)", label: limitLabels[key] ?? key, usedFraction: used / 100,
+            return UsageLimitWindow(id: "claude.\(key)", label: limitLabels[key] ?? .verbatim(key), usedFraction: used / 100,
                                     resetsAt: w["resets_at"]?.string.flatMap(ISO8601DateFormatter.date(flexible:)))
         }
     }
@@ -1178,7 +1184,7 @@ enum ClaudeMapping {
         guard let windows = info["unifiedWindows"]?.objectValues else { return [] }
         return windows.keys.sorted { (limitOrder.firstIndex(of: $0) ?? 99, $0) < (limitOrder.firstIndex(of: $1) ?? 99, $1) }.compactMap { key in
             guard let w = windows[key], let used = w["utilization"]?.number else { return nil }
-            return UsageLimitWindow(id: "claude.\(key)", label: limitLabels[key] ?? key, usedFraction: used,
+            return UsageLimitWindow(id: "claude.\(key)", label: limitLabels[key] ?? .verbatim(key), usedFraction: used,
                                     resetsAt: w["resetsAt"]?.number.map { Date(timeIntervalSince1970: $0) })
         }
     }
