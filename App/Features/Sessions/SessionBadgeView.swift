@@ -54,14 +54,14 @@ extension SessionBadge.Kind {
 /// Status no canto superior direito do card: ícone, rótulo e, durante a execução, o cronômetro.
 struct SessionBadgeView: View {
     let badge: SessionBadge
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.windowPresentation) private var window
 
     var body: some View {
         HStack(spacing: Size.space1) {
-            Image(systemName: badge.kind.symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .symbolEffect(.pulse, isActive: badge.kind.isAnimated && !reduceMotion && window?.animates != false)
+            if badge.kind.isAnimated {
+                PulsingSymbol(name: badge.kind.symbol, size: 11, color: badge.kind.color)
+            } else {
+                Image(systemName: badge.kind.symbol).font(.system(size: 11, weight: .semibold))
+            }
             Text(badge.kind.label)
             if let since = badge.since {
                 PacedTimeline(\.elapsed) { now in

@@ -52,6 +52,21 @@ Salvar, copiar, ouvir, citar, copiar a conversa e anexar saída usam tudo o que 
 - O Dashboard confere os prazos uma vez. Git e espelho consultam só se o prazo venceu ou se não há resultado.
 - Captura do espelho interrompida ou atrasada é descartada.
 
+## Custo do indicador em execução
+
+O status **Trabalhando** fica na tela durante todo o turno. Ele pulsa com `PulsingSymbol`, que anima só a opacidade de uma camada do Core Animation, fora da thread principal. Com `symbolEffect(.pulse)`, cada quadro refazia o layout da janela e atualizava o grafo do SwiftUI.
+
+CPU da thread principal sem texto novo, em 4 s, numa janela fora da tela, sem acessibilidade e em Debug (2027-01-01, macOS 27.3):
+
+| Caso | Com `symbolEffect` | Sem animação | Com `PulsingSymbol` |
+| --- | ---: | ---: | ---: |
+| App, sessão em execução | 77% a 81% | 0,5% | 0,7% |
+| App, sessão concluída | 0,1% | — | 0,1% |
+| Só o status | 98% | 0,4% | 0,3% |
+| Só o `ActivitySpinner` | 0,1% | — | 0,1% |
+
+Uma janela fora da tela pode desenhar mais quadros do que uma à vista. Os valores servem para comparar os casos, não para prever o consumo na tela.
+
 ## Limites
 
 - Trechos à espera: 256 KiB ou 512 eventos por sessão. Depois disso, eles entram na sessão sem avisar a tela.
