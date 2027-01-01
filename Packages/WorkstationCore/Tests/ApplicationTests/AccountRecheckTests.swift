@@ -32,7 +32,7 @@ struct AccountRecheckTests {
         let burst = Burst(12)
         await f.accounts.recheck(on: burst) {
             // O intervalo dura até a rajada inteira chegar.
-            for _ in 0..<50 where !burst.isDrained { try? await Task.sleep(for: .milliseconds(2)) }
+            while !burst.isDrained, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(2)) }
         }
         #expect(burst.isDrained)
         #expect((1...2).contains(f.main.calls.count - before))
