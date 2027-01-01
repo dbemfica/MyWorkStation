@@ -1,3 +1,5 @@
+import Foundation
+
 /// Identificador estável de um formato de conteúdo (texto puro, markdown, ...).
 public struct ContentFormatID: Hashable, Sendable, ExpressibleByStringLiteral {
     public let rawValue: String
@@ -17,6 +19,12 @@ public protocol ContentFormat: Sendable {
     var id: ContentFormatID { get }
     /// `true` quando o texto usa marcação deste formato de forma reconhecível.
     func matches(_ text: String) -> Bool
+    /// Como `matches`, sabendo que `text` continua `previous`, que este formato não reconheceu.
+    func matches(_ text: String, after previous: String) -> Bool
+}
+
+extension ContentFormat {
+    public func matches(_ text: String, after previous: String) -> Bool { matches(text) }
 }
 
 /// Detecta o formato de um texto. A ordem importa: o primeiro formato que
@@ -36,5 +44,26 @@ public struct ContentFormatRegistry: Sendable {
 
     public func detect(_ text: String) -> ContentFormatID {
         formats.first { $0.matches(text) }?.id ?? .plain
+    }
+
+    /// Formato de um texto que cresceu, a partir do que se sabia da versão anterior.
+    public func detect(_ text: String, after previous: String, detectedAs format: ContentFormatID) -> ContentFormatID {
+        guard format == .plain, text.hasBytes(of: previous[...]) else { return detect(text) }
+        return formats.first { $0.matches(text, after: previous) }?.id ?? .plain
+    }
+}
+
+extension String {
+    /// Começa com os mesmos bytes. A comparação de `String` trata formas Unicode equivalentes como iguais.
+    func hasBytes(of prefix: Substring) -> Bool {
+        let count = prefix.utf8.count
+        guard utf8.count >= count else { return false }
+        let fast = utf8.withContiguousStorageIfAvailable { text in
+            prefix.utf8.withContiguousStorageIfAvailable { prefix in
+                guard let a = text.baseAddress, let b = prefix.baseAddress else { return count == 0 }
+                return memcmp(a, b, count) == 0
+            }
+        }
+        return (fast ?? nil) ?? utf8.prefix(count).elementsEqual(prefix.utf8)
     }
 }

@@ -5,8 +5,12 @@ import Domain
 /// Texto de uma mensagem com o formato detectado e os dados que o renderizador precisa, prontos para desenhar.
 struct PreparedContent: Sendable {
     let text: String
+    /// Formato detectado, mesmo sem renderizador registrado para ele.
+    let format: ContentFormatID
     let renderer: any ContentRenderer
     let value: any Sendable
+    /// Estado de que a próxima versão do texto parte.
+    var progress: (any Sendable)?
 }
 
 /// Últimas análises por mensagem, para a linha que volta à tela não analisar de novo. Guarda uma versão por mensagem
@@ -88,8 +92,9 @@ final class ContentAnalysis {
         guard running == nil, let (message, text, registry) = waiting else { return }
         waiting = nil
         running = (message, text)
+        let previous = current?.message == message ? current?.content : nil
         Task.detached(priority: .userInitiated) { [weak self] in
-            let content = registry.prepare(text)
+            let content = previous.map { registry.prepare(text, after: $0) } ?? registry.prepare(text)
             await self?.finish(content, message: message)
         }
     }

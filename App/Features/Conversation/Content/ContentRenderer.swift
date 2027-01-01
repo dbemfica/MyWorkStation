@@ -12,13 +12,24 @@ protocol ContentRenderer: Sendable {
     nonisolated func prepare(_ text: String) -> any Sendable
     /// Só o necessário para o primeiro desenho de um texto longo, na thread principal; o resto a view busca depois.
     nonisolated func prepareFirstDisplay(_ text: String) -> any Sendable
+    /// Como `prepare`, para um texto que cresceu: `previous` é o resultado da versão anterior da mesma mensagem,
+    /// que pode ter tido outro formato.
+    nonisolated func prepare(_ text: String, after previous: PreparedContent) -> PreparedValue
     /// Desenha com o que `prepare` ou `prepareFirstDisplay` devolveu.
     func body(for content: PreparedContent) -> AnyView
+}
+
+/// O que `prepare` produz.
+struct PreparedValue: Sendable {
+    let value: any Sendable
+    /// Estado de que a próxima versão do texto parte, para não ler tudo de novo.
+    var progress: (any Sendable)?
 }
 
 extension ContentRenderer {
     nonisolated func prepare(_ text: String) -> any Sendable { () }
     nonisolated func prepareFirstDisplay(_ text: String) -> any Sendable { prepare(text) }
+    nonisolated func prepare(_ text: String, after previous: PreparedContent) -> PreparedValue { PreparedValue(value: prepare(text)) }
     func body(for content: PreparedContent) -> AnyView { body(for: content.text) }
 }
 
@@ -55,13 +66,21 @@ struct ContentRendererRegistry {
     }
 
     nonisolated func prepare(_ text: String) -> PreparedContent {
-        let renderer = renderer(for: text)
-        return PreparedContent(text: text, renderer: renderer, value: renderer.prepare(text))
+        let format = formats.detect(text), renderer = renderers[format] ?? fallback
+        return PreparedContent(text: text, format: format, renderer: renderer, value: renderer.prepare(text))
+    }
+
+    /// Analisa a nova versão de um texto que já tinha sido analisado.
+    nonisolated func prepare(_ text: String, after previous: PreparedContent) -> PreparedContent {
+        let format = formats.detect(text, after: previous.text, detectedAs: previous.format)
+        let renderer = renderers[format] ?? fallback
+        let prepared = renderer.prepare(text, after: previous)
+        return PreparedContent(text: text, format: format, renderer: renderer, value: prepared.value, progress: prepared.progress)
     }
 
     nonisolated func prepareFirstDisplay(_ text: String) -> PreparedContent {
-        let renderer = renderer(for: text)
-        return PreparedContent(text: text, renderer: renderer, value: renderer.prepareFirstDisplay(text))
+        let format = formats.detect(text), renderer = renderers[format] ?? fallback
+        return PreparedContent(text: text, format: format, renderer: renderer, value: renderer.prepareFirstDisplay(text))
     }
 }
 
@@ -69,9 +88,32 @@ struct ContentRendererRegistry {
 struct PlainTextRenderer: ContentRenderer {
     let format = ContentFormatID.plain
 
-    func body(for text: String) -> AnyView {
-        AnyView(Text(verbatim: text.isEmpty ? " " : text).fixedSize(horizontal: false, vertical: true)
-            .modifier(BlockFadeIn(index: 0)))
+    func body(for text: String) -> AnyView { AnyView(PlainTextView(pieces: PlainTextPieces.split(text))) }
+
+    nonisolated func prepare(_ text: String) -> any Sendable { PlainTextPieces.split(text) }
+
+    func body(for content: PreparedContent) -> AnyView {
+        guard let pieces = content.value as? [String] else { return body(for: content.text) }
+        return AnyView(PlainTextView(pieces: pieces))
+    }
+}
+
+/// Um `Text` por pedaço. O texto comum tem um só; o muito longo é dividido para o que chega não medir tudo de novo.
+struct PlainTextView: View {
+    let pieces: [String]
+    @Environment(\.lineSpacing) private var lineSpacing
+
+    var body: some View {
+        // O espaço entre linhas do próprio `Text`, que não existe entre dois deles.
+        VStack(alignment: .leading, spacing: lineSpacing) {
+            ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
+                RestingChunk(content: piece) { piece in
+                    let _ = BodyCounter.hitContentPiece()
+                    Text(verbatim: piece.isEmpty ? " " : piece).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .modifier(BlockFadeIn(index: 0))
     }
 }
 
