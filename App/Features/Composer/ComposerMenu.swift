@@ -31,7 +31,13 @@ enum ComposerMenuItems {
         let account = session.selection.account
         switch trigger.kind {
         case .command:
-            return model.sessions.commandSuggestions(session.id, query: trigger.query).prefix(12).map { c in
+            // Só os do agente têm limite: a lista deles não é da pessoa nem do app, e pode ser longa.
+            var agentCommands = 0
+            return model.sessions.commandSuggestions(session.id, query: trigger.query).filter { c in
+                guard c.source == .provider else { return true }
+                agentCommands += 1
+                return agentCommands <= 12
+            }.map { c in
                 ComposerMenuItem(id: "c-\(c.name)", title: .verbatim("/\(c.name)"), detail: UIText(c.detail),
                                  action: c.source == .app && immediate.contains(c.name) ? .run("/\(c.name)") : .insert("/\(c.name) "))
             }

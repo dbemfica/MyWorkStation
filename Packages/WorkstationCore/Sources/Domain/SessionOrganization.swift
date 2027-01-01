@@ -98,7 +98,10 @@ public enum SessionOrganizer {
 
     /// Só a sessão em execução, ou à espera do que o agente deixou em segundo plano, fica embaixo:
     /// a que aguarda ação precisa do usuário e sobe com as paradas.
-    private static func isWorking(_ session: AgentSession) -> Bool { session.status == .running || session.isAwaitingBackground }
+    /// Uma sequência de comandos conta até a última etapa.
+    private static func isWorking(_ session: AgentSession) -> Bool {
+        session.status == .running || session.isAwaitingBackground || (session.isRunningSequence && session.status != .awaitingAction)
+    }
 
     /// Estado que pode registrar um evento na seção superior.
     public static func eventStatus(_ session: AgentSession) -> SessionStatus? {

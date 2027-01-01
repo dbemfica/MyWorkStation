@@ -59,10 +59,14 @@ public struct QueuedMessage: Hashable, Sendable, Codable, Identifiable {
     /// Agente e conta escolhidos ao enfileirar: trocar a seleção depois não leva a mensagem a outro. `nil` nas filas antigas.
     public var selection: AgentSelection?
 
+    /// Comando personalizado como estava no envio; `nil` numa mensagem comum e nas filas antigas.
+    public var sequence: CommandSequence?
+
     public var attachmentList: [Attachment] { attachments ?? [] }
 
     public init(id: UUID = UUID(), text: String, context: [ContextItem] = [], createdAt: Date = Date(),
-                attachments: [Attachment] = [], selection: AgentSelection? = nil) {
+                attachments: [Attachment] = [], selection: AgentSelection? = nil, sequence: CommandSequence? = nil) {
+        self.sequence = sequence
         self.selection = selection
         self.attachments = attachments.isEmpty ? nil : attachments
         self.id = id

@@ -76,6 +76,12 @@ public struct Message: Hashable, Sendable, Codable, Identifiable {
     public var providerCheckpoint: String?
     /// Imagens e textos colados enviados com a mensagem (`attachmentList`).
     public var attachments: [Attachment]?
+    /// Instrução que foi ao agente quando a conversa mostra outro texto (comando personalizado).
+    public var delivered: String?
+    /// Etapa automática de um comando personalizado.
+    public var step: CommandStepMark?
+    /// Comando digitado que abriu uma sequência. Não vai ao agente: quem vai são as etapas.
+    public var startsSequence: Bool?
     /// Aviso escrito pelo app: a tela mostra no idioma da interface. `text` guarda o texto fonte.
     public private(set) var notice: AppText?
 
@@ -259,6 +265,8 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
     public var referencePicks: Set<UUID> = []
     /// Mensagens que esperam o fim do turno, na ordem de envio.
     public var queuedMessages: [QueuedMessage]
+    /// Comando personalizado em execução ou interrompido, até o próximo envio.
+    public var commandSequence: CommandSequence?
     /// Objetivo que o agente persegue entre turnos (`/goal`).
     public var goal: SessionGoal?
     /// Sessão do provedor a bifurcar no próximo turno (`/fork`), enquanto não há uma própria.
@@ -365,7 +373,7 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, title, titleOrigin, project, projectID, workingDirectory, selection, status, messages, draft, context, promptHistory, subagents, subagentRuns
         case pendingApprovals, pendingQuestions, activeRunID, bindings, handoffs, contextGeneration, lastError, createdAt, updatedAt, sidebarEventAt
-        case activities, plan, usageRecords, contextUsage, runtimeInfo, permissionMode, queuedMessages
+        case activities, plan, usageRecords, contextUsage, runtimeInfo, permissionMode, queuedMessages, commandSequence
         case isPlanning, planProposal, refinement, referencePicks
         case goal, forkSourceRef, forkSourceRunID, forkSourceThrough, pendingHandoff, promptSuggestion
         case draftAttachments, fileCheckpoints, worktree, linkedPullRequest, linkedIssue
@@ -414,6 +422,7 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
         refinement = try c.decodeIfPresent(RequirementRefinement.self, forKey: .refinement)
         referencePicks = try c.decodeIfPresent(Set<UUID>.self, forKey: .referencePicks) ?? []
         queuedMessages = try c.decodeIfPresent([QueuedMessage].self, forKey: .queuedMessages) ?? []
+        commandSequence = try c.decodeIfPresent(CommandSequence.self, forKey: .commandSequence)
         goal = try c.decodeIfPresent(SessionGoal.self, forKey: .goal)
         forkSourceRef = try c.decodeIfPresent(String.self, forKey: .forkSourceRef)
         forkSourceRunID = try c.decodeIfPresent(RunID.self, forKey: .forkSourceRunID)
@@ -469,7 +478,7 @@ public struct AgentSession: Hashable, Sendable, Codable, Identifiable {
     /// A atividade ancorada nas mensagens removidas sai junto.
     @discardableResult
     public mutating func rewind(toBefore messageID: UUID) -> Message? {
-        guard let index = messages.firstIndex(where: { $0.id == messageID }), messages[index].role == .user else { return nil }
+        guard let index = messages.firstIndex(where: { $0.id == messageID }), messages[index].isTyped else { return nil }
         let removed = messages[index]
         let gone = Set(messages[index...].map(\.id))
         // Só esquece quem já tinha visto o que saiu; os outros agentes continuam de onde estavam.

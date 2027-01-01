@@ -39,5 +39,5 @@ extension AgentSession {
     }
 
     /// Há um turno ou uma tarefa em segundo plano para interromper. No compositor, o botão de enviar vira Interromper.
-    public var canInterrupt: Bool { status.isActive || isAwaitingBackground }
+    public var canInterrupt: Bool { status.isActive || isAwaitingBackground || isRunningSequence }
 }

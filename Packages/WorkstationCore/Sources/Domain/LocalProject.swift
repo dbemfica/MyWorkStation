@@ -32,7 +32,7 @@ public struct LocalProject: Hashable, Sendable, Codable, Identifiable {
     /// Só contam a criação da sessão e as mensagens do usuário.
     public func lastUse(in sessions: [AgentSession]) -> Date? {
         sessions.lazy.filter { $0.projectID == id }.map { session in
-            session.messages.lazy.filter { $0.role == .user }.map(\.createdAt).reduce(session.createdAt, max)
+            session.messages.lazy.filter(\.isTyped).map(\.createdAt).reduce(session.createdAt, max)
         }.max()
     }
 

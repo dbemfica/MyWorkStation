@@ -2,7 +2,7 @@ import Application
 
 /// Seções das Configurações, na ordem do menu.
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case connectors, projects, appearance, chat, workspace, tools, dictation, development, application
+    case connectors, projects, appearance, chat, commands, workspace, tools, dictation, development, application
 
     var id: Self { self }
 
@@ -12,6 +12,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .projects: UIText(.settingsProjects)
         case .appearance: UIText(.settingsAppearance)
         case .chat: UIText(.settingsChat)
+        case .commands: UIText(.commandsTitle)
         case .workspace: UIText(.settingsSessionAndGit)
         case .tools: UIText(.settingsTools)
         case .dictation: UIText(.settingsDictation)
@@ -26,6 +27,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .projects: "folder"
         case .appearance: "textformat"
         case .chat: "bubble.left"
+        case .commands: "command"
         case .workspace: "arrow.triangle.branch"
         case .tools: "wrench.and.screwdriver"
         case .dictation: "mic"

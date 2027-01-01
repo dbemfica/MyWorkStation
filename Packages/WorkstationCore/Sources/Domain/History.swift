@@ -7,13 +7,13 @@ public enum HandoffSummary {
     public static let perMessageLimit = 1_500
 
     public static func make(from messages: [Message], budget: Int) -> String {
-        let relevant = messages.filter { $0.role != .system && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let relevant = messages.filter { $0.role != .system && $0.startsSequence != true && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         guard !relevant.isEmpty else { return "" }
         var lines: [String] = []
         var used = 0
         for message in relevant.reversed() {
             let author = message.role == .user ? "Usuário" : "Agente"
-            var text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            var text = message.deliveredText.trimmingCharacters(in: .whitespacesAndNewlines)
             if text.count > perMessageLimit { text = String(text.prefix(perMessageLimit)) + "…" }
             let line = "\(author): \(text)"
             guard used + line.count <= budget else { break }

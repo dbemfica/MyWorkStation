@@ -49,7 +49,7 @@ public final class SessionProjection: Identifiable {
         let issue: LinkedIssue?
 
         init(_ session: AgentSession) {
-            messages = session.messages.lazy.filter { $0.role == .user }.map(\.id)
+            messages = session.messages.lazy.filter(\.isTyped).map(\.id)
             issue = session.linkedIssue
         }
     }
@@ -224,6 +224,8 @@ public final class SessionProjection: Identifiable {
         copy.handoffs = []
         copy.contextGeneration = 0
         copy.refinement = session.refinement?.summary
+        copy.commandSequence = session.commandSequence?.outline
+        for index in copy.queuedMessages.indices { copy.queuedMessages[index].sequence = copy.queuedMessages[index].sequence?.outline }
         copy.updatedAt = session.createdAt
         return copy
     }

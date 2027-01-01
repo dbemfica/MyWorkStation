@@ -35,7 +35,7 @@ extension SessionsController {
     public func canApproveRefinement(_ id: SessionID) -> Bool {
         guard let p = projection(id), let refinement = p.refinement, refinement.phase == .reviewing,
               refinement.latestRevision?.isValid == true else { return false }
-        return !p.isRunning && !p.info.status.isActive && p.info.status != .paused && refinementChecks[id] != .reading
+        return !p.isRunning && !p.info.status.isActive && !p.info.isRunningSequence && p.info.status != .paused && refinementChecks[id] != .reading
             && acceptsTurns(p.info.selection.account) && refinementAccountIssue(id) == nil
     }
 

@@ -306,7 +306,7 @@ public enum HandoffPlanner {
 
     /// Há algo na conversa, além dos avisos do app, que a conta pode não conhecer. Mais barato que montar a seleção.
     public static func hasUnknown(_ session: AgentSession, for account: AgentAccountRef, before messageID: UUID? = nil) -> Bool {
-        scan(session, for: account, before: messageID).unknown.contains { session.messages[$0].role != .system }
+        scan(session, for: account, before: messageID).unknown.contains { session.messages[$0].role != .system && session.messages[$0].startsSequence != true }
     }
 
     public static func plan(_ session: AgentSession, for account: AgentAccountRef, before messageID: UUID? = nil, budget: Int = budget,
@@ -383,7 +383,8 @@ public enum HandoffPlanner {
     /// Texto que entra no histórico; `nil` quando a mensagem não faz parte da conversa que o agente deve conhecer.
     /// O que foi anexado a ela passa por `redact`, porque pode vir de um serviço. O que a pessoa e os agentes escreveram vai como está.
     private static func text(of message: Message, folder: String?, redact: (String) -> String) -> String? {
-        var text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard message.startsSequence != true else { return nil }
+        var text = message.deliveredText.trimmingCharacters(in: .whitespacesAndNewlines)
         switch message.role {
         case .system: return nil
         case .user:

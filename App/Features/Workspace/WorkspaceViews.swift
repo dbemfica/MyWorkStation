@@ -14,6 +14,8 @@ enum WorkspaceSheet: Identifiable {
     case newSession
     case newProject
     case editProject(LocalProject)
+    /// `nil` cria um comando novo.
+    case customCommand(CustomCommand?)
 
     var id: String {
         switch self {
@@ -25,6 +27,7 @@ enum WorkspaceSheet: Identifiable {
         case .newWorktree: "worktree"
         case .newSession: "new-session"
         case .newProject: "new-project"
+        case .customCommand(let command): "custom-command-\(command?.id.rawValue.uuidString ?? "new")"
         case .editProject(let project): "edit-project-\(project.id.rawValue)"
         }
     }
@@ -780,6 +783,7 @@ struct WorkspaceSheetHost: ViewModifier {
             case .newSession: NewSessionSheet()
             case .newProject: NewProjectSheet()
             case .editProject(let project): EditProjectSheet(project: project)
+            case .customCommand(let command): CustomCommandSheet(command: command, commands: model.preferences.customCommands)
             }
         }
     }
