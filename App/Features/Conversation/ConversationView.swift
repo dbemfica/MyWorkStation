@@ -205,12 +205,14 @@ private struct ScrollMetrics: Equatable {
     var distanceFromBottom: CGFloat
     var contentHeight: CGFloat
     var viewportHeight: CGFloat
+    var viewportWidth: CGFloat
     var offset: CGFloat? { distanceFromBottom.isFinite ? contentHeight - viewportHeight - distanceFromBottom : nil }
 
     init(_ geometry: ScrollGeometry, following: Bool) {
         distanceFromBottom = geometry.contentSize.height - geometry.contentOffset.y - geometry.containerSize.height
         contentHeight = geometry.contentSize.height
         viewportHeight = geometry.containerSize.height
+        viewportWidth = geometry.containerSize.width
         // Cada medida diferente abre uma transação, que refaz o layout e muda a altura que a pilha preguiçosa
         // estima, que gera outra medida, sem fim. Para quem lê mais acima, só importa a volta ao fim.
         if !following, distanceFromBottom > ScrollFollow.tolerance {
@@ -301,10 +303,13 @@ struct ThreadView: View {
             ScrollMetrics(geo, following: nearBottom)
         } action: { _, metrics in
             let isNear = follow.value.update(distanceFromBottom: metrics.distanceFromBottom, contentHeight: metrics.contentHeight,
-                                             viewportHeight: metrics.viewportHeight)
+                                             viewportHeight: metrics.viewportHeight, viewportWidth: metrics.viewportWidth)
             if let offset = metrics.offset { follow.offset = offset }
             glide.moved(to: isNear ? metrics.offset : nil, viewport: metrics.viewportHeight)
             show(isNear)
+            // Presa ao fim, a rolagem não acompanha a troca de altura quando a janela muda de largura.
+            if follow.value.needsEnd { position.scrollTo(edge: .bottom) }
+            if follow.value.widthChanged { follow.settle { show($0) } }
         }
         .background {
             ThreadFollower(timeline: timeline, projection: projection, late: late) { isNews in
@@ -374,6 +379,17 @@ private final class ScrollFollowBox {
     var value = ScrollFollow()
     /// Última posição medida.
     var offset: CGFloat?
+    private var settling: Task<Void, Never>?
+
+    /// Avisa se a conversa está no fim quando a largura para de mudar.
+    func settle(_ action: @escaping @MainActor (Bool) -> Void) {
+        settling?.cancel()
+        settling = Task { [weak self] in
+            try? await Task.sleep(for: ScrollFollow.widthSettling)
+            guard !Task.isCancelled, let self else { return }
+            action(value.settle())
+        }
+    }
 }
 
 /// Observa as novidades da conversa num só lugar: um lote de mudanças pede no máximo uma rolagem.
