@@ -11912,6 +11912,23 @@
         }
       }
     },
+    "composer.switchingAgentAccountPassesTheHistory" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choosing a model from %1$(agent)@ continues this conversation in that account, which receives the history."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolher um modelo de %1$(agent)@ continua esta conversa nessa conta, que recebe o histórico."
+          }
+        }
+      }
+    },
     "composer.terminal" : {
       "extractionState" : "manual",
       "localizations" : {

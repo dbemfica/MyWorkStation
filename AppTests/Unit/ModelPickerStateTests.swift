@@ -52,4 +52,42 @@ struct ModelPickerStateTests {
     func favoritesShowNoNote() {
         #expect(state("", .favorites, chosen: AgentAccountRef(claude, .main)).otherAccount == nil)
     }
+
+    private func entry(_ id: String, _ ref: AgentAccountRef) -> ModelDescriptor {
+        var model = ModelDescriptor(id: id, providerID: ref.providerID, displayName: id, vendor: "V", efforts: [], defaultEffort: nil, speeds: [])
+        model.accountID = ref.accountID
+        return model
+    }
+
+    /// Modelos listados e contas do aviso, como a tela os mostra.
+    private func shown(_ state: ModelPickerState) -> (models: [String], notes: [AgentAccountRef]) {
+        let catalog = ModelPickerCatalog(catalog: [entry("opus", AgentAccountRef(claude, .main)), entry("opus", AgentAccountRef(claude, work)),
+                                                   entry("opus-gpt", AgentAccountRef(codex, .main))],
+                                         favorites: ["opus"], account: state.account)
+        let results = state.results(in: catalog)
+        return (results.map(\.catalogID), state.movingAccounts(in: results))
+    }
+
+    @Test("o aviso acompanha a conta dos modelos listados no agente, na busca e nos favoritos")
+    func notesFollowTheResults() {
+        let main = AgentAccountRef(claude, .main)
+        let mainOpus = entry("opus", main).catalogID, workOpus = entry("opus", AgentAccountRef(claude, work)).catalogID
+        let codexOpus = entry("opus-gpt", AgentAccountRef(codex, .main)).catalogID
+        #expect(shown(state("", .agent(claude), chosen: main)) == ([mainOpus], [main]))
+        // Na busca, a conta aberta continua valendo, e o aviso também.
+        #expect(shown(state("opus", .agent(claude), chosen: main)) == ([mainOpus, codexOpus], [main]))
+        #expect(shown(state("gpt", .agent(claude), chosen: main)) == ([codexOpus], []))
+        // Ir para Favoritos desiste da conta aberta: volta a da conversa.
+        #expect(shown(state("", .favorites, chosen: main)) == ([workOpus], []))
+        #expect(shown(state("opus", .favorites, chosen: main)) == ([workOpus, codexOpus], []))
+        #expect(shown(state("", .agent(claude))) == ([workOpus], []))
+        #expect(shown(state("opus", .agent(claude))) == ([workOpus, codexOpus], []))
+    }
+
+    @Test("outra conta escolhida e ainda sem envio avisa também nos favoritos")
+    func pendingSelectionKeepsTheNote() {
+        let main = AgentAccountRef(claude, .main)
+        let pending = ModelPickerState(query: "", filter: .favorites, account: { _ in .main }, movesAccount: { $0 == main })
+        #expect(shown(pending).notes == [main])
+    }
 }

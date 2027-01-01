@@ -19,9 +19,8 @@ struct ModelPickerView: View {
     var session: AgentSession? { model.sessions.info(sessionID) }
 
     var results: [ModelDescriptor] {
-        ModelPickerCatalog(catalog: model.sessions.catalog, favorites: model.sessions.favorites,
-                                  account: { model.sessions.preferredAccount(for: $0, in: sessionID) })
-            .models(query: query, filter: provider, selectedAccount: chosen?.accountID, selectedProvider: chosen?.providerID)
+        state.results(in: ModelPickerCatalog(catalog: model.sessions.catalog, favorites: model.sessions.favorites,
+                                             account: { model.sessions.preferredAccount(for: $0, in: sessionID) }))
     }
 
     private var state: ModelPickerState {
@@ -124,10 +123,12 @@ struct ModelPickerView: View {
     }
 
     /// A conversa já tem turnos em outra conta: escolher um modelo a leva para esta, com o histórico. Quem não quer isso abre outra.
-    private func otherAccountNote(_ ref: AgentAccountRef) -> some View {
-        let name = model.accounts.nameText(of: ref)
+    /// Com modelos de vários agentes na lista, o texto diz a qual deles se refere.
+    private func otherAccountNote(_ ref: AgentAccountRef, namesAgent: Bool) -> some View {
+        let name = model.accounts.nameText(of: ref), agent = model.agentLabel(ref)
         return VStack(alignment: .leading, spacing: Size.space2) {
-            Text(UIText { text in .composerSwitchingAccountPassesTheHistory(name: text(UIText(name))) }).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
+            Text(namesAgent ? UIText { text in .composerSwitchingAgentAccountPassesTheHistory(agent: text(agent)) }
+                : UIText { text in .composerSwitchingAccountPassesTheHistory(name: text(UIText(name))) }).type(Typo.metadata).foregroundStyle(Palette.textSecondary)
             Button(UIText { text in .composerNewConversationWithAccount(name: text(UIText(name))) }) { model.startConversation(from: sessionID, with: ref) }
                 .buttonStyle(WSButtonStyle(variant: .secondary))
                 .help(UIText(.composerTheNewConversationKeepsTheProject))
@@ -144,7 +145,8 @@ struct ModelPickerView: View {
     }
 
     @ViewBuilder private var models: some View {
-        if let otherAccount = state.otherAccount { otherAccountNote(otherAccount) }
+        let results = results
+        ForEach(state.movingAccounts(in: results), id: \.self) { otherAccountNote($0, namesAgent: state.otherAccount == nil) }
         if results.isEmpty {
             Text(emptyMessage).type(Typo.metadata).foregroundStyle(Palette.textSecondary).padding(6)
                 .accessibilityAddTraits(.updatesFrequently)

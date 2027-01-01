@@ -262,6 +262,14 @@ struct ModelPickerState {
     /// A busca procura em todos os agentes, não só no que está aberto.
     private var isSearching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
+    /// Conta escolhida que vale para a lista: ir para Favoritos desiste da linha aberta, e cada agente volta à conta da conversa.
+    private var effectiveChoice: AgentAccountRef? { filter == .favorites ? nil : chosen }
+
+    /// Modelos da lista.
+    func results(in catalog: ModelPickerCatalog) -> [ModelDescriptor] {
+        catalog.models(query: query, filter: filter, selectedAccount: effectiveChoice?.accountID, selectedProvider: effectiveChoice?.providerID)
+    }
+
     /// Conta aberta na lista, quando um agente está escolhido.
     var openAccount: AgentAccountRef? {
         guard case .agent(let id) = filter else { return nil }
@@ -273,4 +281,11 @@ struct ModelPickerState {
 
     /// Outra conta do agente aberta na lista: a tela avisa que o histórico vai para ela e oferece uma conversa nova.
     var otherAccount: AgentAccountRef? { isSearching ? nil : openAccount.flatMap { movesAccount($0) ? $0 : nil } }
+
+    /// Contas que pedem o aviso da troca: a aberta ou, na busca e nos favoritos, as dos modelos listados que mudariam a conversa de conta.
+    func movingAccounts(in results: [ModelDescriptor]) -> [AgentAccountRef] {
+        if let openAccount, !isSearching { return movesAccount(openAccount) ? [openAccount] : [] }
+        var seen: Set<AgentAccountRef> = []
+        return results.map { AgentAccountRef($0.providerID, $0.accountID ?? .main) }.filter { seen.insert($0).inserted && movesAccount($0) }
+    }
 }
