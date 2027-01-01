@@ -10,6 +10,8 @@ public struct ActivityItem: Hashable, Sendable, Codable, Identifiable {
 
     /// Limite de saída guardada por item (64 KiB).
     public static let outputLimit = 64 * 1024
+    /// Fim guardado à parte quando a saída passa do limite (8 KiB).
+    static let tailLimit = 8 * 1024
 
     public var id: String
     public var runID: RunID?
@@ -19,6 +21,8 @@ public struct ActivityItem: Hashable, Sendable, Codable, Identifiable {
     public var input: String?
     public var output: String
     public var outputTruncated: Bool
+    /// Últimos bytes da saída que passou do limite; pode começar no meio de uma linha. `nil` também nos estados antigos.
+    private(set) var outputTail: String?
     /// Prévia que o provedor incluiu no resultado da ferramenta.
     public var previewImage: Data?
     public var exitCode: Int?
@@ -62,13 +66,26 @@ public struct ActivityItem: Hashable, Sendable, Codable, Identifiable {
         if !title.key.isEmpty { titleText = title }
     }
 
-    /// Acrescenta saída respeitando o limite; o excedente é descartado e marcado como truncado.
+    /// Fim da saída, em linhas inteiras. `nil` quando a saída foi cortada e o fim não é conhecido.
+    var finalOutput: String? {
+        guard outputTruncated else { return output }
+        guard let tail = outputTail, let end = tail.firstIndex(where: \.isNewline) else { return nil }
+        let lines = tail[tail.index(after: end)...]
+        return lines.isEmpty ? nil : String(lines)
+    }
+
+    /// Acrescenta saída respeitando o limite. O excedente marca a saída como truncada, e só o fim dele continua guardado.
     public mutating func appendOutput(_ delta: String) {
-        guard !delta.isEmpty, !outputTruncated else { return }
+        guard !delta.isEmpty else { return }
+        guard !outputTruncated else {
+            outputTail = outputTail.map { Self.suffix($0 + delta, maxBytes: Self.tailLimit) }
+            return
+        }
         let room = Self.outputLimit - output.utf8.count
         if delta.utf8.count <= room {
             output += delta
         } else {
+            outputTail = Self.suffix(Self.suffix(output, maxBytes: Self.tailLimit) + delta, maxBytes: Self.tailLimit)
             output += Self.prefix(delta, maxBytes: max(0, room))
             outputTruncated = true
         }
@@ -78,6 +95,7 @@ public struct ActivityItem: Hashable, Sendable, Codable, Identifiable {
     public mutating func replaceOutput(_ text: String) {
         output = ""
         outputTruncated = false
+        outputTail = nil
         appendOutput(text)
     }
 
@@ -92,6 +110,20 @@ public struct ActivityItem: Hashable, Sendable, Codable, Identifiable {
     }
 
     public var duration: TimeInterval? { completedAt.map { $0.timeIntervalSince(startedAt) } }
+
+    /// Mantém a saída de outra versão da mesma ação.
+    mutating func keepOutput(of other: ActivityItem) {
+        output = other.output
+        outputTruncated = other.outputTruncated
+        outputTail = other.outputTail
+    }
+
+    private static func suffix(_ text: String, maxBytes: Int) -> String {
+        let excess = text.utf8.count - maxBytes
+        guard excess > 0 else { return text }
+        // Um caractere partido no corte não entra.
+        return String(decoding: text.utf8.dropFirst(excess).drop { $0 & 0xC0 == 0x80 }, as: UTF8.self)
+    }
 
     static func prefix(_ text: String, maxBytes: Int) -> String {
         var bytes = 0

@@ -108,7 +108,7 @@ public final class SessionsController {
     /// Grava o estado já. Um turno que leva histórico só sai depois disso; `nil` nos testes sem gravação.
     @ObservationIgnored public var commitState: (@MainActor () async -> Bool)?
     /// Oculta credenciais no registro das ações que vai a outro agente.
-    @ObservationIgnored public var historyRedactor: (String) -> String = { $0 }
+    @ObservationIgnored public var historyRedactor: @Sendable (String) -> String = CredentialRedaction.redact
     /// Nome do agente nos avisos.
     @ObservationIgnored public var agentName: (ConnectorID) -> String? = { _ in nil }
     @ObservationIgnored var deliveries: [SessionID: TurnDelivery] = [:]
@@ -645,7 +645,6 @@ public final class SessionsController {
     @discardableResult
     public func setSelection(_ id: SessionID, _ selection: AgentSelection) -> [AgentSelection.Adjustment] {
         var adjustments: [AgentSelection.Adjustment] = []
-        guard canSelect(id, selection.account) else { return adjustments }
         mutate(id) { s in
             let previous = s.selection.account
             if let model = model(for: selection) {
@@ -1217,9 +1216,16 @@ public final class SessionsController {
         turn.card = card
         turn.defersHistory = defersHistory
         turn.refines = s.isRefining && approvedPlan == nil
-        let plan = handoffPlan(s, for: turn)
-        var request = makeRequest(s, turn, plan: plan)
-        beginDelivery(&s, turn, plan: plan, request: request)
+        // Com histórico, o pedido é montado fora da thread principal, antes do envio, a partir da conversa de agora.
+        let source = s
+        let request: AgentTurnRequest?
+        if carriesHistory(s, for: turn) {
+            request = nil
+        } else {
+            let plan = emptyPlan(s, for: turn), plain = makeRequest(s, turn, plan: plan)
+            beginDelivery(&s, turn, from: source, plan: plan, request: plain)
+            request = plain
+        }
         if approvedPlan != nil {
             s.planProposal?.implementationMessageID = userMessage.id
         } else if !s.isPlanning, command == nil {
@@ -1231,8 +1237,8 @@ public final class SessionsController {
             s.refinement?.move(to: .refining)
             s.refinement?.error = nil
         }
-        request.promptSuggestions = promptSuggestionsEnabled && runtime.runtimeCapabilities.promptSuggestion
-        if request.promptSuggestions { suggestionRuns.insert(id) } else { suggestionRuns.remove(id) }
+        let suggests = promptSuggestionsEnabled && runtime.runtimeCapabilities.promptSuggestion
+        if suggests { suggestionRuns.insert(id) } else { suggestionRuns.remove(id) }
         s.promptSuggestion = nil
         historyCursor[id] = nil
         if fellBack {
@@ -1252,7 +1258,7 @@ public final class SessionsController {
         refinementChecks[id] = nil
         prepareBackground(id)
         let userMessageID = userMessage.id
-        let usedSelection = request.selection
+        let usedSelection = selection
         runRuntimes[id] = runtime
         runSelections[id] = usedSelection
         streamingMessage[id] = nil
@@ -1260,13 +1266,15 @@ public final class SessionsController {
         let checkpointing = command == nil ? s.workingDirectory.flatMap { dir in checkpointPort.map { (dir, $0) } } : nil
         let checksLogin = accounts?.checksLogin(usedSelection.account) == true
         let closing = closings.removeValue(forKey: id)
-        let recordsFirst = commitState != nil && !plan.entries.isEmpty
-        let verifies = checksLogin || recordsFirst
+        let verifies = checksLogin || request == nil
         if verifies { unsentTurns.insert(userMessageID) }
-        let immediate = checkpointing == nil && !verifies && closing == nil ? runtime.startTurn(request) : nil
-        let first = request
+        var first = request
+        first?.promptSuggestions = suggests
+        let immediate = checkpointing == nil && !verifies && closing == nil ? first.map(runtime.startTurn) : nil
+        let ready = first
         runTasks[id] = Task { [weak self] in
             await closing?.value
+            var ready = ready
             var recorded = false
             var before: String?
             if let (dir, port) = checkpointing {
@@ -1275,7 +1283,12 @@ public final class SessionsController {
             // Último passo antes do envio: o ponto de restauração pode demorar, e o login mudar nesse meio-tempo.
             if verifies {
                 var failure = checksLogin ? await self?.accounts?.verifyLogin(usedSelection.account) : nil
-                if failure == nil { failure = await self?.recordBeforeSending(id) }
+                if failure == nil, ready == nil {
+                    ready = await self?.prepareRequest(id, turn, from: source)
+                    ready?.promptSuggestions = suggests
+                    // O preparo ficou velho: o turno termina como interrompido, e o texto volta.
+                    if ready == nil { self?.pendingCancel.insert(id) } else { failure = await self?.recordBeforeSending(id) }
+                }
                 guard self?.continuesAfterChecks(id, userMessageID: userMessageID, selection: usedSelection, failure: failure) == true else { return }
             }
             if let (dir, port) = checkpointing, let before {
@@ -1286,7 +1299,8 @@ public final class SessionsController {
                 }
                 recorded = true
             }
-            var stream = immediate ?? runtime.startTurn(first)
+            guard let ready else { return }
+            var stream = immediate ?? runtime.startTurn(ready)
             following: while true {
                 switch await Self.follow(stream, runtime: runtime, session: id, userMessageID: userMessageID, selection: usedSelection,
                                          controller: { self }) {
@@ -1297,7 +1311,7 @@ public final class SessionsController {
                         var accepted = false
                         self?.apply(event, session: id, userMessageID: userMessageID, selection: usedSelection, accepted: &accepted)
                     }
-                    again?.promptSuggestions = first.promptSuggestions
+                    again?.promptSuggestions = suggests
                     guard let again else { break following }
                     stream = runtime.startTurn(again)
                 }
@@ -1316,6 +1330,8 @@ public final class SessionsController {
 
     /// Interrupção pedida antes de o agente aceitar o turno.
     func takePendingCancel(_ id: SessionID) -> Bool { pendingCancel.remove(id) != nil }
+
+    func isCancelPending(_ id: SessionID) -> Bool { pendingCancel.contains(id) }
 
     /// O turno segue para o agente. Se o login mudou, o registro não foi salvo ou o usuário interrompeu nesse meio-tempo,
     /// nada é enviado: o texto volta ao rascunho, ou à fila de onde saiu.

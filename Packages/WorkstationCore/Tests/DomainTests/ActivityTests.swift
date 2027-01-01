@@ -136,4 +136,44 @@ struct ActivityTests {
         let back = try JSONDecoder().decode(AgentSession.self, from: data)
         #expect(back == s)
     }
+
+    private static let longOutput = (1...9_000).map { "linha \($0) do teste" }.joined(separator: "\n") + "\nFALHA_FINAL"
+
+    @Test("acima do limite, as últimas linhas continuam disponíveis, com a saída inteira ou em partes", arguments: [false, true])
+    func longOutputKeepsItsEnd(inParts: Bool) throws {
+        var s = session()
+        s.startActivity(ActivityItem(id: "c1", kind: .command, title: "swift test"))
+        if inParts {
+            var rest = Substring(Self.longOutput)
+            while !rest.isEmpty {
+                s.updateActivity(ActivityUpdate(id: "c1", outputDelta: String(rest.prefix(7_000))))
+                rest = rest.dropFirst(7_000)
+            }
+        } else {
+            s.updateActivity(ActivityUpdate(id: "c1", output: Self.longOutput, state: .failed))
+        }
+        // O aviso repetido de início não perde o fim.
+        s.startActivity(ActivityItem(id: "c1", kind: .command, title: "swift test"))
+        let item = try JSONDecoder().decode(ActivityItem.self, from: JSONEncoder().encode(s.activities[0]))
+        #expect(item.outputTruncated && item.output.utf8.count <= ActivityItem.outputLimit && item.output.hasPrefix("linha 1 "))
+        let end = try #require(item.finalOutput)
+        #expect(end.hasPrefix("linha ") && end.hasSuffix("linha 9000 do teste\nFALHA_FINAL"))
+        #expect(end.utf8.count <= ActivityItem.tailLimit)
+    }
+
+    @Test("sem o fim guardado ou sem uma linha inteira nele, o fim da saída é desconhecido")
+    func unknownEnd() throws {
+        var item = ActivityItem(id: "c1", kind: .command, title: "x", output: "curta")
+        #expect(item.finalOutput == "curta")
+        item.replaceOutput(String(repeating: "é", count: ActivityItem.outputLimit))
+        #expect(item.outputTruncated && item.finalOutput == nil)
+        item.replaceOutput(Self.longOutput)
+        // Estado salvo por uma versão anterior.
+        var saved = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(item)) as? [String: Any])
+        #expect(saved.removeValue(forKey: "outputTail") != nil)
+        let old = try JSONDecoder().decode(ActivityItem.self, from: JSONSerialization.data(withJSONObject: saved))
+        #expect(old.outputTruncated && old.finalOutput == nil)
+        item.replaceOutput("nova")
+        #expect(item.finalOutput == "nova")
+    }
 }

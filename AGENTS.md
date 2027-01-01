@@ -118,7 +118,7 @@ O My Workstation é um app nativo para macOS 26, escrito em Swift 6 com SwiftUI 
 
 - Comportamento, isolamento de cada CLI e limites em [docs/contas-de-agentes.md](docs/contas-de-agentes.md). Atualize o documento quando eles mudarem.
 - Identifique a conta por `AgentAccountRef` (agente e conta), nunca só por `ConnectorID`. `AgentAccountsController` resolve o conector, o estado e o bloqueio de cada uma.
-- A conversa fica presa à conta do primeiro turno. Sem conexão, o envio é bloqueado: nunca recorra a outra conta.
+- A conversa só muda de conta quando o usuário escolhe outra, e a troca leva o histórico como na troca de agente. Sem conexão, o envio é bloqueado: nunca recorra a outra conta.
 - Todo processo de uma conta adicional recebe o ambiente de `AgentProfile`. O perfil padrão da CLI não é alterado.
 - A pasta e a identidade da conta não vão para logs nem para erros salvos.
 - Cota e tokens são por conta em `AccountUsage`, só em memória. O consumo é filtrado pelos registros (`UsageRecord`), não pela conta atual da conversa. Percentuais de cota nunca são somados.

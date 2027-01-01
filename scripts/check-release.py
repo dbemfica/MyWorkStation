@@ -6,7 +6,8 @@ import sys
 SENSITIVE = re.compile(
     rb"/Users/[^/\x00]+/|/home/[^/\x00]+/|/var/folders/|"
     rb"[A-Za-z0-9_-]{75,76}AZDO[A-Za-z0-9_-]{4,5}|"
-    rb"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|"
+    rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|"
+    rb"[A-Za-z][A-Za-z0-9+.-]{1,30}://[^\s\x00-\x1f/:@\"'<>(){}\\$\[\]]{0,64}:[^\s\x00-\x1f/\"'<>(){}\\$\[\]]{8,128}@[A-Za-z0-9]|"
     rb"gh[pousr]_[a-zA-Z0-9]{30,}|github_pat_[a-zA-Z0-9_]{60,}|sk-[a-zA-Z0-9_-]{32,}"
 )
 

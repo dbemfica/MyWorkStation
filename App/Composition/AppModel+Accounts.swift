@@ -248,7 +248,7 @@ struct ModelPickerCatalog {
     }
 }
 
-/// Escolhas abertas no seletor: a linha marcada, a conta que a conversa não pode usar e a que vale para a lista.
+/// Escolhas abertas no seletor: a linha marcada, a conta que vale para a lista e se ela muda a conversa de conta.
 struct ModelPickerState {
     var query = ""
     var filter = ModelPickerCatalog.Filter.favorites
@@ -256,10 +256,19 @@ struct ModelPickerState {
     var chosen: AgentAccountRef?
     /// Conta que a conversa usaria com o agente.
     var account: (ConnectorID) -> AccountID
-    var canSelect: (AgentAccountRef) -> Bool
+    /// Escolher a conta leva a conversa para outra conta do mesmo agente.
+    var movesAccount: (AgentAccountRef) -> Bool
 
     /// A busca procura em todos os agentes, não só no que está aberto.
     private var isSearching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// Conta escolhida que vale para a lista: ir para Favoritos desiste da linha aberta, e cada agente volta à conta da conversa.
+    private var effectiveChoice: AgentAccountRef? { filter == .favorites ? nil : chosen }
+
+    /// Modelos da lista.
+    func results(in catalog: ModelPickerCatalog) -> [ModelDescriptor] {
+        catalog.models(query: query, filter: filter, selectedAccount: effectiveChoice?.accountID, selectedProvider: effectiveChoice?.providerID)
+    }
 
     /// Conta aberta na lista, quando um agente está escolhido.
     var openAccount: AgentAccountRef? {
@@ -270,9 +279,13 @@ struct ModelPickerState {
     /// Linha marcada na coluna de agentes.
     var selectedRow: AgentAccountRef? { isSearching ? nil : openAccount }
 
-    /// Conta que a conversa não pode usar: a lista dá lugar à oferta de uma conversa nova.
-    var blockedAccount: AgentAccountRef? { isSearching ? nil : (openAccount ?? chosen).flatMap { canSelect($0) ? nil : $0 } }
+    /// Outra conta do agente aberta na lista: a tela avisa que o histórico vai para ela e oferece uma conversa nova.
+    var otherAccount: AgentAccountRef? { isSearching ? nil : openAccount.flatMap { movesAccount($0) ? $0 : nil } }
 
-    /// Conta escolhida que vale para os modelos: uma que a conversa não pode usar dá lugar à da conversa.
-    var modelAccount: AgentAccountRef? { chosen.flatMap { canSelect($0) ? $0 : nil } }
+    /// Contas que pedem o aviso da troca: a aberta ou, na busca e nos favoritos, as dos modelos listados que mudariam a conversa de conta.
+    func movingAccounts(in results: [ModelDescriptor]) -> [AgentAccountRef] {
+        if let openAccount, !isSearching { return movesAccount(openAccount) ? [openAccount] : [] }
+        var seen: Set<AgentAccountRef> = []
+        return results.map { AgentAccountRef($0.providerID, $0.accountID ?? .main) }.filter { seen.insert($0).inserted && movesAccount($0) }
+    }
 }

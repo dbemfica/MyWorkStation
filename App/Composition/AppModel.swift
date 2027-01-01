@@ -246,7 +246,6 @@ final class AppModel {
         composition.git.onNotice = { [weak self] in self?.showToast(UIText($0), tone: $1) }
         saver.onFailure = { [weak self] in self?.showToast(UIText(.appCouldntSaveTheLocalData)) }
         sessions.commitState = { [weak self] in await self?.saver.commit() ?? false }
-        sessions.historyRedactor = DiagnosticRedactor.redact
         sessions.agentName = { [weak self] in self?.agentShortName($0) }
         panels.onChange = { [weak self] in
             guard let self else { return }

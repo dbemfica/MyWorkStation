@@ -160,7 +160,7 @@ extension SessionsController {
             if accounts != nil { result.accountID = preferredAccount(for: selection.providerID, in: id) }
             return result
         }
-        guard selections.allSatisfy({ canSelect(id, $0.account) && isRuntimeAvailable($0.account) && accounts?.block($0.account) == nil }) else { return [] }
+        guard selections.allSatisfy({ isRuntimeAvailable($0.account) && accounts?.block($0.account) == nil }) else { return [] }
         let own = selections.firstIndex { $0.account == origin.selection.account }
         for (index, selection) in selections.enumerated() {
             let target = index == own ? id : sibling(of: origin)
